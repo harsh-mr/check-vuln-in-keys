@@ -10,6 +10,7 @@ export interface ParsedCliArgs {
   out?: string;
   ci: boolean;
   failOn?: FailOnThreshold;
+  allowInconclusive: boolean;
   demo: boolean;
   sync?: string;
   server: string;
@@ -33,6 +34,7 @@ export function parseCliArgs(rawArgv: string[]): ParsedCliArgs {
     json: false,
     cbom: false,
     ci: false,
+    allowInconclusive: false,
     demo: false,
     server: DEFAULT_SERVER_URL,
     yes: false,
@@ -105,6 +107,9 @@ export function parseCliArgs(rawArgv: string[]): ParsedCliArgs {
         }
         break;
       }
+      case '--allow-inconclusive':
+        parsed.allowInconclusive = true;
+        break;
       case '--demo':
         parsed.demo = true;
         break;
@@ -219,6 +224,8 @@ export function renderHelpText(version: string): string {
     '  --out, -o <file>                    Write JSON or CBOM report to disk',
     '  --ci                                Non-interactive CI mode (defaults to --fail-on exposed)',
     '  --fail-on <exposed|interim>         Exit with code 2 when verdict breaches threshold',
+    '                                      (domain/ssh: exit 3 when no verdict could be reached)',
+    '  --allow-inconclusive                Do not fail CI when the scan could not reach a verdict',
     '  --demo                              Run instant offline demo (no network required)',
     '  --sync <code>                       Push local metadata to browser session (prompts with privacy manifest)',
     '  --server <url>                      Sync bridge server URL (default: http://localhost:3001)',

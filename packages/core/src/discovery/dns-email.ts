@@ -32,6 +32,28 @@ import {
 } from '../probes/index.js';
 import { worstVerdict } from '../policy/nsa-pp26-4956.js';
 
+/** Reads at most `maxBytes` of a response body, then cancels the stream. */
+async function readTextCapped(res: Response, maxBytes: number): Promise<string> {
+  if (!res.body) return '';
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let text = '';
+  let total = 0;
+  try {
+    while (total < maxBytes) {
+      const { done, value } = await reader.read();
+      if (done || !value) break;
+      const allowed = Math.min(value.byteLength, maxBytes - total);
+      total += allowed;
+      text += decoder.decode(value.subarray(0, allowed), { stream: true });
+    }
+    text += decoder.decode();
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
+  return text;
+}
+
 const DOH_TIMEOUT_MS = 2800;
 const DNS_TIMEOUT_MS = 1800;
 const MTA_STS_FETCH_TIMEOUT_MS = 2500;
@@ -393,7 +415,8 @@ async function auditMtaSts(domain: string): Promise<MtaStsInfo> {
       };
     }
 
-    const body = (await res.text()).slice(0, 64 * 1024);
+    // The policy host is attacker-controlled: never buffer more than 64 KB of it.
+    const body = await readTextCapped(res, 64 * 1024);
     const parsed = parseMtaStsPolicy(body);
 
     if (parsed.mode === 'enforce') {

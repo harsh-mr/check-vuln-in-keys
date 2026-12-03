@@ -414,6 +414,11 @@ export interface ExposureReport {
   localAudit?: LocalAndRepoAudit;
   priorityRemediations: RemediationDiff[];
   stats: ExposureReportStats;
+  /**
+   * True when the scan hit its global time budget before every probe finished.
+   * Partial reports are never cached and should not be treated as a clean bill.
+   */
+  partial?: boolean;
 }
 
 export interface QuickHostResult {

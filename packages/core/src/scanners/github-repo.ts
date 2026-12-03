@@ -11,6 +11,7 @@
 import * as zlib from 'node:zlib';
 import type { LocalAndRepoAudit } from '../types.js';
 import {
+  redactPrivateKeyBlocks,
   scanFileEntries,
   shouldScanPath,
   type FileEntry,
@@ -191,7 +192,7 @@ export function extractTarTextEntries(
           } else {
             entries.push({
               path: relPath,
-              content: Buffer.from(slice).toString('utf8'),
+              content: redactPrivateKeyBlocks(Buffer.from(slice).toString('utf8')),
             });
           }
         }

@@ -580,10 +580,10 @@ describe('NSA PP-26-4956 policy helpers', () => {
     expect(detectCdnProvider('example.com', { cname: 'd111111abcdef8.cloudfront.net' })).toBe('CloudFront');
 
     const remediations = buildTlsRemediations(
-      'api.acme.io',
+      'api.acme.example',
       undefined,
       {
-        targetHost: 'api.acme.io',
+        targetHost: 'api.acme.example',
         resolvedIp: '203.0.113.10',
         port: 443,
         offeredGroups: ['X25519MLKEM768', 'X25519'],
@@ -602,7 +602,7 @@ describe('NSA PP-26-4956 policy helpers', () => {
         hrrTriggered: false,
         middleboxDropDetected: false,
         latencyMs: 55,
-        opensslReproCmd: 'openssl s_client -connect api.acme.io:443 -tls1_3 -groups X25519MLKEM768',
+        opensslReproCmd: 'openssl s_client -connect api.acme.example:443 -tls1_3 -groups X25519MLKEM768',
       },
       undefined,
     );

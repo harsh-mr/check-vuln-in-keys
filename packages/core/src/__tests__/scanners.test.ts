@@ -92,7 +92,7 @@ function makeSyntheticSshPubLine(keyType: string, payloadBytes = 32): string {
   return `${keyType} ${blob.toString('base64')} pq@test`;
 }
 
-function makeJwt(header: Record<string, unknown>, payload: Record<string, unknown> = { sub: '123', iss: 'auth.acme.io', exp: 1800000000 }): string {
+function makeJwt(header: Record<string, unknown>, payload: Record<string, unknown> = { sub: '123', iss: 'auth.acme.example', exp: 1800000000 }): string {
   const h = Buffer.from(JSON.stringify(header)).toString('base64url');
   const p = Buffer.from(JSON.stringify(payload)).toString('base64url');
   return `${h}.${p}.fake_signature_segment`;
@@ -211,7 +211,7 @@ describe('inspectPastedCrypto & parseSshPublicKeyLine', () => {
     expect(es256.clock).toBe('immediate_ecc256');
     expect(es256.details.alg).toBe('ES256');
     expect(es256.details.kid).toBe('k-1');
-    expect(es256.details.iss).toBe('auth.acme.io');
+    expect(es256.details.iss).toBe('auth.acme.example');
 
     const eddsa = inspectPastedCrypto(makeJwt({ alg: 'EdDSA', typ: 'JWT' }));
     expect(eddsa.verdict).toBe('PP_26_4956_EXPOSED');
@@ -376,7 +376,7 @@ AllowedIPs = 10.0.0.2/32
         '1',
         '-nodes',
         '-subj',
-        '/CN=api.acme.io/O=Acme Corp',
+        '/CN=api.acme.example/O=Acme Corp',
       ],
       { stdio: 'ignore' },
     );
@@ -387,7 +387,7 @@ AllowedIPs = 10.0.0.2/32
     expect(certRes.details.keyAlgorithm).toBe('EC');
     expect(certRes.details.curve).toContain('P-256');
     expect(certRes.details.signatureAlgorithm).toBe('ecdsa-with-SHA256');
-    expect(certRes.details.subject).toContain('CN=api.acme.io');
+    expect(certRes.details.subject).toContain('CN=api.acme.example');
   });
 
   it('accurately detects Omni-Input intents', () => {

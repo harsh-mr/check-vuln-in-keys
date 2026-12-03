@@ -10,7 +10,7 @@ interface ExtensionModalProps {
 }
 
 export function ExtensionModal({ open, defaultDomain, onClose }: ExtensionModalProps) {
-  const [badgeDomain, setBadgeDomain] = useState(defaultDomain || 'acme.io');
+  const [badgeDomain, setBadgeDomain] = useState(defaultDomain || 'acme.example');
   const bookmarkletRef = useRef<HTMLAnchorElement | null>(null);
 
   useEffect(() => {
@@ -38,7 +38,7 @@ export function ExtensionModal({ open, defaultDomain, onClose }: ExtensionModalP
 
   if (!open) return null;
 
-  const cleanDomain = badgeDomain.trim() || 'acme.io';
+  const cleanDomain = badgeDomain.trim() || 'acme.example';
   const badgeMd = buildBadgeMarkdown(cleanDomain, origin);
   const badgeHtml = buildBadgeHtml(cleanDomain, origin);
 

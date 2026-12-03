@@ -22,6 +22,18 @@ export function isColorEnabled(): boolean {
 
 const ANSI_ESCAPE_RE = /\x1B\[[0-9;]*m/g;
 
+/**
+ * Last line of defence before writing to the terminal: keeps our own SGR colour
+ * codes (ESC [ … m), newlines and tabs, and drops every other control character —
+ * so remote-supplied text (cert fields, banners, repo paths) cannot move the cursor,
+ * retitle the window, emit OSC hyperlinks, or clear the screen.
+ */
+export function sanitizeTerminalOutput(text: string): string {
+  return text
+    .replace(/\x1B(?!\[[0-9;]*m)/g, '')
+    .replace(/[\u0000-\u0008\u000B-\u001A\u001C-\u001F\u007F-\u009F]/g, '');
+}
+
 export function stripAnsi(text: string): string {
   return text.replace(ANSI_ESCAPE_RE, '');
 }

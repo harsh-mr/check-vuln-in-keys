@@ -2,7 +2,7 @@
  * Rich, realistic Demo Fixtures & Top 12 Tech/AI CDN Illusion Benchmark Leaderboard.
  *
  * Includes 3 complete ExposureReports:
- *  - 'acme' (`acme.io`): Full-Stack CDN Illusion Showcase (Cloudflare Hybrid Edge vs
+ *  - 'acme' (`acme.example`): Full-Stack CDN Illusion Showcase (Cloudflare Hybrid Edge vs
  *    4 exposed subdomains + 6 SaaS vendors + full Local/Repo Audit)
  *  - 'cloudflare' (`cloudflare.com`): Strong RFC 10024 Hybrid reference
  *  - 'gov-cnsa' (`cnsa-ref.example`): Strict CNSA 2.0 MLKEM1024 + ML-DSA-87 reference
@@ -146,7 +146,7 @@ const DEMO_SCANNED_AT = '2026-12-03T16:00:00.000Z';
 
 const ACME_REPORT: ExposureReport = {
   id: 'demo-acme',
-  domain: 'acme.io',
+  domain: 'acme.example',
   scannedAt: DEMO_SCANNED_AT,
   mode: 'demo',
   durationMs: 1420,
@@ -168,18 +168,18 @@ const ACME_REPORT: ExposureReport = {
     headline:
       'CDN Illusion Detected: Cloudflare edge negotiates X25519MLKEM768, but 4 of 5 subdomains (api, auth, vpn, mail) and 3 of 6 SaaS vendors remain on quantum-vulnerable classical ECC.',
   },
-  apex: makeHybridEndpoint('acme.io', '104.21.44.18', 'apex', 'Cloudflare', 34),
+  apex: makeHybridEndpoint('acme.example', '104.21.44.18', 'apex', 'Cloudflare', 34),
   subdomains: [
-    makeHybridEndpoint('www.acme.io', '104.21.44.18', 'subdomain', 'Cloudflare', 31),
+    makeHybridEndpoint('www.acme.example', '104.21.44.18', 'subdomain', 'Cloudflare', 31),
     {
-      host: 'api.acme.io',
+      host: 'api.acme.example',
       port: 443,
       role: 'subdomain',
       verdict: 'PP_26_4956_EXPOSED',
       severity: 'high',
       cdnProvider: 'AWS ALB/ELB',
       wire: {
-        targetHost: 'api.acme.io',
+        targetHost: 'api.acme.example',
         resolvedIp: '52.84.122.41',
         port: 443,
         offeredGroups: ['MLKEM1024', 'SecP384r1MLKEM1024', 'X25519MLKEM768', 'secp384r1', 'X25519', 'secp256r1'],
@@ -192,10 +192,10 @@ const ACME_REPORT: ExposureReport = {
         hrrTriggered: false,
         middleboxDropDetected: false,
         latencyMs: 58,
-        opensslReproCmd: 'openssl s_client -connect api.acme.io:443 -servername api.acme.io -tls1_3 -groups X25519MLKEM768 </dev/null',
+        opensslReproCmd: 'openssl s_client -connect api.acme.example:443 -servername api.acme.example -tls1_3 -groups X25519MLKEM768 </dev/null',
       },
       cert: makeCert(
-        'api.acme.io',
+        'api.acme.example',
         'CN=Amazon RSA 2048 M02, O=Amazon, C=US',
         'RSA',
         2048,
@@ -207,8 +207,8 @@ const ACME_REPORT: ExposureReport = {
         'Bypasses Cloudflare edge (AWS ALB direct) — negotiates classical X25519 only with TLS 1.2 enabled. Exposed to HNDL interception.',
       remediations: [
         {
-          id: 'aws-alb-pq-api.acme.io',
-          title: 'Upgrade AWS ALB TLS policy on api.acme.io to Post-Quantum TLS 1.3',
+          id: 'aws-alb-pq-api.acme.example',
+          title: 'Upgrade AWS ALB TLS policy on api.acme.example to Post-Quantum TLS 1.3',
           stack: 'AWS ALB / Terraform',
           severity: 'high',
           verdict: 'PP_26_4956_EXPOSED',
@@ -223,13 +223,13 @@ const ACME_REPORT: ExposureReport = {
       ],
     },
     {
-      host: 'auth.acme.io',
+      host: 'auth.acme.example',
       port: 443,
       role: 'subdomain',
       verdict: 'PP_26_4956_EXPOSED',
       severity: 'critical',
       wire: {
-        targetHost: 'auth.acme.io',
+        targetHost: 'auth.acme.example',
         resolvedIp: '34.198.61.9',
         port: 443,
         offeredGroups: ['MLKEM1024', 'SecP384r1MLKEM1024', 'X25519MLKEM768', 'secp384r1', 'X25519', 'secp256r1'],
@@ -242,10 +242,10 @@ const ACME_REPORT: ExposureReport = {
         hrrTriggered: true,
         middleboxDropDetected: false,
         latencyMs: 64,
-        opensslReproCmd: 'openssl s_client -connect auth.acme.io:443 -servername auth.acme.io -tls1_3 -groups X25519MLKEM768 </dev/null',
+        opensslReproCmd: 'openssl s_client -connect auth.acme.example:443 -servername auth.acme.example -tls1_3 -groups X25519MLKEM768 </dev/null',
       },
       cert: makeCert(
-        'auth.acme.io',
+        'auth.acme.example',
         "CN=E6, O=Let's Encrypt, C=US",
         'EC',
         256,
@@ -257,8 +257,8 @@ const ACME_REPORT: ExposureReport = {
         'Identity/SSO endpoint pins secp256r1 (P-256) with zero PQC KEM support — high-value HNDL session & token target.',
       remediations: [
         {
-          id: 'nginx-pqc-auth.acme.io',
-          title: 'Enable X25519MLKEM768 in Nginx on auth.acme.io (OpenSSL 3.5+)',
+          id: 'nginx-pqc-auth.acme.example',
+          title: 'Enable X25519MLKEM768 in Nginx on auth.acme.example (OpenSSL 3.5+)',
           stack: 'Nginx / OpenSSL 3.5+',
           severity: 'critical',
           verdict: 'PP_26_4956_EXPOSED',
@@ -273,13 +273,13 @@ const ACME_REPORT: ExposureReport = {
       ],
     },
     {
-      host: 'vpn.acme.io',
+      host: 'vpn.acme.example',
       port: 443,
       role: 'subdomain',
       verdict: 'PP_26_4956_EXPOSED',
       severity: 'critical',
       wire: {
-        targetHost: 'vpn.acme.io',
+        targetHost: 'vpn.acme.example',
         resolvedIp: '34.198.61.14',
         port: 443,
         offeredGroups: ['MLKEM1024', 'SecP384r1MLKEM1024', 'X25519MLKEM768', 'secp384r1', 'X25519', 'secp256r1'],
@@ -292,10 +292,10 @@ const ACME_REPORT: ExposureReport = {
         hrrTriggered: false,
         middleboxDropDetected: false,
         latencyMs: 79,
-        opensslReproCmd: 'openssl s_client -connect vpn.acme.io:443 -servername vpn.acme.io -tls1_3 -groups X25519MLKEM768 </dev/null',
+        opensslReproCmd: 'openssl s_client -connect vpn.acme.example:443 -servername vpn.acme.example -tls1_3 -groups X25519MLKEM768 </dev/null',
       },
       cert: makeCert(
-        'vpn.acme.io',
+        'vpn.acme.example',
         'CN=DigiCert Global G2 TLS RSA SHA256 2020 CA1, O=DigiCert Inc, C=US',
         'RSA',
         2048,
@@ -307,8 +307,8 @@ const ACME_REPORT: ExposureReport = {
         'Remote-access VPN gateway negotiates TLS 1.2 with secp256r1 only — no TLS 1.3 or PQC KEM support.',
       remediations: [
         {
-          id: 'vpn-pqc-vpn.acme.io',
-          title: 'Upgrade VPN gateway on vpn.acme.io to TLS 1.3 + WireGuard PresharedKey',
+          id: 'vpn-pqc-vpn.acme.example',
+          title: 'Upgrade VPN gateway on vpn.acme.example to TLS 1.3 + WireGuard PresharedKey',
           stack: 'VPN Gateway / WireGuard',
           severity: 'critical',
           verdict: 'PP_26_4956_EXPOSED',
@@ -323,13 +323,13 @@ const ACME_REPORT: ExposureReport = {
       ],
     },
     {
-      host: 'mail.acme.io',
+      host: 'mail.acme.example',
       port: 443,
       role: 'subdomain',
       verdict: 'PP_26_4956_EXPOSED',
       severity: 'high',
       wire: {
-        targetHost: 'mail.acme.io',
+        targetHost: 'mail.acme.example',
         resolvedIp: '34.198.61.22',
         port: 443,
         offeredGroups: ['MLKEM1024', 'SecP384r1MLKEM1024', 'X25519MLKEM768', 'secp384r1', 'X25519', 'secp256r1'],
@@ -342,10 +342,10 @@ const ACME_REPORT: ExposureReport = {
         hrrTriggered: false,
         middleboxDropDetected: false,
         latencyMs: 52,
-        opensslReproCmd: 'openssl s_client -connect mail.acme.io:443 -servername mail.acme.io -tls1_3 -groups X25519MLKEM768 </dev/null',
+        opensslReproCmd: 'openssl s_client -connect mail.acme.example:443 -servername mail.acme.example -tls1_3 -groups X25519MLKEM768 </dev/null',
       },
       cert: makeCert(
-        'mail.acme.io',
+        'mail.acme.example',
         "CN=E6, O=Let's Encrypt, C=US",
         'EC',
         256,
@@ -358,7 +358,7 @@ const ACME_REPORT: ExposureReport = {
     },
   ],
   emailDns: {
-    domain: 'acme.io',
+    domain: 'acme.example',
     dnssec: {
       enabled: true,
       authenticatedData: true,
@@ -392,11 +392,11 @@ const ACME_REPORT: ExposureReport = {
       summary: 'No DANE/TLSA record published at _25._tcp.aspmx.l.google.com.',
     },
     spfRecord: 'v=spf1 include:_spf.google.com include:sendgrid.net include:spf.mtasv.net ~all',
-    dmarcRecord: 'v=DMARC1; p=quarantine; rua=mailto:dmarc@acme.io',
+    dmarcRecord: 'v=DMARC1; p=quarantine; rua=mailto:dmarc@acme.example',
     dkim: [
       {
         selector: 'google',
-        recordName: 'google._domainkey.acme.io',
+        recordName: 'google._domainkey.acme.example',
         keyType: 'RSA',
         keyBits: 2048,
         rawKeyPrefix: 'MIIBIjANBgkqhkiG9w0BAQEF',
@@ -405,7 +405,7 @@ const ACME_REPORT: ExposureReport = {
       },
       {
         selector: 's1',
-        recordName: 's1._domainkey.acme.io',
+        recordName: 's1._domainkey.acme.example',
         keyType: 'RSA',
         keyBits: 1024,
         rawKeyPrefix: 'MIGfMA0GCSqGSIb3DQEBAQUA',
@@ -434,10 +434,10 @@ const ACME_REPORT: ExposureReport = {
         severity: 'critical',
         verdict: 'PP_26_4956_EXPOSED',
         clock: 'immediate_ecc256',
-        summary: 'DKIM selector s1._domainkey.acme.io uses a classically weak RSA-1024 key.',
+        summary: 'DKIM selector s1._domainkey.acme.example uses a classically weak RSA-1024 key.',
         nsaClause: 'NSA PP-26-4956 Action 1 & CNSA 1.0 Minimum Key Sizes',
-        before: 's1._domainkey.acme.io ; RSA-1024',
-        after: 's1._domainkey.acme.io ; Rotate to RSA-2048/3072 in SendGrid Domain Authentication',
+        before: 's1._domainkey.acme.example ; RSA-1024',
+        after: 's1._domainkey.acme.example ; Rotate to RSA-2048/3072 in SendGrid Domain Authentication',
       },
     ],
   },
@@ -451,7 +451,7 @@ const ACME_REPORT: ExposureReport = {
       tlsResult: makeHybridEndpoint('accounts.google.com', '142.250.72.205', 'vendor', 'Google Front End', 28),
       verdict: 'RFC_10024_HYBRID',
       vendorInquiryDraft:
-        'Subject: Post-Quantum Cryptography Confirmation (accounts.google.com)\n\nHello Google Workspace Security Team,\n\nDuring our NSA PP-26-4956 readiness inventory for acme.io, we verified that accounts.google.com already negotiates TLS 1.3 with X25519MLKEM768. Please share your timeline for ML-DSA certificates and CNSA 2.0 alignment.',
+        'Subject: Post-Quantum Cryptography Confirmation (accounts.google.com)\n\nHello Google Workspace Security Team,\n\nDuring our NSA PP-26-4956 readiness inventory for acme.example, we verified that accounts.google.com already negotiates TLS 1.3 with X25519MLKEM768. Please share your timeline for ML-DSA certificates and CNSA 2.0 alignment.',
     },
     {
       id: 'cloudflare',
@@ -499,7 +499,7 @@ const ACME_REPORT: ExposureReport = {
       },
       verdict: 'CNSA_1_INTERIM',
       vendorInquiryDraft:
-        'Subject: Post-Quantum TLS 1.3 Roadmap Inquiry — api.stripe.com (NSA PP-26-4956)\n\nHello Stripe Security Team,\n\nAs part of acme.io’s NSA PP-26-4956 cryptographic inventory, we observed that api.stripe.com negotiates TLS 1.3 with classical secp384r1 (no X25519MLKEM768). Could you share your roadmap for RFC 10024 hybrid ML-KEM key exchange on api.stripe.com?',
+        'Subject: Post-Quantum TLS 1.3 Roadmap Inquiry — api.stripe.com (NSA PP-26-4956)\n\nHello Stripe Security Team,\n\nAs part of acme.example’s NSA PP-26-4956 cryptographic inventory, we observed that api.stripe.com negotiates TLS 1.3 with classical secp384r1 (no X25519MLKEM768). Could you share your roadmap for RFC 10024 hybrid ML-KEM key exchange on api.stripe.com?',
     },
     {
       id: 'github',
@@ -535,7 +535,7 @@ const ACME_REPORT: ExposureReport = {
       },
       verdict: 'PP_26_4956_EXPOSED',
       vendorInquiryDraft:
-        'Subject: Post-Quantum TLS 1.3 & SSH Roadmap Inquiry — api.github.com (NSA PP-26-4956)\n\nHello GitHub Security Team,\n\nIn our NSA PP-26-4956 cryptographic inventory for acme.io, api.github.com negotiated classical X25519 without X25519MLKEM768. Could you share your timeline for RFC 10024 hybrid TLS on api.github.com and ML-DSA SSH user keys?',
+        'Subject: Post-Quantum TLS 1.3 & SSH Roadmap Inquiry — api.github.com (NSA PP-26-4956)\n\nHello GitHub Security Team,\n\nIn our NSA PP-26-4956 cryptographic inventory for acme.example, api.github.com negotiated classical X25519 without X25519MLKEM768. Could you share your timeline for RFC 10024 hybrid TLS on api.github.com and ML-DSA SSH user keys?',
     },
     {
       id: 'slack',
@@ -572,7 +572,7 @@ const ACME_REPORT: ExposureReport = {
       },
       verdict: 'PP_26_4956_EXPOSED',
       vendorInquiryDraft:
-        'Subject: Post-Quantum TLS 1.3 Roadmap Inquiry — hooks.slack.com (NSA PP-26-4956)\n\nHello Slack Security Team,\n\nAs part of acme.io’s NSA PP-26-4956 vendor assessment, hooks.slack.com currently negotiates classical X25519. Please share your timeline for enabling X25519MLKEM768 hybrid TLS 1.3.',
+        'Subject: Post-Quantum TLS 1.3 Roadmap Inquiry — hooks.slack.com (NSA PP-26-4956)\n\nHello Slack Security Team,\n\nAs part of acme.example’s NSA PP-26-4956 vendor assessment, hooks.slack.com currently negotiates classical X25519. Please share your timeline for enabling X25519MLKEM768 hybrid TLS 1.3.',
     },
     {
       id: 'datadog',
@@ -608,7 +608,7 @@ const ACME_REPORT: ExposureReport = {
       },
       verdict: 'PP_26_4956_EXPOSED',
       vendorInquiryDraft:
-        'Subject: Post-Quantum TLS 1.3 Roadmap Inquiry — api.datadoghq.com (NSA PP-26-4956)\n\nHello Datadog Security Team,\n\nDuring our NSA PP-26-4956 inventory for acme.io, api.datadoghq.com negotiated classical secp256r1. Could you share your schedule for enabling RFC 10024 hybrid ML-KEM on ingest endpoints?',
+        'Subject: Post-Quantum TLS 1.3 Roadmap Inquiry — api.datadoghq.com (NSA PP-26-4956)\n\nHello Datadog Security Team,\n\nDuring our NSA PP-26-4956 inventory for acme.example, api.datadoghq.com negotiated classical secp256r1. Could you share your schedule for enabling RFC 10024 hybrid ML-KEM on ingest endpoints?',
     },
   ],
   localAudit: {
@@ -672,7 +672,7 @@ const ACME_REPORT: ExposureReport = {
         source: 'local_pub',
         keyType: 'ssh-ed25519',
         bits: 256,
-        comment: 'dev@acme.io',
+        comment: 'dev@acme.example',
         fingerprint: 'SHA256:9xKmPqL3vR7sT1wY5zA8bC2dE4fG6hJ0kM1nP3qR5sU',
         verdict: 'PP_26_4956_EXPOSED',
         note: '256-bit ECC Ed25519 public key inventoried under NSA PP-26-4956. Protect transport via OpenSSH 10.0+ mlkem768x25519-sha256.',
@@ -787,8 +787,8 @@ const ACME_REPORT: ExposureReport = {
   },
   priorityRemediations: [
     {
-      id: 'nginx-pqc-auth.acme.io',
-      title: 'Enable X25519MLKEM768 in Nginx on auth.acme.io (OpenSSL 3.5+)',
+      id: 'nginx-pqc-auth.acme.example',
+      title: 'Enable X25519MLKEM768 in Nginx on auth.acme.example (OpenSSL 3.5+)',
       stack: 'Nginx / OpenSSL 3.5+',
       severity: 'critical',
       verdict: 'PP_26_4956_EXPOSED',
@@ -818,14 +818,14 @@ const ACME_REPORT: ExposureReport = {
       severity: 'critical',
       verdict: 'PP_26_4956_EXPOSED',
       clock: 'immediate_ecc256',
-      summary: 'DKIM selector s1._domainkey.acme.io uses a classically weak RSA-1024 key.',
+      summary: 'DKIM selector s1._domainkey.acme.example uses a classically weak RSA-1024 key.',
       nsaClause: 'NSA PP-26-4956 Action 1 & CNSA 1.0 Minimum Key Sizes',
-      before: 's1._domainkey.acme.io ; RSA-1024',
-      after: 's1._domainkey.acme.io ; Rotate to RSA-2048/3072 in SendGrid',
+      before: 's1._domainkey.acme.example ; RSA-1024',
+      after: 's1._domainkey.acme.example ; Rotate to RSA-2048/3072 in SendGrid',
     },
     {
-      id: 'aws-alb-pq-api.acme.io',
-      title: 'Upgrade AWS ALB TLS policy on api.acme.io to Post-Quantum TLS 1.3',
+      id: 'aws-alb-pq-api.acme.example',
+      title: 'Upgrade AWS ALB TLS policy on api.acme.example to Post-Quantum TLS 1.3',
       stack: 'AWS ALB / Terraform',
       severity: 'high',
       verdict: 'PP_26_4956_EXPOSED',
@@ -1146,7 +1146,7 @@ export const DEMO_FIXTURES: Record<string, ExposureReport> = {
 
 /**
  * Returns a fresh clone of a demo ExposureReport by ID or domain alias
- * (`acme`, `acme.io`, `cloudflare`, `cloudflare.com`, `gov-cnsa`, `cnsa-ref.example`).
+ * (`acme`, `acme.example`, `cloudflare`, `cloudflare.com`, `gov-cnsa`, `cnsa-ref.example`).
  */
 export function getDemoReport(id?: string): ExposureReport {
   const key = (id ?? 'acme').trim().toLowerCase();

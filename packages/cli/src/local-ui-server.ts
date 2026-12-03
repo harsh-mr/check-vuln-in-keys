@@ -95,8 +95,37 @@ function resolveWebDistDir(explicitDir?: string): string | null {
   return null;
 }
 
-function setCorsHeaders(res: ServerResponse): void {
-  res.setHeader('Access-Control-Allow-Origin', '*');
+/**
+ * Host names the local UI may be reached by. Anything else (e.g. `evil.example`
+ * resolving to 127.0.0.1) is a DNS-rebinding attempt and is refused.
+ */
+export function isAllowedLocalHostHeader(hostHeader: string | undefined, port: number): boolean {
+  if (!hostHeader) return false;
+  const allowed = [`127.0.0.1:${port}`, `localhost:${port}`, `[::1]:${port}`];
+  return allowed.includes(hostHeader.trim().toLowerCase());
+}
+
+/**
+ * Browser origins allowed to call the local UI API cross-origin: the UI itself,
+ * the Vite dev server, and browser extensions. Every other web page is refused so
+ * a site you visit cannot read `/api/local-preload` or write to `/api/sync/*`.
+ */
+export function isAllowedLocalOrigin(origin: string, port: number): boolean {
+  const o = origin.trim().toLowerCase();
+  if (o.startsWith('chrome-extension://') || o.startsWith('moz-extension://')) return true;
+  return [
+    `http://127.0.0.1:${port}`,
+    `http://localhost:${port}`,
+    `http://[::1]:${port}`,
+    'http://127.0.0.1:5173',
+    'http://localhost:5173',
+  ].includes(o);
+}
+
+function applyCorsHeaders(res: ServerResponse, allowedOrigin: string | null): void {
+  res.setHeader('Vary', 'Origin');
+  if (!allowedOrigin) return;
+  res.setHeader('Access-Control-Allow-Origin', allowedOrigin);
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
 }
@@ -107,7 +136,6 @@ function sendJson(
   payload: unknown,
   extraHeaders?: Record<string, string>,
 ): void {
-  setCorsHeaders(res);
   res.writeHead(status, {
     'Content-Type': 'application/json; charset=utf-8',
     ...extraHeaders,
@@ -233,9 +261,26 @@ export async function startLocalUiServer(
     }
   };
 
+  let boundPort = port;
+
   const server = http.createServer(async (req, res) => {
     try {
-      setCorsHeaders(res);
+      // Anti-DNS-rebinding: only answer to the loopback names we bound to.
+      if (!isAllowedLocalHostHeader(req.headers.host, boundPort)) {
+        sendJson(res, 403, { error: 'Forbidden host header.' });
+        return;
+      }
+
+      // Refuse cross-origin browser requests from arbitrary web pages. Non-browser
+      // clients (the CLI's --sync, curl) send no Origin header and are unaffected.
+      const origin = typeof req.headers.origin === 'string' ? req.headers.origin : undefined;
+      if (origin !== undefined && !isAllowedLocalOrigin(origin, boundPort)) {
+        res.setHeader('Vary', 'Origin');
+        sendJson(res, 403, { error: 'Cross-origin request refused.' });
+        return;
+      }
+      applyCorsHeaders(res, origin ?? null);
+
       const method = (req.method ?? 'GET').toUpperCase();
       if (method === 'OPTIONS') {
         res.writeHead(204);
@@ -274,7 +319,6 @@ export async function startLocalUiServer(
           'Cache-Control': 'no-cache, no-transform',
           Connection: 'keep-alive',
           'X-Accel-Buffering': 'no',
-          'Access-Control-Allow-Origin': '*',
         });
 
         let aborted = false;
@@ -287,7 +331,7 @@ export async function startLocalUiServer(
           res.write(`event: scan\ndata: ${JSON.stringify(event)}\n\n`);
         };
 
-        const targetRaw = rawDomain || (isDemo ? 'acme.io' : '');
+        const targetRaw = rawDomain || (isDemo ? 'acme.example' : '');
         if (!targetRaw) {
           emit({ type: 'error', message: 'Missing required query parameter: domain' });
           res.end();
@@ -473,7 +517,6 @@ export async function startLocalUiServer(
           'Cache-Control': 'no-cache, no-transform',
           Connection: 'keep-alive',
           'X-Accel-Buffering': 'no',
-          'Access-Control-Allow-Origin': '*',
         });
 
         const existing = getSync(code);
@@ -582,8 +625,8 @@ export async function startLocalUiServer(
       if (method === 'GET' && badgeMatch) {
         const rawDomain = decodeURIComponent(badgeMatch[1]!);
         let svg: string;
-        if (rawDomain.toLowerCase() === 'acme.io' || rawDomain.toLowerCase() === 'acme') {
-          svg = generateStatusBadgeSvg('acme.io', getDemoReport('acme'));
+        if (rawDomain.toLowerCase() === 'acme.example' || rawDomain.toLowerCase() === 'acme') {
+          svg = generateStatusBadgeSvg('acme.example', getDemoReport('acme'));
         } else {
           try {
             const normalized = normalizeDomainInput(rawDomain);
@@ -600,7 +643,6 @@ export async function startLocalUiServer(
           'Content-Type': 'image/svg+xml; charset=utf-8',
           'Cache-Control': 'public, max-age=600',
           'X-Content-Type-Options': 'nosniff',
-          'Access-Control-Allow-Origin': '*',
         });
         res.end(svg);
         return;
@@ -646,7 +688,6 @@ export async function startLocalUiServer(
             'Cache-Control': rel.startsWith('assets/')
               ? 'public, max-age=31536000, immutable'
               : 'no-cache',
-            'Access-Control-Allow-Origin': '*',
           });
           if (method === 'HEAD') {
             res.end();
@@ -681,7 +722,7 @@ export async function startLocalUiServer(
     server.once('error', reject);
     server.listen(port, host, () => {
       const addr = server.address();
-      const boundPort = typeof addr === 'object' && addr ? addr.port : port;
+      boundPort = typeof addr === 'object' && addr ? addr.port : port;
       resolve({
         server,
         host,

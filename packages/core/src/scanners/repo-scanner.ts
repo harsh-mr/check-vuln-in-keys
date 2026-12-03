@@ -18,6 +18,8 @@ import type {
 import { scanLocalTools } from './local-tools.js';
 import { scanLocalSsh } from './ssh-local.js';
 import {
+  isConventionalSshPrivateKeyName,
+  redactPrivateKeyBlocks,
   scanFileContent,
   shouldScanPath,
   shouldSkipDirectoryName,
@@ -72,7 +74,7 @@ async function safeReadTextEntry(
     }
 
     if (stat.size <= bytesRead) {
-      return { path: relPath, content: headText };
+      return { path: relPath, content: redactPrivateKeyBlocks(headText) };
     }
 
     const remainingLen = stat.size - bytesRead;
@@ -84,7 +86,9 @@ async function safeReadTextEntry(
       bytesRead,
     );
     const fullText = headText + restBuf.subarray(0, restRead).toString('utf8');
-    return { path: relPath, content: fullText };
+    // Key blocks embedded later in a file (service-account JSON, k8s Secrets, .env)
+    // are blanked before any rule or snippet can see them.
+    return { path: relPath, content: redactPrivateKeyBlocks(fullText) };
   } catch {
     return null;
   } finally {
@@ -133,6 +137,13 @@ export function createLocalFileProvider(
 
           if (!entry.isFile()) continue;
           if (!shouldScanPath(relPath)) continue;
+
+          // `id_ed25519`, `id_rsa`, …: report the committed key by name, never open it.
+          if (isConventionalSshPrivateKeyName(entry.name)) {
+            yielded++;
+            yield { path: relPath, content: '-----BEGIN PRIVATE KEY-----\n' };
+            continue;
+          }
 
           const fileEntry = await safeReadTextEntry(fullPath, relPath);
           if (!fileEntry) continue;

@@ -18,7 +18,7 @@ import {
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import { streamSSE } from 'hono/streaming';
-import { createRateLimitMiddleware } from './rate-limit.js';
+import { createRateLimitMiddleware, trustedProxyHopsFromEnv } from './rate-limit.js';
 import { resolveStaticWebDir, serveStaticOrSpa } from './static-files.js';
 import {
   isValidSyncCode,
@@ -39,6 +39,11 @@ export interface CreateAppOptions {
   disableRateLimit?: boolean;
   /** Optional injected SyncStore instance (defaults to a fresh in-memory store). */
   syncStore?: SyncStore;
+  /**
+   * Number of trusted reverse proxies in front of this server (defaults to the
+   * `TRUST_PROXY_HOPS` env var, else 0 = ignore `X-Forwarded-For`).
+   */
+  trustedProxyHops?: number;
 }
 
 export interface StartServerOptions extends CreateAppOptions {
@@ -95,6 +100,20 @@ function statusFromError(err: unknown, message: string): 400 | 404 | 502 {
   return 502;
 }
 
+function isLoopbackHostHeader(host: string | undefined): boolean {
+  if (!host) return false;
+  const name = host.trim().toLowerCase().replace(/:\d+$/, '');
+  return name === '127.0.0.1' || name === 'localhost' || name === '[::1]';
+}
+
+function isSameOrigin(origin: string, requestUrl: string): boolean {
+  try {
+    return new URL(origin).origin === new URL(requestUrl).origin;
+  } catch {
+    return false;
+  }
+}
+
 function buildFallbackQuickResult(host: string, errorMessage: string): QuickHostResult {
   return {
     host,
@@ -116,35 +135,80 @@ export function createApp(options: CreateAppOptions = {}): Hono {
   const staticWebDir = resolveStaticWebDir(options.staticWebDir);
   const disableRateLimit = Boolean(options.disableRateLimit);
 
-  // Global CORS so Vite (:5173) and Chrome Extension MV3 can call all endpoints.
-  app.use(
-    '*',
-    cors({
+  // Public scan endpoints stay open to any origin (extension, embeds). Endpoints that
+  // hold private data — the local machine preload and the CLI sync bridge — are never
+  // readable cross-origin, so a random web page cannot read or overwrite them.
+  app.use('*', async (c, next) => {
+    const path = c.req.path;
+    const isPrivateRoute = path === '/api/local-preload' || path.startsWith('/api/sync/');
+    if (isPrivateRoute) {
+      // Anti-DNS-rebinding: local machine data is only served to loopback host names.
+      const hostHeader = c.req.header('host') ?? new URL(c.req.url).host;
+      if (path === '/api/local-preload' && localPreload && !isLoopbackHostHeader(hostHeader)) {
+        return c.json({ error: 'Forbidden host header.' }, 403);
+      }
+      const origin = c.req.header('origin');
+      if (origin !== undefined && !isSameOrigin(origin, c.req.url)) {
+        c.header('Vary', 'Origin');
+        return c.json({ error: 'Cross-origin request refused.' }, 403);
+      }
+      await next();
+      return;
+    }
+    return cors({
       origin: '*',
       allowMethods: ['GET', 'POST', 'OPTIONS'],
       allowHeaders: ['Content-Type'],
       maxAge: 86400,
-    }),
-  );
+    })(c, next);
+  });
 
-  // Rate limiters: 25 req/min on live scans, 120 req/min on quick extension probes.
+  // Rate limiters: 25 tokens/min on live scans, 120 tokens/min on quick extension probes.
+  // Client IPs come from the socket unless TRUST_PROXY_HOPS says how many proxies to trust.
+  const trustedProxyHops = options.trustedProxyHops ?? trustedProxyHopsFromEnv();
   const scanLimiter = createRateLimitMiddleware(
     {
       maxTokens: 25,
       windowMs: 60_000,
+      trustedProxyHops,
+      // Only the domain scan honours `demo=1` (served from offline fixtures). Other scan
+      // routes ignore the flag, so it must not exempt them from the limiter.
       skip: (c) => {
+        if (c.req.path !== '/api/scan/domain') return false;
         const demo = c.req.query('demo');
         return demo === '1' || demo === 'true';
       },
+      // A comparison runs two full domain scans.
+      cost: (c) => (c.req.path === '/api/compare' ? 2 : 1),
     },
     disableRateLimit,
   );
   const quickLimiter = createRateLimitMiddleware(
-    { maxTokens: 120, windowMs: 60_000 },
+    {
+      maxTokens: 120,
+      windowMs: 60_000,
+      trustedProxyHops,
+      // A batch probe costs one token per unique host it will probe.
+      cost: async (c) => {
+        if (c.req.method !== 'POST' || c.req.path !== '/api/quick/batch') return 1;
+        try {
+          const body = (await c.req.json()) as { hosts?: unknown };
+          if (!Array.isArray(body?.hosts)) return 1;
+          const unique = new Set(
+            body.hosts
+              .filter((h): h is string => typeof h === 'string' && h.trim() !== '')
+              .map((h) => h.trim().toLowerCase()),
+          );
+          return Math.max(1, Math.min(MAX_BATCH_HOSTS, unique.size));
+        } catch {
+          return 1;
+        }
+      },
+    },
     disableRateLimit,
   );
   const syncLimiter = createRateLimitMiddleware(
-    { maxTokens: 60, windowMs: 60_000 },
+    { maxTokens: 60, windowMs: 60_000, trustedProxyHops },
     disableRateLimit,
   );
 
@@ -190,7 +254,7 @@ export function createApp(options: CreateAppOptions = {}): Hono {
         : undefined;
 
     if (format === 'json') {
-      const targetRaw = rawDomain || (isDemo ? 'acme.io' : '');
+      const targetRaw = rawDomain || (isDemo ? 'acme.example' : '');
       if (!targetRaw) {
         return c.json({ error: 'Missing required query parameter: domain' }, 400);
       }
@@ -222,7 +286,7 @@ export function createApp(options: CreateAppOptions = {}): Hono {
         });
       };
 
-      const targetRaw = rawDomain || (isDemo ? 'acme.io' : '');
+      const targetRaw = rawDomain || (isDemo ? 'acme.example' : '');
       if (!targetRaw) {
         await sendScanEvent({
           type: 'error',
@@ -571,9 +635,9 @@ export function createApp(options: CreateAppOptions = {}): Hono {
     let svg: string;
     const lower = rawDomain.toLowerCase();
 
-    if (lower === 'acme.io' || lower === 'acme') {
+    if (lower === 'acme.example' || lower === 'acme') {
       const demoReport = getDemoReport('acme');
-      svg = generateStatusBadgeSvg('acme.io', demoReport);
+      svg = generateStatusBadgeSvg('acme.example', demoReport);
     } else {
       try {
         const normalized = normalizeDomainInput(rawDomain);

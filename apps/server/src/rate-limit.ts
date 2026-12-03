@@ -7,6 +7,15 @@ export interface RateLimitConfig {
   windowMs?: number;
   /** Optional predicate to skip rate limiting for a given request (e.g. demo=1). */
   skip?: (c: Context) => boolean;
+  /** Optional per-request token cost (e.g. one token per host in a batch probe). */
+  cost?: (c: Context) => number | Promise<number>;
+  /**
+   * Number of trusted reverse proxies in front of the server. `0` (default) ignores
+   * `X-Forwarded-For` entirely and keys on the socket address. With `n > 0` the
+   * client IP is the n-th entry from the RIGHT of `X-Forwarded-For` — the left-most
+   * entries are supplied by the client and can be spoofed.
+   */
+  trustedProxyHops?: number;
 }
 
 interface BucketState {
@@ -34,7 +43,8 @@ export class TokenBucketLimiter {
     this.refillPerMs = this.maxTokens / this.windowMs;
   }
 
-  consume(key: string, now = Date.now()): RateLimitDecision {
+  consume(key: string, now = Date.now(), cost = 1): RateLimitDecision {
+    const tokensNeeded = Math.max(1, Math.min(this.maxTokens, Math.floor(cost)));
     if (this.buckets.size >= this.maxTrackedIps && !this.buckets.has(key)) {
       this.prune(now);
     }
@@ -49,8 +59,8 @@ export class TokenBucketLimiter {
       state.lastRefill = now;
     }
 
-    if (state.tokens >= 1) {
-      state.tokens -= 1;
+    if (state.tokens >= tokensNeeded) {
+      state.tokens -= tokensNeeded;
       return {
         allowed: true,
         limit: this.maxTokens,
@@ -59,7 +69,7 @@ export class TokenBucketLimiter {
       };
     }
 
-    const missing = 1 - state.tokens;
+    const missing = tokensNeeded - state.tokens;
     const retryAfterSec = Math.max(1, Math.ceil(missing / this.refillPerMs / 1000));
     return {
       allowed: false,
@@ -85,14 +95,19 @@ export class TokenBucketLimiter {
   }
 }
 
-export function extractClientIp(c: Context): string {
-  const forwarded = c.req.header('x-forwarded-for');
-  if (forwarded) {
-    const first = forwarded.split(',')[0]?.trim();
-    if (first) return first;
+export function extractClientIp(c: Context, trustedProxyHops = 0): string {
+  if (trustedProxyHops > 0) {
+    const forwarded = c.req.header('x-forwarded-for');
+    if (forwarded) {
+      const hops = forwarded
+        .split(',')
+        .map((part) => part.trim())
+        .filter(Boolean);
+      // Each trusted proxy appends the address it saw; walk back from the right.
+      const candidate = hops[Math.max(0, hops.length - trustedProxyHops)];
+      if (candidate) return candidate;
+    }
   }
-  const realIp = c.req.header('x-real-ip')?.trim();
-  if (realIp) return realIp;
 
   const env = c.env as
     | { incoming?: { socket?: { remoteAddress?: string } } }
@@ -101,6 +116,12 @@ export function extractClientIp(c: Context): string {
   if (remote) return remote;
 
   return '127.0.0.1';
+}
+
+/** Reads `TRUST_PROXY_HOPS` (non-negative integer, default 0). */
+export function trustedProxyHopsFromEnv(env: NodeJS.ProcessEnv = process.env): number {
+  const parsed = Number.parseInt(env.TRUST_PROXY_HOPS ?? '0', 10);
+  return Number.isFinite(parsed) && parsed > 0 ? Math.min(parsed, 10) : 0;
 }
 
 export function createRateLimitMiddleware(
@@ -115,8 +136,9 @@ export function createRateLimitMiddleware(
       return;
     }
 
-    const ip = extractClientIp(c);
-    const decision = limiter.consume(ip);
+    const ip = extractClientIp(c, config.trustedProxyHops ?? 0);
+    const cost = config.cost ? await config.cost(c) : 1;
+    const decision = limiter.consume(ip, Date.now(), cost);
 
     c.header('X-RateLimit-Limit', String(decision.limit));
     c.header('X-RateLimit-Remaining', String(decision.remaining));

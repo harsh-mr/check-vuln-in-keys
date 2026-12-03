@@ -16,7 +16,7 @@ import {
   type LocalAndRepoAudit,
   type PqcVerdict,
 } from '@quantafeed/core';
-import { formatVerdict, setColorEnabled, style } from './ansi.js';
+import { formatVerdict, sanitizeTerminalOutput, setColorEnabled, style } from './ansi.js';
 import { parseCliArgs, renderHelpText } from './args.js';
 import {
   buildLocalCbom,
@@ -46,8 +46,8 @@ export interface CliIo {
 }
 
 const defaultIo: CliIo = {
-  stdout: (text) => process.stdout.write(`${text}\n`),
-  stderr: (text) => process.stderr.write(`${text}\n`),
+  stdout: (text) => process.stdout.write(`${sanitizeTerminalOutput(text)}\n`),
+  stderr: (text) => process.stderr.write(`${sanitizeTerminalOutput(text)}\n`),
 };
 
 function getErrorMessage(err: unknown): string {
@@ -102,6 +102,16 @@ async function pushSyncAudit(
   }
 
   const manifest = formatSyncPrivacyManifest(audit, code, serverUrl);
+
+  if (manifest.containsPrivateKeyMaterial) {
+    io.stderr(manifest.fullPrompt.split('\n').slice(0, -1).join('\n'));
+    io.stderr(
+      style.boldRed(
+        'Sync aborted: the audit payload contains private key material. Nothing was uploaded.',
+      ),
+    );
+    return false;
+  }
 
   let confirmed = false;
   if (autoYes) {
@@ -172,14 +182,30 @@ function classifyGithubTarget(raw: string): { kind: 'user' | 'repo'; value: stri
   return { kind: 'user', value: parts[0] ?? trimmed };
 }
 
+/** Exit code returned when a CI gate is set but the scan could not reach a verdict. */
+export const EXIT_INCONCLUSIVE = 3;
+
 function computeExitCode(
   verdict: PqcVerdict,
-  failOn?: 'exposed' | 'interim',
+  failOn: 'exposed' | 'interim' | undefined,
+  /**
+   * True for live network probes (domain, ssh) where INCONCLUSIVE means "could not be
+   * measured". Local/repo audits report INCONCLUSIVE when nothing was found, which is fine.
+   */
+  failOnInconclusive: boolean,
+  io: CliIo,
 ): number {
-  if (failOn && verdictBreachesThreshold(verdict, failOn)) {
-    return 2;
+  if (!failOn) return 0;
+  if (verdict === 'INCONCLUSIVE' && failOnInconclusive) {
+    // Fail closed: a timeout, DNS failure or middlebox drop must not pass a CI gate.
+    io.stderr(
+      style.boldYellow(
+        `CI gate: verdict is INCONCLUSIVE (nothing could be verified). Exiting ${EXIT_INCONCLUSIVE}; pass --allow-inconclusive to ignore.`,
+      ),
+    );
+    return EXIT_INCONCLUSIVE;
   }
-  return 0;
+  return verdictBreachesThreshold(verdict, failOn) ? 2 : 0;
 }
 
 export async function runCli(argv: string[], io: CliIo = defaultIo): Promise<number> {
@@ -215,7 +241,7 @@ export async function runCli(argv: string[], io: CliIo = defaultIo): Promise<num
   // Command: `quantafeed domain <domain>`
   // -------------------------------------------------------------------------
   if (parsed.command === 'domain') {
-    const rawDomain = parsed.target ?? (parsed.demo ? 'acme.io' : '');
+    const rawDomain = parsed.target ?? (parsed.demo ? 'acme.example' : '');
     if (!rawDomain) {
       io.stderr(style.boldRed('Error: Missing domain. Usage: quantafeed domain <domain>'));
       return 1;
@@ -312,7 +338,20 @@ export async function runCli(argv: string[], io: CliIo = defaultIo): Promise<num
       io.stdout(renderDomainReport(finalReport));
     }
 
-    return computeExitCode(finalReport.overallVerdict, parsed.failOn);
+    if (finalReport.partial) {
+      io.stderr(
+        style.boldYellow(
+          'Warning: scan hit its time budget before every probe finished — this report is partial.',
+        ),
+      );
+    }
+
+    return computeExitCode(
+      finalReport.overallVerdict,
+      parsed.failOn,
+      !parsed.allowInconclusive,
+      io,
+    );
   }
 
   // -------------------------------------------------------------------------
@@ -336,7 +375,7 @@ export async function runCli(argv: string[], io: CliIo = defaultIo): Promise<num
       } else {
         io.stdout(renderSshProbe(result));
       }
-      return computeExitCode(result.verdict, parsed.failOn);
+      return computeExitCode(result.verdict, parsed.failOn, !parsed.allowInconclusive, io);
     } catch (err) {
       io.stderr(style.boldRed(`SSH probe failed: ${getErrorMessage(err)}`));
       return 1;
@@ -368,7 +407,7 @@ export async function runCli(argv: string[], io: CliIo = defaultIo): Promise<num
         } else {
           io.stdout(renderGithubUserKeys(result));
         }
-        return computeExitCode(result.verdict, parsed.failOn);
+        return computeExitCode(result.verdict, parsed.failOn, false, io);
       } catch (err) {
         io.stderr(style.boldRed(`GitHub user audit failed: ${getErrorMessage(err)}`));
         return 1;
@@ -396,7 +435,7 @@ export async function runCli(argv: string[], io: CliIo = defaultIo): Promise<num
       } else {
         io.stdout(renderLocalAudit(audit, false));
       }
-      return computeExitCode(audit.verdict, parsed.failOn);
+      return computeExitCode(audit.verdict, parsed.failOn, false, io);
     } catch (err) {
       io.stderr(style.boldRed(`GitHub repo audit failed: ${getErrorMessage(err)}`));
       return 1;
@@ -414,7 +453,7 @@ export async function runCli(argv: string[], io: CliIo = defaultIo): Promise<num
     } else {
       audit = {
         scannedAt: demoReport.scannedAt,
-        targetLabel: 'acme.io (offline demo)',
+        targetLabel: 'acme.example (offline demo)',
         source: 'cli_local',
         privacyGuarantee:
           'Offline demo fixture · Zero telemetry · Private keys are NEVER read',
@@ -500,7 +539,7 @@ export async function runCli(argv: string[], io: CliIo = defaultIo): Promise<num
     io.stdout(renderLocalAudit(audit, true));
   }
 
-  return computeExitCode(audit.verdict, parsed.failOn);
+  return computeExitCode(audit.verdict, parsed.failOn, false, io);
 }
 
 function isDirectEntrypoint(): boolean {

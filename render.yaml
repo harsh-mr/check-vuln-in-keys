@@ -14,3 +14,7 @@ services:
         value: production
       - key: HOST
         value: 0.0.0.0
+      # Render's edge proxy appends the real client IP as the last X-Forwarded-For
+      # entry; trust exactly one hop so clients cannot spoof their rate-limit key.
+      - key: TRUST_PROXY_HOPS
+        value: "1"
