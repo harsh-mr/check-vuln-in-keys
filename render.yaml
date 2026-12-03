@@ -1,0 +1,16 @@
+services:
+  - type: web
+    name: quantafeed
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: npm install -g pnpm@12 && pnpm install --frozen-lockfile && pnpm build
+    startCommand: node apps/server/dist/index.js
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: NODE_ENV
+        value: production
+      - key: HOST
+        value: 0.0.0.0

@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>quantafeed — Post-Quantum TLS Inspector</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <div class="popup-shell">
+      <header class="popup-header">
+        <div class="brand-row">
+          <span class="brand-mark" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 32 32" fill="none">
+              <rect width="32" height="32" rx="6" fill="#121417" />
+              <path
+                d="M9.5 11.75L16 8L22.5 11.75V20.25L16 24L9.5 20.25V11.75Z"
+                stroke="#F7F6F2"
+                stroke-width="2"
+                stroke-linejoin="round"
+              />
+              <path
+                d="M16 8V24M9.5 11.75L22.5 20.25M22.5 11.75L9.5 20.25"
+                stroke="#60A5FA"
+                stroke-width="1.4"
+              />
+              <circle cx="16" cy="16" r="2.2" fill="#F7F6F2" />
+            </svg>
+          </span>
+          <span class="brand-name">quantafeed</span>
+          <span class="tag-mono">PP-26-4956</span>
+        </div>
+        <button id="refreshBtn" type="button" class="icon-btn" title="Re-probe this site live">
+          ↻
+        </button>
+      </header>
+
+      <main class="popup-main">
+        <!-- Unsupported / Non-HTTP Tab State -->
+        <section id="unsupportedState" class="card hidden">
+          <div class="kicker">ACTIVE TAB</div>
+          <div class="verdict-title">Non-public or internal browser page</div>
+          <p class="muted-copy">
+            Navigate to any public <span class="mono">https://</span> website to inspect live RFC
+            10024 post-quantum key exchange and background servers.
+          </p>
+        </section>
+
+        <!-- Offline API State -->
+        <section id="offlineState" class="card card-warn hidden">
+          <div class="kicker">SCANNER API UNREACHABLE</div>
+          <div id="offlineHost" class="host-mono"></div>
+          <p id="offlineMsg" class="muted-copy">
+            Start your local quantafeed scanner with <span class="mono">pnpm dev</span> or
+            <span class="mono">npx quantafeed --ui</span>, or update the API URL in Settings below.
+          </p>
+          <button id="retryBtn" type="button" class="btn-secondary">Retry Live Probe</button>
+        </section>
+
+        <!-- Primary Site Verdict Card -->
+        <section id="primaryCard" class="card hidden">
+          <div class="card-top-row">
+            <div class="host-block">
+              <div class="kicker">CURRENT SITE</div>
+              <div id="primaryHost" class="host-mono">—</div>
+            </div>
+            <span id="primaryBadge" class="verdict-pill">—</span>
+          </div>
+
+          <div id="primaryPlainVerdict" class="verdict-title">Inspecting TLS 1.3 handshake…</div>
+          <p id="primarySummary" class="muted-copy"></p>
+
+          <div class="metrics-strip">
+            <div class="metric-cell">
+              <span class="metric-k">TLS GROUP</span>
+              <span id="metricGroup" class="metric-v mono">—</span>
+            </div>
+            <div class="metric-cell">
+              <span class="metric-k">CDN / EDGE</span>
+              <span id="metricCdn" class="metric-v">—</span>
+            </div>
+            <div class="metric-cell">
+              <span class="metric-k">LATENCY</span>
+              <span id="metricLatency" class="metric-v mono">—</span>
+            </div>
+          </div>
+        </section>
+
+        <!-- Background Third-Party Servers X-Ray -->
+        <section id="xrayCard" class="card hidden">
+          <div class="xray-header">
+            <span class="kicker">BACKGROUND SERVERS THIS PAGE TALKS TO</span>
+            <span id="xrayCount" class="mono count-chip">0</span>
+          </div>
+
+          <div id="xraySummaryRow" class="xray-summary">Checking observed background hosts…</div>
+          <div class="meter-track" aria-hidden="true">
+            <div id="xrayMeterFill" class="meter-fill" style="width: 0%"></div>
+          </div>
+
+          <ul id="xrayList" class="xray-list"></ul>
+        </section>
+
+        <!-- 1-Click Full Report CTA -->
+        <button id="openFullReportBtn" type="button" class="btn-primary hidden">
+          Open Full Company Report →
+        </button>
+      </main>
+
+      <!-- Collapsible Settings & Privacy Footer -->
+      <footer class="popup-footer">
+        <div class="footer-top">
+          <span class="privacy-pledge">Hostnames only · Zero URLs or cookies</span>
+          <button id="settingsToggle" type="button" class="link-btn">Settings ▾</button>
+        </div>
+
+        <div id="settingsPanel" class="settings-panel hidden">
+          <label class="toggle-row">
+            <span>
+              <strong>Auto-check while browsing</strong>
+              <span id="autoCheckHint" class="sub-hint">
+                Uncheck for "Check on click only" mode
+              </span>
+            </span>
+            <input id="autoCheckInput" type="checkbox" checked />
+          </label>
+
+          <label class="field-row">
+            <span class="field-label">Scanner API URL</span>
+            <input
+              id="apiBaseInput"
+              type="url"
+              class="text-input mono"
+              placeholder="http://localhost:3001"
+            />
+          </label>
+
+          <label class="field-row">
+            <span class="field-label">Web Report URL</span>
+            <input
+              id="webBaseInput"
+              type="url"
+              class="text-input mono"
+              placeholder="http://localhost:5173"
+            />
+          </label>
+
+          <div class="settings-actions">
+            <span id="settingsSavedMsg" class="saved-msg"></span>
+            <button id="saveSettingsBtn" type="button" class="btn-secondary">Save</button>
+          </div>
+        </div>
+      </footer>
+    </div>
+
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>

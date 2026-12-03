@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>quantafeed — Post-Quantum Cryptography &amp; NSA PP-26-4956 Exposure Scanner</title>
+    <meta
+      name="description"
+      content="Your CDN is quantum-ready. Your company isn't. Full-stack Post-Quantum Cryptography (RFC 10024 &amp; NSA PP-26-4956) audit across apex TLS, subdomains, email/DNSSEC, SaaS vendors, GitHub repos, and local keys."
+    />
+    <meta property="og:title" content="quantafeed — Your CDN is quantum-ready. Your company isn't." />
+    <meta
+      property="og:description"
+      content="See past the CDN illusion. Audit TLS 1.3 ML-KEM, 256-bit ECC exposure, subdomains, MX/DNSSEC, SaaS vendors, and repos against NSA PP-26-4956."
+    />
+    <meta property="og:type" content="website" />
+    <meta name="theme-color" content="#F7F6F2" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem('quantafeed-theme');
+          if (saved === 'dark') {
+            document.documentElement.setAttribute('data-theme', 'dark');
+          }
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

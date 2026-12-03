@@ -1,0 +1,26 @@
+{
+  "manifest_version": 3,
+  "name": "quantafeed — Post-Quantum TLS Inspector",
+  "version": "0.1.0",
+  "description": "Inspect real-time Post-Quantum Cryptography (RFC 10024 & NSA PP-26-4956) readiness and expose the CDN illusion for any website you visit.",
+  "permissions": ["activeTab", "storage", "webRequest"],
+  "host_permissions": ["http://*/*", "https://*/*"],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "quantafeed — PQC TLS Status",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  }
+}

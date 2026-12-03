@@ -1,0 +1,28 @@
+{
+  "name": "quantafeed",
+  "version": "0.1.0",
+  "description": "Post-Quantum Cryptography & NSA PP-26-4956 full-stack exposure scanner CLI",
+  "type": "module",
+  "bin": {
+    "quantafeed": "./dist/index.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "dev": "tsx --conditions=development src/index.ts",
+    "build": "tsup",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "@quantafeed/core": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "tsup": "^8.4.0",
+    "tsx": "^4.19.3",
+    "typescript": "^5.8.2",
+    "vitest": "^3.1.1"
+  }
+}
