@@ -134,6 +134,8 @@ export interface SaasDiscoveryOptions {
   concurrency?: number;
   timeoutMs?: number;
   onVendor?: (finding: SaasVendorFinding) => void;
+  /** Return true to stop starting new vendor probes (scan cancelled or out of budget). */
+  isCancelled?: () => boolean;
 }
 
 /**
@@ -160,6 +162,7 @@ export async function discoverAndProbeSaasStack(
 
   async function worker(): Promise<void> {
     while (cursor < matched.length) {
+      if (options?.isCancelled?.()) break;
       const index = cursor++;
       const item = matched[index];
       if (!item) break;
@@ -170,6 +173,7 @@ export async function discoverAndProbeSaasStack(
           item.detectedVia,
           timeoutMs,
         );
+        if (options?.isCancelled?.()) break;
         results.push(finding);
         options?.onVendor?.(finding);
       } catch {

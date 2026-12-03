@@ -80,7 +80,7 @@ describe('CycloneDX 1.6 CBOM generation', () => {
     expect(cbom.specVersion).toBe('1.6');
     expect(cbom.serialNumber).toMatch(/^urn:uuid:[0-9a-f-]{36}$/i);
     expect(cbom.version).toBe(1);
-    expect(cbom.metadata.component?.name).toBe('acme.io');
+    expect(cbom.metadata.component?.name).toBe('acme.example');
     expect(cbom.metadata.tools?.components[0]?.name).toBe('quantafeed');
 
     // Every bom-ref must be unique
@@ -140,11 +140,11 @@ describe('CycloneDX 1.6 CBOM generation', () => {
 describe('SVG status badge rendering & XSS escaping', () => {
   it('renders CDN Illusion status for acme demo report', () => {
     const acme = getDemoReport('acme');
-    const svg = generateStatusBadgeSvg('acme.io', acme);
+    const svg = generateStatusBadgeSvg('acme.example', acme);
 
     expect(svg.startsWith('<svg ')).toBe(true);
     expect(svg.endsWith('</svg>')).toBe(true);
-    expect(svg).toContain('quantafeed | acme.io');
+    expect(svg).toContain('quantafeed | acme.example');
     expect(svg).toContain('CDN Illusion: 7/12 Exposed');
     expect(svg).toContain('#DC2626');
   });
@@ -190,9 +190,9 @@ describe('Demo fixtures, CDN Illusion calculation & streaming demo mode', () => 
     expect(Object.keys(DEMO_FIXTURES)).toEqual(['acme', 'cloudflare', 'gov-cnsa']);
 
     const r1 = getDemoReport('acme');
-    const r2 = getDemoReport('acme.io');
+    const r2 = getDemoReport('acme.example');
     r1.domain = 'mutated.example';
-    expect(r2.domain).toBe('acme.io');
+    expect(r2.domain).toBe('acme.example');
     expect(r2.localAudit?.codeFindings.length).toBeGreaterThanOrEqual(4);
     expect(r2.saasVendors.length).toBe(6);
   });
@@ -248,7 +248,7 @@ describe('Demo fixtures, CDN Illusion calculation & streaming demo mode', () => 
 
   it('streams demo events in order and returns the full ExposureReport', async () => {
     const events: ScanEvent[] = [];
-    const gen = streamDomainScan('acme.io', { demo: true });
+    const gen = streamDomainScan('acme.example', { demo: true });
     let finalReport;
     while (true) {
       const step = await gen.next();
@@ -265,7 +265,7 @@ describe('Demo fixtures, CDN Illusion calculation & streaming demo mode', () => 
     expect(events.filter((e) => e.type === 'subdomain')).toHaveLength(5);
     expect(events.filter((e) => e.type === 'saas_vendor')).toHaveLength(6);
     expect(events[events.length - 1]?.type).toBe('complete');
-    expect(finalReport?.domain).toBe('acme.io');
+    expect(finalReport?.domain).toBe('acme.example');
   });
 });
 

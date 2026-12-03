@@ -5,7 +5,7 @@
  *  - Parallel non-blocking streaming via AsyncGenerator<ScanEvent, ExposureReport>
  *  - Hard 14s global scan budget with 6-way concurrency caps
  *  - 10-minute in-memory TTL caches for both full domain reports & quick host probes
- *  - Smooth demo streaming for `options.demo` or `acme.io`
+ *  - Smooth demo streaming for `options.demo` or `acme.example`
  *  - Side-by-side `compareDomains(domainA, domainB)`
  */
 
@@ -282,6 +282,23 @@ export function aggregatePriorityRemediations(
     .slice(0, 20);
 }
 
+/**
+ * Overall domain verdict = worst definitive verdict across the company's own TLS
+ * surface (apex + discovered subdomains), with one guard: if the apex itself could
+ * not be measured, the domain can never be reported as passing on the strength of a
+ * lone subdomain.
+ */
+export function computeOverallVerdict(
+  apex: TlsEndpointResult,
+  subdomains: TlsEndpointResult[],
+): PqcVerdict {
+  const worst = worstVerdict([apex.verdict, ...subdomains.map((s) => s.verdict)]);
+  if (apex.verdict === 'INCONCLUSIVE' && isPqcProtectedVerdict(worst)) {
+    return 'INCONCLUSIVE';
+  }
+  return worst;
+}
+
 class AsyncEventChannel<T> implements AsyncIterable<T> {
   private readonly buffer: T[] = [];
   private readonly waiters: Array<(res: IteratorResult<T>) => void> = [];
@@ -343,7 +360,7 @@ function detectDemoAlias(rawDomain: string, demoFlag?: boolean): string | null {
     return 'acme';
   }
 
-  if (cleaned === 'acme.io' || cleaned === 'acme') return 'acme';
+  if (cleaned === 'acme.example' || cleaned === 'acme') return 'acme';
   if (cleaned === 'cnsa-ref.example' || cleaned === 'gov-cnsa') return 'gov-cnsa';
   return null;
 }
@@ -503,6 +520,11 @@ export async function* streamDomainScan(
   let emailDnsResult: EmailDnsAudit | undefined;
   const subdomainResults: TlsEndpointResult[] = [];
   const saasResults: SaasVendorFinding[] = [];
+  // Set once the report is finalized (budget hit, all tracks done, or the consumer
+  // stopped iterating). Workers check it so no new probes start after that point and
+  // late results never leak into an already-returned (and cached) report.
+  let cancelled = false;
+  let budgetExceeded = false;
 
   // Track 1: Apex TLS probe + CNAME CDN detection (completes ASAP, typically <0.8s)
   // Falls back to www.<domain> when a bare apex has no A/AAAA record (common on .gov.in / banks)
@@ -566,6 +588,7 @@ export async function* streamDomainScan(
 
     async function subWorker(): Promise<void> {
       while (cursor < discovered.length) {
+        if (cancelled) break;
         const idx = cursor++;
         const host = discovered[idx];
         if (!host) break;
@@ -581,6 +604,7 @@ export async function* streamDomainScan(
             detectCnameCdn(host),
           ]);
           const enriched = await enrichTlsEndpointWithCdn(rawSub, cnameCdn);
+          if (cancelled) break;
           subdomainResults.push(enriched);
           channel.push({ type: 'subdomain', data: enriched });
         } catch {
@@ -603,7 +627,9 @@ export async function* streamDomainScan(
       maxVendors: 10,
       concurrency: SUBDOMAIN_CONCURRENCY,
       timeoutMs: Math.min(4000, budget - 200),
+      isCancelled: () => cancelled,
       onVendor: (vendor) => {
+        if (cancelled) return;
         saasResults.push(vendor);
         channel.push({ type: 'saas_vendor', data: vendor });
       },
@@ -614,6 +640,7 @@ export async function* streamDomainScan(
   let budgetTimer: ReturnType<typeof setTimeout> | undefined;
   const budgetPromise = new Promise<void>((resolve) => {
     budgetTimer = setTimeout(() => {
+      budgetExceeded = true;
       channel.push({
         type: 'telemetry',
         message: 'Reached 14s global scan budget — finalizing report with collected findings.',
@@ -632,24 +659,31 @@ export async function* streamDomainScan(
     channel.close();
   });
 
-  for await (const event of channel) {
-    yield event;
+  try {
+    for await (const event of channel) {
+      yield event;
+    }
+  } finally {
+    // Runs on normal completion AND when the consumer stops early (client disconnect).
+    cancelled = true;
+    if (budgetTimer) clearTimeout(budgetTimer);
+    channel.close();
   }
 
+  // Snapshot results: background probes may still settle after this point.
+  const finalSubdomains = [...subdomainResults];
+  const finalSaas = [...saasResults];
   const finalApex = apexResult ?? buildFallbackApex(domain);
   const finalEmailDns = emailDnsResult ?? buildFallbackEmailDns(domain);
-  const cdnIllusion = computeCdnIllusion(finalApex, subdomainResults, saasResults);
-  const overallVerdict = worstVerdict([
-    finalApex.verdict,
-    ...subdomainResults.map((s) => s.verdict),
-  ]);
+  const cdnIllusion = computeCdnIllusion(finalApex, finalSubdomains, finalSaas);
+  const overallVerdict = computeOverallVerdict(finalApex, finalSubdomains);
   const priorityRemediations = aggregatePriorityRemediations(
     finalApex,
-    subdomainResults,
+    finalSubdomains,
     finalEmailDns,
-    saasResults,
+    finalSaas,
   );
-  const stats = computeReportStats(finalApex, subdomainResults, finalEmailDns, saasResults);
+  const stats = computeReportStats(finalApex, finalSubdomains, finalEmailDns, finalSaas);
 
   const report: ExposureReport = {
     id: crypto.randomUUID(),
@@ -661,24 +695,28 @@ export async function* streamDomainScan(
     cnsa2DaysRemaining: getCnsa2DaysRemaining(),
     cdnIllusion,
     apex: finalApex,
-    subdomains: subdomainResults,
+    subdomains: finalSubdomains,
     emailDns: finalEmailDns,
-    saasVendors: saasResults,
+    saasVendors: finalSaas,
     priorityRemediations,
     stats,
+    ...(budgetExceeded ? { partial: true } : {}),
   };
 
-  if (domainReportCache.size >= MAX_REPORT_CACHE_ENTRIES) {
-    const oldestKey = domainReportCache.keys().next().value;
-    if (oldestKey !== undefined) {
-      domainReportCache.delete(oldestKey);
+  // Never cache a budget-truncated scan: the next request should get a full attempt.
+  if (!budgetExceeded) {
+    if (domainReportCache.size >= MAX_REPORT_CACHE_ENTRIES) {
+      const oldestKey = domainReportCache.keys().next().value;
+      if (oldestKey !== undefined) {
+        domainReportCache.delete(oldestKey);
+      }
     }
+    domainReportCache.set(domain, {
+      report: structuredClone(report),
+      maxSubdomains,
+      expiresAt: Date.now() + REPORT_CACHE_TTL_MS,
+    });
   }
-  domainReportCache.set(domain, {
-    report,
-    maxSubdomains,
-    expiresAt: Date.now() + REPORT_CACHE_TTL_MS,
-  });
 
   yield { type: 'complete', report };
   return report;

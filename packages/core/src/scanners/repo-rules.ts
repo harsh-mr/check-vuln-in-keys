@@ -19,6 +19,7 @@ import {
   parseSshPublicKeyLine,
 } from './paste-inspector.js';
 import { parseSemver, compareSemver } from './local-tools.js';
+import { stripControlChars } from '../text-sanitize.js';
 
 export interface FileEntry {
   path: string;
@@ -101,8 +102,47 @@ const BINARY_EXTS = new Set([
   '.map',
 ]);
 
+/**
+ * Credential stores that are never walked as "repository" content, e.g. when the
+ * CLI runs from $HOME. `~/.ssh` is audited separately by the allow-listed
+ * `ssh-local.ts` scanner, which never opens private key files.
+ */
+const SECRET_STORE_DIRS = new Set([
+  '.ssh',
+  '.gnupg',
+  '.aws',
+  '.azure',
+  '.gcloud',
+  '.password-store',
+  '.docker',
+]);
+
 export function shouldSkipDirectoryName(dirName: string): boolean {
-  return SKIP_DIRS.has(dirName);
+  return SKIP_DIRS.has(dirName) || SECRET_STORE_DIRS.has(dirName);
+}
+
+/**
+ * Conventional OpenSSH private key file names (`id_ed25519`, `id_rsa`, …, not `.pub`).
+ * These are reported by name only and never opened.
+ */
+export function isConventionalSshPrivateKeyName(baseName: string): boolean {
+  return /^id_(?:rsa|dsa|ecdsa|ed25519|ecdsa_sk|ed25519_sk|xmss)$/i.test(baseName);
+}
+
+const PRIVATE_KEY_BLOCK_RE =
+  /(-----BEGIN [A-Z0-9 -]*PRIVATE KEY(?: BLOCK)?-----)([\s\S]*?)(-----END [A-Z0-9 -]*PRIVATE KEY(?: BLOCK)?-----|$)/g;
+
+/**
+ * Blanks the body of every PEM/OpenSSH private key block anywhere in `text`
+ * (including JSON-escaped blocks such as GCP service-account files), keeping the
+ * BEGIN/END lines and every newline so detection rules and line numbers still work.
+ */
+export function redactPrivateKeyBlocks(text: string): string {
+  if (!text.includes('PRIVATE KEY')) return text;
+  return text.replace(
+    PRIVATE_KEY_BLOCK_RE,
+    (_m, head: string, body: string, tail: string) => `${head}${body.replace(/[^\n]+/g, '')}${tail}`,
+  );
 }
 
 export function shouldScanPath(relativePath: string): boolean {
@@ -110,7 +150,7 @@ export function shouldScanPath(relativePath: string): boolean {
   if (!normalized) return false;
   const parts = normalized.split('/');
   for (let i = 0; i < parts.length - 1; i++) {
-    if (SKIP_DIRS.has(parts[i]!)) return false;
+    if (shouldSkipDirectoryName(parts[i]!)) return false;
   }
   const base = parts[parts.length - 1] ?? '';
   if (!base || SKIP_BASENAMES.has(base)) return false;
@@ -136,7 +176,11 @@ function getExt(filePath: string): string {
 }
 
 function truncateSnippet(line: string, maxLen = 140): string {
-  const trimmed = line.trim();
+  if (/PRIVATE KEY/.test(line) && /-----BEGIN/.test(line)) {
+    return '[private key material redacted]';
+  }
+  // Strip terminal control characters (ANSI/OSC escapes) from untrusted file content.
+  const trimmed = stripControlChars(line).trim();
   return trimmed.length > maxLen ? `${trimmed.slice(0, maxLen - 1)}…` : trimmed;
 }
 

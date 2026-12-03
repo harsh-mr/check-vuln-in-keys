@@ -707,13 +707,29 @@ function parseSpkiNode(bytes: Uint8Array, spkiNode: DerNode): ParsedDerKey | nul
   }
 
   if (oid === '1.2.840.10045.2.1') {
+    const paramNode = algParts.length >= 2 ? algParts[1]! : null;
     const curveOid =
-      algParts.length >= 2 ? decodeDerOid(bytes, algParts[1]!) : null;
+      paramNode && paramNode.tag === 0x06 ? decodeDerOid(bytes, paramNode) : null;
     const curveInfo = curveOid ? KNOWN_CURVE_OIDS[curveOid] : undefined;
+    if (curveInfo) {
+      return { keyAlgorithm: 'EC', keyBits: curveInfo.bits, curve: curveInfo.name, spkiOid: oid };
+    }
+
+    // Explicit ECParameters (e.g. macOS LibreSSL `openssl req -newkey ec`) or an
+    // unknown named curve: infer the field size from the uncompressed point
+    // (0x04 || X || Y) so the key can still be graded by strength.
+    const inferredBits =
+      rawKeyLen > 1 && bytes[keyBytesStart] === 0x04 ? ((rawKeyLen - 1) / 2) * 8 : 0;
+    const inferredName =
+      inferredBits === 256 ? 'P-256' : inferredBits === 384 ? 'P-384' : inferredBits === 528 ? 'P-521' : null;
+    const isExplicit = paramNode?.tag === 0x30;
     return {
       keyAlgorithm: 'EC',
-      keyBits: curveInfo?.bits ?? 0,
-      curve: curveInfo?.name ?? curveOid ?? 'unknown',
+      keyBits: inferredBits === 528 ? 521 : inferredBits,
+      curve:
+        inferredName && isExplicit
+          ? `${inferredName} (explicit parameters, inferred from key size)`
+          : (curveOid ?? 'unknown'),
       spkiOid: oid,
     };
   }

@@ -110,7 +110,7 @@ describe('@quantafeed/server Hono API', () => {
     const demoRes = await app.request('/api/demo/acme');
     expect(demoRes.status).toBe(200);
     const demoJson = (await demoRes.json()) as { domain: string };
-    expect(demoJson.domain).toBe('acme.io');
+    expect(demoJson.domain).toBe('acme.example');
 
     const missingDemo = await app.request('/api/demo/does-not-exist');
     expect(missingDemo.status).toBe(404);
@@ -121,19 +121,19 @@ describe('@quantafeed/server Hono API', () => {
     expect(Array.isArray(lbJson.entries)).toBe(true);
     expect(lbJson.entries.length).toBeGreaterThan(0);
 
-    const badgeRes = await app.request('/badge/acme.io.svg');
+    const badgeRes = await app.request('/badge/acme.example.svg');
     expect(badgeRes.status).toBe(200);
     expect(badgeRes.headers.get('content-type')).toContain('image/svg+xml');
     expect(badgeRes.headers.get('cache-control')).toContain('max-age=600');
     const svg = await badgeRes.text();
     expect(svg).toContain('<svg');
-    expect(svg).toContain('acme.io');
+    expect(svg).toContain('acme.example');
   });
 
   it('streams SSE scan events for demo domain and emits graceful error for invalid host', async () => {
     const app = createApp({ disableRateLimit: true });
 
-    const sseRes = await app.request('/api/scan/domain?domain=acme.io&demo=1');
+    const sseRes = await app.request('/api/scan/domain?domain=acme.example&demo=1');
     expect(sseRes.status).toBe(200);
     expect(sseRes.headers.get('content-type')).toContain('text/event-stream');
     const sseText = await sseRes.text();

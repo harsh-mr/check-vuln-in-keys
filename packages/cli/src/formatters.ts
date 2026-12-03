@@ -569,28 +569,49 @@ export function formatSyncPrivacyManifest(
   audit: LocalAndRepoAudit,
   code: string,
   serverUrl: string,
-): { summaryLine: string; fullPrompt: string; publicKeyCount: number } {
+): {
+  summaryLine: string;
+  fullPrompt: string;
+  publicKeyCount: number;
+  containsPrivateKeyMaterial: boolean;
+} {
   const publicKeyCount = audit.sshKeys.filter((k) => k.source !== 'private_unread').length;
   const unreadPrivateCount = audit.sshKeys.filter((k) => k.source === 'private_unread').length;
+  // Actually inspect the exact bytes that would be uploaded instead of asserting it.
+  const containsPrivateKeyMaterial = payloadContainsPrivateKeyMaterial(audit);
 
-  const summaryLine = `${audit.tools.length} tools · ${publicKeyCount} public keys · ${audit.codeFindings.length} code findings · 0 private keys`;
+  const summaryLine = `${audit.tools.length} tools · ${publicKeyCount} public keys · ${audit.codeFindings.length} code findings · ${containsPrivateKeyMaterial ? 'PRIVATE KEY MATERIAL DETECTED' : '0 private keys'}`;
   const lines = [
     style.bold('Pre-Upload Privacy Manifest'),
     `Destination: ${style.cyan(`${serverUrl}/api/sync/${code}`)} (ephemeral 30-min RAM TTL · zero disk persistence)`,
     `Payload:     ${style.bold(summaryLine)}`,
+    style.dim(
+      'Code findings include the file path, line number and a short (<=140 char) source snippet.',
+    ),
     unreadPrivateCount > 0
       ? style.dim(
           `Note: ${unreadPrivateCount} private key file(s) were NEVER read; only filename inventory metadata is included.`,
         )
-      : style.dim('Verified: 0 private key bytes are present in this payload.'),
-  ];
+      : null,
+    containsPrivateKeyMaterial
+      ? style.boldRed('Blocked: the payload contains a private key header; upload is refused.')
+      : style.dim('Checked: no private key headers found in the serialized payload.'),
+  ].filter((line): line is string => line !== null);
 
   const promptLine = `${summaryLine} · Push metadata to session ${code}? [y/N] `;
   return {
     summaryLine,
     fullPrompt: `${renderBox(lines, 76)}\n${promptLine}`,
     publicKeyCount,
+    containsPrivateKeyMaterial,
   };
+}
+
+const PRIVATE_KEY_MARKER_RE = /-----BEGIN\s+[A-Z0-9\s-]*PRIVATE KEY-----/i;
+
+/** True when the JSON that `--sync` would upload contains any private key header. */
+export function payloadContainsPrivateKeyMaterial(audit: LocalAndRepoAudit): boolean {
+  return PRIVATE_KEY_MARKER_RE.test(JSON.stringify(audit));
 }
 
 /**

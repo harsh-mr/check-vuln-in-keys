@@ -17,7 +17,7 @@ export const CONTRAST_PRESETS: PresetItem[] = [
   { label: '@torvalds', value: '@torvalds', kind: 'github_user' },
   {
     label: 'Offline Sample',
-    value: 'acme.io',
+    value: 'acme.example',
     kind: 'demo_acme',
     hint: 'Pre-baked offline example showing website + SaaS + laptop/repo combined',
   },
@@ -25,7 +25,7 @@ export const CONTRAST_PRESETS: PresetItem[] = [
 
 /**
  * Synthesized, non-secret ES256 JWT (header: {"alg":"ES256","typ":"JWT","kid":"auth-key-2026-p256"},
- * payload: {"sub":"demo-user","iss":"auth.acme.io","exp":1798761600}).
+ * payload: {"sub":"demo-user","iss":"auth.acme.io","exp":1798761600} — encoded as-is in the token below).
  */
 export const SAMPLE_JWT_ES256 =
   'eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImF1dGgta2V5LTIwMjYtcDI1NiJ9.' +
@@ -43,7 +43,7 @@ DNS = 1.1.1.1
 [Peer]
 # Corporate VPN gateway — missing PresharedKey (Curve25519-only handshake)
 PublicKey = xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=
-Endpoint = vpn.acme.io:51820
+Endpoint = vpn.acme.example:51820
 AllowedIPs = 10.66.0.0/24`;
 
 export const SAMPLE_PASTES: PresetItem[] = [

@@ -85,7 +85,7 @@ describe('ANSI box tables & CDN Illusion banner', () => {
       ],
       [
         ['cloudflare.com', 'RFC 10024 HYBRID'],
-        ['api.acme.io', 'PP-26-4956 EXPOSED'],
+        ['api.acme.example', 'PP-26-4956 EXPOSED'],
       ],
     );
     const lines = table.split('\n');
@@ -101,7 +101,7 @@ describe('ANSI box tables & CDN Illusion banner', () => {
     const widths = new Set(lines.map((l) => stripAnsi(l).length));
     expect(widths.size).toBe(1);
     expect(banner).toContain('CDN ILLUSION DETECTED');
-    expect(banner).toContain('acme.io');
+    expect(banner).toContain('acme.example');
   });
 });
 
@@ -143,7 +143,7 @@ describe('runCli end-to-end (offline demo, JSON, CBOM, CI exit code, sync manife
 
   it('outputs valid CycloneDX 1.6 CBOM JSON', async () => {
     const cap = createCaptureIo();
-    const code = await runCli(['domain', 'acme.io', '--demo', '--cbom'], cap.io);
+    const code = await runCli(['domain', 'acme.example', '--demo', '--cbom'], cap.io);
     expect(code).toBe(0);
 
     const cbom = JSON.parse(cap.getStdout()) as CbomDocument;
@@ -155,12 +155,12 @@ describe('runCli end-to-end (offline demo, JSON, CBOM, CI exit code, sync manife
   it('returns exit code 2 when --ci / --fail-on threshold is breached', async () => {
     const cap = createCaptureIo();
     const code = await runCli(
-      ['domain', 'acme.io', '--demo', '--json', '--ci', '--fail-on', 'exposed'],
+      ['domain', 'acme.example', '--demo', '--json', '--ci', '--fail-on', 'exposed'],
       cap.io,
     );
     expect(code).toBe(2);
     const report = JSON.parse(cap.getStdout()) as ExposureReport;
-    expect(report.domain).toBe('acme.io');
+    expect(report.domain).toBe('acme.example');
     expect(report.overallVerdict).toBe('PP_26_4956_EXPOSED');
   });
 
@@ -242,7 +242,7 @@ describe('runCli end-to-end (offline demo, JSON, CBOM, CI exit code, sync manife
       };
       expect(preload.audit.targetLabel).toBe('local-project');
 
-      const badgeRes = await fetch(`${started.url}/badge/acme.io.svg`);
+      const badgeRes = await fetch(`${started.url}/badge/acme.example.svg`);
       expect(badgeRes.status).toBe(200);
       expect(badgeRes.headers.get('content-type')).toContain('image/svg+xml');
     } finally {

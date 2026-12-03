@@ -1,6 +1,7 @@
 import net from 'node:net';
 import type { PqcVerdict, RemediationDiff, SshProbeResult } from '../types.js';
 import { validatePublicHostname } from './ssrf-guard.js';
+import { stripControlChars } from '../text-sanitize.js';
 
 export interface ParsedSshKexInit {
   kexAlgorithms: string[];
@@ -262,7 +263,8 @@ export async function probeSshHost(
         const line = buffer.subarray(0, nlIdx).toString('utf8').replace(/\r$/, '');
         buffer = buffer.subarray(nlIdx + 1);
         if (line.startsWith('SSH-')) {
-          banner = line;
+          // Untrusted server text: never let it carry terminal escape sequences.
+          banner = stripControlChars(line).slice(0, 255);
           bannerDone = true;
         }
       }
@@ -289,11 +291,16 @@ export async function probeSshHost(
         buffer = buffer.subarray(4 + packetLen);
 
         if (payload[0] === 20) {
-          const parsed = parseSshKexInitPayload(payload);
-          if (!parsed) {
+          const rawParsed = parseSshKexInitPayload(payload);
+          if (!rawParsed) {
             fail('Failed to parse SSH_MSG_KEXINIT name-lists');
             return;
           }
+          const parsed = {
+            ...rawParsed,
+            kexAlgorithms: rawParsed.kexAlgorithms.map(stripControlChars),
+            hostKeyAlgorithms: rawParsed.hostKeyAlgorithms.map(stripControlChars),
+          };
           const graded = gradeSshAlgorithms(
             targetHost,
             parsed.kexAlgorithms,

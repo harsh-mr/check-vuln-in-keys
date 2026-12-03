@@ -83,7 +83,7 @@ npx quantafeed domain cloudflare.com
 
 # Instant offline demo (no network required)
 npx quantafeed --demo
-npx quantafeed domain acme.io --demo
+npx quantafeed domain acme.example --demo
 
 # Live SSH port-22 KEXINIT PQC probe
 npx quantafeed ssh github.com
@@ -100,6 +100,10 @@ npx quantafeed --sync PQ-7K9M --server http://localhost:3001
 # CI / CD Pipeline Gate (exits with code 2 on threshold breach) + CycloneDX 1.6 CBOM
 npx quantafeed --ci --fail-on exposed --cbom --out cbom.json
 npx quantafeed domain yourcompany.com --ci --fail-on interim --json --out report.json
+
+# Live probes (domain/ssh) fail closed: exit code 3 when nothing could be verified
+# (timeout, DNS failure, middlebox drop). Opt out explicitly if you must:
+npx quantafeed domain yourcompany.com --ci --allow-inconclusive
 ```
 
 When running directly inside this monorepo before publishing to npm:
@@ -134,9 +138,11 @@ Add a live PQC readiness badge to any `README.md` or Trust Center:
 
 - **Offline by Default:** Running `npx quantafeed` performs zero outbound network requests and emits zero telemetry.
 - **Private Keys Are NEVER Read:** The local `~/.ssh` scanner only reads `*.pub`, `authorized_keys`, and `config` (redacting `HostName` values). Private key files (e.g. `id_ed25519`, `id_rsa`) are never opened—`quantafeed` only reports the filename so you can inspect it yourself with `ssh-keygen -lf`.
+- **Repository Scans Redact Key Material:** The codebase scanner never walks credential stores (`.ssh`, `.gnupg`, `.aws`, `.azure`, `.gcloud`, `.docker`, `.password-store`), reports conventional `id_*` key files by name without opening them, and blanks the body of any PEM/OpenSSH private key block (including JSON-escaped keys in service-account files) before rules or snippets see it. Code findings carry the file path, line number and a short (≤140 char) source snippet.
 - **In-Browser Private Key Shield:** Pasting any `-----BEGIN *PRIVATE KEY-----` block into the Web App is intercepted immediately on input/paste, scrubbed from the buffer locally, and never sent over the network.
 - **Pre-Upload Privacy Manifest (`--sync`):** Before `npx quantafeed --sync <code>` transmits anything, it displays an explicit count (`X tools · Y public keys · Z code findings · 0 private keys`) and requires explicit `[y/N]` confirmation (or `--yes`). The sync bridge stores records in RAM only with a 30-minute TTL, a 200-entry cap, and zero disk persistence, rejecting any payload containing private key headers.
-- **Local-Only `--ui` Binding:** `npx quantafeed --ui` always binds strictly to `127.0.0.1` so local machine findings are never exposed on the LAN.
+- **Local-Only `--ui` Binding:** `npx quantafeed --ui` always binds strictly to `127.0.0.1` so local machine findings are never exposed on the LAN. It only answers to loopback `Host` names (blocking DNS rebinding) and refuses cross-origin requests from other websites, so a page you visit cannot read your local audit.
+- **Rate Limiting Behind Proxies:** The API server keys rate limits on the socket address. When deployed behind reverse proxies, set `TRUST_PROXY_HOPS` to the number of proxies so the client IP is read from the right-most (proxy-appended) `X-Forwarded-For` entry; client-supplied entries are never trusted.
 - **SSRF Protection:** All live domain and endpoint probes validate RFC 1123 public hostnames, resolve DNS once, block private/loopback/link-local/CGNAT/ULA/IPv4-mapped IPv6 ranges, and pin the socket to the verified IP.
 - **Respects `NO_COLOR`:** Terminal output automatically disables ANSI colors when `NO_COLOR` is set, `--no-color` is passed, or `--json`/`--cbom` is active.
 
@@ -170,7 +176,7 @@ check-vuln-in-keys/
 | `GET /api/scan/github-user?user=<username>` | Public SSH key audit of `github.com/<user>.keys` |
 | `GET /api/scan/github-repo?repo=<owner/repo>` | Public GitHub repository tarball cryptographic audit |
 | `GET /api/compare?a=<domainA>&b=<domainB>` | Side-by-side PQC comparison of two domains |
-| `GET /api/demo/:id` | Offline demo reports (`acme`, `cloudflare`, `gov-cnsa`) |
+| `GET /api/demo/:id` | Offline demo reports (`acme` → `acme.example`, `cloudflare`, `gov-cnsa`); demo data uses RFC 2606 reserved names so it never shadows a real domain |
 | `GET /api/leaderboard` | Curated CDN Illusion benchmark leaderboard |
 | `GET /api/local-preload` | Preloaded `LocalAndRepoAudit` when running via `npx quantafeed --ui` |
 | `POST /api/sync/:code` | Store ephemeral CLI audit in memory (30-min TTL, code `^[A-Z0-9-]{4,12}$`) |

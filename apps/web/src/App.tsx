@@ -231,16 +231,16 @@ export function App() {
   const loadDemoAcme = useCallback(async () => {
     stopActiveStream();
     setImportError(null);
-    setOmniSeed('acme.io');
+    setOmniSeed('acme.example');
     setView('domain');
-    updateUrlQuery({ domain: 'acme.io', demo: '1', repo: null, user: null, compare: null });
+    updateUrlQuery({ domain: 'acme.example', demo: '1', repo: null, user: null, compare: null });
 
     const startedAt = new Date().toISOString();
     setLiveScan({
-      domain: 'acme.io',
+      domain: 'acme.example',
       startedAt,
       streaming: true,
-      telemetry: [{ message: 'Loading Full-Stack Demo (acme.io)…', ts: startedAt }],
+      telemetry: [{ message: 'Loading Full-Stack Demo (acme.example)…', ts: startedAt }],
       subdomains: [],
       saasVendors: [],
     });
@@ -261,7 +261,7 @@ export function App() {
       });
     } catch {
       // Fallback to SSE demo=1 stream if /api/demo/acme fails
-      startDomainScan('acme.io', true);
+      startDomainScan('acme.example', true);
     }
   }, [stopActiveStream, startDomainScan, updateUrlQuery]);
 
@@ -356,7 +356,7 @@ export function App() {
       } else if (intent === 'github_repo') {
         void runGithubRepo(raw);
       } else if (intent === 'domain') {
-        if (normalizeHostDisplay(raw) === 'acme.io') {
+        if (normalizeHostDisplay(raw) === 'acme.example') {
           void loadDemoAcme();
         } else {
           startDomainScan(raw, false);
@@ -483,7 +483,7 @@ export function App() {
     let handledRoute = false;
     if (domainParam) {
       handledRoute = true;
-      if (demoParam && normalizeHostDisplay(domainParam) === 'acme.io') {
+      if (demoParam && normalizeHostDisplay(domainParam) === 'acme.example') {
         void loadDemoAcme();
       } else {
         startDomainScan(domainParam, demoParam);
