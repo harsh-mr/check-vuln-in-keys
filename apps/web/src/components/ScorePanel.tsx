@@ -1,5 +1,7 @@
-import { ArrowRight, Columns2, ShieldAlert, ShieldCheck } from 'lucide-react';
+import { useState } from 'react';
+import { ArrowRight, Check, Columns2, Copy, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { useAudience } from '../lib/audience';
+import { copyToClipboard } from '../lib/exporters';
 import { TOP_BENCHMARKS, type QuantumScoreResult } from '../lib/verdict';
 
 interface ScorePanelProps {
@@ -11,13 +13,7 @@ interface ScorePanelProps {
   onCompareWith?: (benchmarkDomain: string) => void;
 }
 
-const TONE_COLOR: Record<QuantumScoreResult['tone'], string> = {
-  cnsa2: 'var(--status-cnsa2-fg)',
-  hybrid: 'var(--status-hybrid-fg)',
-  interim: 'var(--status-interim-fg)',
-  exposed: 'var(--status-exposed-fg)',
-  inconclusive: 'var(--status-inconclusive-fg)',
-};
+const GRADE_SCALE: readonly QuantumScoreResult['grade'][] = ['F', 'D', 'C', 'B', 'A', 'A+'];
 
 export function ScorePanel({
   domain,
@@ -28,19 +24,18 @@ export function ScorePanel({
   onCompareWith,
 }: ScorePanelProps) {
   const { isSimple } = useAudience();
+  const [copied, setCopied] = useState(false);
 
-  const radius = 44;
+  const radius = 56;
   const circumference = 2 * Math.PI * radius;
   const displayScore = hasApex ? score.score : 0;
   const dashOffset = circumference - (displayScore / 100) * circumference;
-  const ringColor = TONE_COLOR[score.tone];
 
   const normalizedDomain = domain.trim().toLowerCase();
   const comparePeers = TOP_BENCHMARKS.filter(
     (b) => b.domain !== normalizedDomain,
   ).slice(0, 3);
 
-  // Key ruler landmarks (spaced cleanly across 0–100 so labels never collide)
   const rulerLandmarks = [
     TOP_BENCHMARKS.find((b) => b.domain === 'github.com')!,
     TOP_BENCHMARKS.find((b) => b.domain === 'cloudflare.com')!,
@@ -50,31 +45,50 @@ export function ScorePanel({
   const googleBench = TOP_BENCHMARKS[0]!;
   const diffFromGoogle = score.score - googleBench.score;
 
+  const handleCopyScore = async () => {
+    const algo = score.factors[0]?.detail ?? '';
+    const origin =
+      typeof window !== 'undefined' && window.location.origin
+        ? window.location.origin
+        : 'https://www.quantafeed.com';
+    const text = `${domain} — Quantum Safety Score: ${score.score}/100 (Grade ${score.grade}) · ${algo} · ${origin}/?domain=${encodeURIComponent(domain)}`;
+    const ok = await copyToClipboard(text);
+    if (ok) {
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1800);
+    }
+  };
+
   return (
-    <section className="score-panel" aria-label={`Quantum Readiness Score for ${domain}`}>
+    <section
+      className="score-panel"
+      data-tone={hasApex ? score.tone : 'inconclusive'}
+      aria-label={`Quantum Readiness Score for ${domain}`}
+    >
       <div className="score-panel-main">
-        <div className="score-gauge-col">
+        {/* Highlighted Grade & Score Spotlight */}
+        <div className="score-spotlight">
           <div className="score-ring-wrap">
-            <svg width="112" height="112" viewBox="0 0 112 112" className="score-ring-svg">
+            <svg width="138" height="138" viewBox="0 0 138 138" className="score-ring-svg">
               <circle
-                cx="56"
-                cy="56"
+                cx="69"
+                cy="69"
                 r={radius}
                 fill="none"
-                stroke="var(--border-hairline)"
-                strokeWidth="8"
+                stroke="var(--score-track)"
+                strokeWidth="10"
               />
               <circle
-                cx="56"
-                cy="56"
+                cx="69"
+                cy="69"
                 r={radius}
                 fill="none"
-                stroke={ringColor}
-                strokeWidth="8"
+                stroke="var(--score-fg)"
+                strokeWidth="10"
                 strokeLinecap="round"
                 strokeDasharray={circumference}
                 strokeDashoffset={dashOffset}
-                transform="rotate(-90 56 56)"
+                transform="rotate(-90 69 69)"
                 className="score-ring-progress"
               />
             </svg>
@@ -83,19 +97,33 @@ export function ScorePanel({
                 <span className="spinner" />
               ) : (
                 <>
-                  <span className="score-grade" style={{ color: ringColor }}>
-                    {score.grade}
+                  <span className="score-grade">{score.grade}</span>
+                  <span className="score-number mono">
+                    <strong>{score.score}</strong> / 100
                   </span>
-                  <span className="score-number mono">{score.score} / 100</span>
                 </>
               )}
             </div>
           </div>
 
           <div className="score-meta">
-            <div className="score-kicker">
-              {isSimple ? 'QUANTUM SAFETY SCORE' : 'QUANTUM READINESS INDEX'}
+            <div className="score-meta-top">
+              <div className="score-kicker">
+                {isSimple ? 'QUANTUM SAFETY SCORE' : 'QUANTUM READINESS SCORE'}
+              </div>
+              {hasApex && (
+                <button
+                  type="button"
+                  className="score-copy-btn no-print"
+                  onClick={() => void handleCopyScore()}
+                  title="Copy shareable score summary"
+                >
+                  {copied ? <Check size={11} strokeWidth={2} /> : <Copy size={11} strokeWidth={1.7} />}
+                  <span>{copied ? 'Copied' : 'Share Score'}</span>
+                </button>
+              )}
             </div>
+
             <div className="score-summary-line">
               {!hasApex && streaming
                 ? isSimple
@@ -105,6 +133,20 @@ export function ScorePanel({
                   ? score.simpleLine
                   : score.verdictLine}
             </div>
+
+            {/* 6-step visual grade ladder so the grade meaning is instant */}
+            {hasApex && (
+              <div className="grade-ladder" aria-label={`Grade ${score.grade} on F to A+ scale`}>
+                {GRADE_SCALE.map((g) => (
+                  <span
+                    key={g}
+                    className={`grade-step mono${g === score.grade ? ' active' : ''}`}
+                  >
+                    {g}
+                  </span>
+                ))}
+              </div>
+            )}
 
             {hasApex && hasIllusion && (
               <div className="score-illusion-delta">
@@ -135,12 +177,21 @@ export function ScorePanel({
           </div>
         </div>
 
+        {/* Transparent 4-Factor Breakdown */}
         <div className="score-factors-col">
           <div className="score-factors-head">
             <span className="mono">
               {isSimple ? 'HOW THIS SCORE IS CALCULATED' : 'TRANSPARENT SCORE BREAKDOWN (100 PTS)'}
             </span>
-            {streaming && <span className="mono">Updating live…</span>}
+            {streaming ? (
+              <span className="mono">Updating live…</span>
+            ) : (
+              hasApex && (
+                <span className="score-total-pill mono">
+                  {score.score} / 100 PTS
+                </span>
+              )
+            )}
           </div>
           <div className="score-factors-grid">
             {score.factors.map((f) => {
@@ -160,10 +211,16 @@ export function ScorePanel({
                       {isSimple ? f.simpleLabel : f.label}
                     </span>
                     <span className="score-factor-pts mono">
-                      {hasApex ? `${f.points} / ${f.maxPoints}` : `— / ${f.maxPoints}`}
+                      {hasApex ? (
+                        <>
+                          <strong>{f.points}</strong> / {f.maxPoints}
+                        </>
+                      ) : (
+                        `— / ${f.maxPoints}`
+                      )}
                     </span>
                   </div>
-                  <div className="score-bar-track" aria-hidden="true">
+                  <div className="score-bar-track score-bar-lg" aria-hidden="true">
                     <div
                       className="score-bar-fill"
                       style={{ width: hasApex ? `${pct}%` : '0%', background: barTone }}
@@ -198,7 +255,7 @@ export function ScorePanel({
               <div className="benchmark-track">
                 <div
                   className="benchmark-fill"
-                  style={{ width: `${Math.max(4, score.score)}%`, background: ringColor }}
+                  style={{ width: `${Math.max(4, score.score)}%`, background: 'var(--score-fg)' }}
                 />
                 {rulerLandmarks.map((mark) => (
                   <span
@@ -210,7 +267,7 @@ export function ScorePanel({
                 ))}
                 <span
                   className="benchmark-pin"
-                  style={{ left: `${score.score}%`, borderColor: ringColor, color: ringColor }}
+                  style={{ left: `${score.score}%` }}
                   title={`${domain}: ${score.score}/100 (${score.grade})`}
                 />
               </div>
@@ -221,7 +278,7 @@ export function ScorePanel({
                     {mark.label} {mark.score} ({mark.grade})
                   </span>
                 ))}
-                <span className="benchmark-legend-self" style={{ color: ringColor }}>
+                <span className="benchmark-legend-self">
                   ● {domain} {score.score} ({score.grade})
                 </span>
               </div>

@@ -133,11 +133,11 @@ const OFFICIAL_SOURCES = [
   },
 ];
 
-function gradeToneColor(grade: string): string {
-  if (grade === 'A+') return 'var(--status-cnsa2-fg)';
-  if (grade === 'A') return 'var(--status-hybrid-fg)';
-  if (grade === 'B' || grade === 'C') return 'var(--status-interim-fg)';
-  return 'var(--status-exposed-fg)';
+function gradeToneKey(grade: string): 'cnsa2' | 'hybrid' | 'interim' | 'exposed' {
+  if (grade === 'A+') return 'cnsa2';
+  if (grade === 'A') return 'hybrid';
+  if (grade === 'B' || grade === 'C') return 'interim';
+  return 'exposed';
 }
 
 export function NsaAdvisoryGuide({
@@ -185,24 +185,24 @@ export function NsaAdvisoryGuide({
 
         <div className="home-bench-grid">
           {TOP_BENCHMARKS.map((site) => {
-            const tone = gradeToneColor(site.grade);
+            const toneKey = gradeToneKey(site.grade);
             const peer = site.domain === 'google.com' ? 'stripe.com' : 'google.com';
             return (
-              <div key={site.domain} className="home-bench-card">
+              <div key={site.domain} className="home-bench-card" data-tone={toneKey}>
                 <div className="home-bench-top">
                   <div>
                     <div className="home-bench-name">{site.label}</div>
                     <div className="home-bench-domain mono">{site.domain}</div>
                   </div>
-                  <div className="home-bench-grade mono" style={{ color: tone, borderColor: tone }}>
+                  <div className="home-bench-grade mono">
                     <span>{site.grade}</span>
-                    <small>{site.score}</small>
+                    <small>{site.score}/100</small>
                   </div>
                 </div>
-                <div className="score-bar-track">
+                <div className="score-bar-track score-bar-lg">
                   <div
                     className="score-bar-fill"
-                    style={{ width: `${site.score}%`, background: tone }}
+                    style={{ width: `${site.score}%`, background: 'var(--score-fg)' }}
                   />
                 </div>
                 <div className="home-bench-meta">

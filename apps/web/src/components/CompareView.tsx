@@ -243,7 +243,10 @@ export function CompareView({
         <>
           {/* SCORED HEAD-TO-HEAD HERO SCOREBOARD */}
           <section className="compare-scoreboard" aria-label="Head-to-head quantum score summary">
-            <div className={`compare-score-card${scoreDiff > 0 ? ' leader' : ''}`}>
+            <div
+              className={`compare-score-card${scoreDiff > 0 ? ' leader' : ''}`}
+              data-tone={leftScore.tone}
+            >
               <div className="compare-card-top">
                 <div>
                   <div className="compare-card-domain mono">{result.left.domain}</div>
@@ -262,15 +265,10 @@ export function CompareView({
               </div>
 
               <div className="compare-score-readout">
-                <span
-                  className="compare-grade-pill"
-                  style={{ color: TONE_COLOR[leftScore.tone], borderColor: TONE_COLOR[leftScore.tone] }}
-                >
-                  {leftScore.grade}
-                </span>
+                <span className="compare-grade-pill">{leftScore.grade}</span>
                 <div>
                   <div className="compare-score-pts mono">
-                    <strong>{leftScore.score}</strong> / 100
+                    <strong>{leftScore.score}</strong> <span>/ 100</span>
                   </div>
                   <div className="compare-score-algo mono">
                     {result.left.apex.wire?.negotiatedGroup?.name ?? 'Unverified'}
@@ -278,11 +276,18 @@ export function CompareView({
                 </div>
                 <VerdictBadge verdict={result.left.overallVerdict} />
               </div>
+
+              <div className="score-bar-track score-bar-lg">
+                <div
+                  className="score-bar-fill"
+                  style={{ width: `${leftScore.score}%`, background: TONE_COLOR[leftScore.tone] }}
+                />
+              </div>
             </div>
 
             <div className="compare-delta-center">
               <div className="compare-delta-kicker mono">
-                {scoreDiff === 0 ? 'SCORE TIE' : 'SCORE DIFFERENCE'}
+                {scoreDiff === 0 ? 'SCORE TIE' : 'SCORE GAP'}
               </div>
               <div className="compare-delta-num mono">
                 {scoreDiff === 0 ? '±0 pts' : `+${Math.abs(scoreDiff)} pts`}
@@ -294,7 +299,10 @@ export function CompareView({
               </div>
             </div>
 
-            <div className={`compare-score-card${scoreDiff < 0 ? ' leader' : ''}`}>
+            <div
+              className={`compare-score-card${scoreDiff < 0 ? ' leader' : ''}`}
+              data-tone={rightScore.tone}
+            >
               <div className="compare-card-top">
                 <div>
                   <div className="compare-card-domain mono">{result.right.domain}</div>
@@ -313,24 +321,23 @@ export function CompareView({
               </div>
 
               <div className="compare-score-readout">
-                <span
-                  className="compare-grade-pill"
-                  style={{
-                    color: TONE_COLOR[rightScore.tone],
-                    borderColor: TONE_COLOR[rightScore.tone],
-                  }}
-                >
-                  {rightScore.grade}
-                </span>
+                <span className="compare-grade-pill">{rightScore.grade}</span>
                 <div>
                   <div className="compare-score-pts mono">
-                    <strong>{rightScore.score}</strong> / 100
+                    <strong>{rightScore.score}</strong> <span>/ 100</span>
                   </div>
                   <div className="compare-score-algo mono">
                     {result.right.apex.wire?.negotiatedGroup?.name ?? 'Unverified'}
                   </div>
                 </div>
                 <VerdictBadge verdict={result.right.overallVerdict} />
+              </div>
+
+              <div className="score-bar-track score-bar-lg">
+                <div
+                  className="score-bar-fill"
+                  style={{ width: `${rightScore.score}%`, background: TONE_COLOR[rightScore.tone] }}
+                />
               </div>
             </div>
           </section>

@@ -225,6 +225,12 @@ export function DomainReportView({
       <div className="report-meta-bar no-print">
         <div className="report-domain-heading">
           <h2 className="report-domain-title">{live.domain}</h2>
+          {apex && (
+            <span className="report-score-chip mono" data-tone={quantumScore.tone}>
+              <strong>{quantumScore.grade}</strong>
+              <span>{quantumScore.score}/100</span>
+            </span>
+          )}
           {live.streaming && !apex ? (
             <span className="meta-pill" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
               <span className="spinner" />
