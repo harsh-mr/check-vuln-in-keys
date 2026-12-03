@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react';
 import {
   FolderGit2,
+  Layers,
+  MailCheck,
   ShieldCheck,
   Terminal,
 } from 'lucide-react';
@@ -70,9 +72,9 @@ export function App() {
   const { isSimple } = useAudience();
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     try {
-      return localStorage.getItem('quantafeed-theme') === 'dark' ? 'dark' : 'light';
+      return localStorage.getItem('quantafeed-theme') === 'light' ? 'light' : 'dark';
     } catch {
-      return 'light';
+      return 'dark';
     }
   });
 
@@ -110,12 +112,12 @@ export function App() {
   const closeStreamRef = useRef<(() => void) | null>(null);
   const dragCounterRef = useRef(0);
 
-  // Sync theme attribute & localStorage
+  // Sync theme attribute, theme-color meta & localStorage
   useEffect(() => {
-    if (theme === 'dark') {
-      document.documentElement.setAttribute('data-theme', 'dark');
-    } else {
-      document.documentElement.removeAttribute('data-theme');
+    document.documentElement.setAttribute('data-theme', theme);
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) {
+      metaTheme.setAttribute('content', theme === 'dark' ? '#090B0F' : '#F5F7FA');
     }
     try {
       localStorage.setItem('quantafeed-theme', theme);
@@ -143,7 +145,9 @@ export function App() {
         if (v === null) url.searchParams.delete(k);
         else url.searchParams.set(k, v);
       }
-      window.history.replaceState({}, '', url.toString());
+      if (url.toString() !== window.location.href) {
+        window.history.pushState({}, '', url.toString());
+      }
     } catch {
       // ignore history errors
     }
@@ -513,6 +517,33 @@ export function App() {
         setView('local');
       }
     });
+
+    const onPopState = () => {
+      const next = new URLSearchParams(window.location.search);
+      const d = next.get('domain');
+      const isDemo = next.get('demo') === '1';
+      const r = next.get('repo');
+      const u = next.get('user');
+      const cmp = next.get('compare');
+
+      if (d) {
+        if (isDemo && normalizeHostDisplay(d) === 'acme.example') void loadDemoAcme();
+        else startDomainScan(d, isDemo);
+      } else if (r) {
+        void runGithubRepo(r);
+      } else if (u) {
+        void runGithubUser(u);
+      } else if (cmp) {
+        const [a, b] = cmp.split(',');
+        setCompareSeed({ left: a || 'cloudflare.com', right: b || 'github.com', autoRun: true });
+        setView('compare');
+      } else {
+        stopActiveStream();
+        setView('home');
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -574,65 +605,73 @@ export function App() {
             {isSimple ? (
               <div className="landing-grid">
                 <div className="landing-column">
-                  <div className="landing-col-kicker">01 · BEYOND THE HOMEPAGE</div>
-                  <h2 className="landing-col-title">Don&apos;t get fooled by a green homepage</h2>
+                  <div className="landing-col-head">
+                    <Layers size={15} strokeWidth={1.8} className="landing-col-icon" aria-hidden="true" />
+                    <h2 className="landing-col-title">See past a green homepage</h2>
+                  </div>
                   <p className="landing-col-desc">
-                    Many websites look safe only because their homepage uses a service like
-                    Cloudflare, while their login pages, APIs, and email servers still use older
-                    encryption behind the scenes.
+                    Sites often look safe behind a CDN like Cloudflare while login portals, APIs,
+                    and mail servers still run older 256-bit locks behind the scenes.
                   </p>
                 </div>
 
                 <div className="landing-column">
-                  <div className="landing-col-kicker">02 · EMAIL &amp; CONNECTED APPS</div>
-                  <h2 className="landing-col-title">Check the tools your company relies on</h2>
+                  <div className="landing-col-head">
+                    <MailCheck size={15} strokeWidth={1.8} className="landing-col-icon" aria-hidden="true" />
+                    <h2 className="landing-col-title">Audit email &amp; connected apps</h2>
+                  </div>
                   <p className="landing-col-desc">
-                    Automatically spots your email setup and third-party apps (Google, Microsoft,
-                    Stripe, Zoho, NIC/Gov Cloud, etc.) and gives you a ready-to-send email to ask
-                    lagging vendors when they will upgrade.
+                    Maps your DNSSEC, email transport, and third-party vendors (Google, Microsoft,
+                    Stripe, GitHub) with 1-click vendor upgrade emails.
                   </p>
                 </div>
 
                 <div className="landing-column">
-                  <div className="landing-col-kicker">03 · SAFE &amp; ZERO-JARGON</div>
-                  <h2 className="landing-col-title">Plain English for you, exact fixes for IT</h2>
+                  <div className="landing-col-head">
+                    <Terminal size={15} strokeWidth={1.8} className="landing-col-icon" aria-hidden="true" />
+                    <h2 className="landing-col-title">Plain English &amp; copy-paste patches</h2>
+                  </div>
                   <p className="landing-col-desc">
-                    Get a calm, jargon-free summary for founders and everyday users — or switch to{' '}
-                    <strong>Technical</strong> mode anytime for exact encryption proofs and
-                    copy-paste developer fixes.
+                    Clear 0–100 score for executives, plus raw TLS wire proofs and ready-to-apply
+                    Nginx, Terraform, and WireGuard patches for engineering.
                   </p>
                 </div>
               </div>
             ) : (
               <div className="landing-grid">
                 <div className="landing-column">
-                  <div className="landing-col-kicker">01 · WIRE METROLOGY</div>
-                  <h2 className="landing-col-title">Expose the CDN Illusion</h2>
+                  <div className="landing-col-head">
+                    <Layers size={15} strokeWidth={1.8} className="landing-col-icon" aria-hidden="true" />
+                    <h2 className="landing-col-title">Expose the CDN Illusion</h2>
+                  </div>
                   <p className="landing-col-desc">
                     Raw TLS 1.3 RFC 10024 ClientHello probes inspect{' '}
                     <span className="mono">0x11ec X25519MLKEM768</span>,{' '}
                     <span className="mono">0x11ed</span>, and{' '}
-                    <span className="mono">0x0202 MLKEM1024</span> across apex, hidden CT
-                    subdomains, and full X.509 chains.
+                    <span className="mono">0x0202 MLKEM1024</span> across apex, CT subdomains, and
+                    X.509 chains.
                   </p>
                 </div>
 
                 <div className="landing-column">
-                  <div className="landing-col-kicker">02 · EMAIL &amp; SAAS SUPPLY CHAIN</div>
-                  <h2 className="landing-col-title">DNSSEC, MX &amp; Vendor Endpoints</h2>
+                  <div className="landing-col-head">
+                    <MailCheck size={15} strokeWidth={1.8} className="landing-col-icon" aria-hidden="true" />
+                    <h2 className="landing-col-title">DNSSEC, MX &amp; Vendor Stack</h2>
+                  </div>
                   <p className="landing-col-desc">
                     Audits DNSSEC <span className="mono">DNSKEY</span> algorithms, MTA-STS, DANE,
-                    DKIM key bit lengths, and passive SaaS stack operational endpoints with 1-click
-                    NSA PP-26-4956 vendor inquiry emails.
+                    DKIM key sizes, and passive SaaS operational endpoints with PP-26-4956 drafts.
                   </p>
                 </div>
 
                 <div className="landing-column">
-                  <div className="landing-col-kicker">03 · LOCAL &amp; ZERO-TRUST BRIDGE</div>
-                  <h2 className="landing-col-title">CLI, Repos &amp; In-Browser Keys</h2>
+                  <div className="landing-col-head">
+                    <Terminal size={15} strokeWidth={1.8} className="landing-col-icon" aria-hidden="true" />
+                    <h2 className="landing-col-title">CLI, Repos &amp; Local Key Shield</h2>
+                  </div>
                   <p className="landing-col-desc">
-                    Pair <span className="mono">npx quantafeed</span> via local JSON drop or live{' '}
-                    <span className="mono">--sync</span> SSE, scan public GitHub repos, or inspect
+                    Pair <span className="mono">npx quantafeed</span> via JSON drop or{' '}
+                    <span className="mono">--sync</span> SSE, audit public GitHub repos, or inspect
                     JWTs, SSH pubkeys, and WireGuard configs 100% locally.
                   </p>
                 </div>
@@ -656,6 +695,10 @@ export function App() {
             onAttachLocalAudit={(audit) => setLocalAudit(audit)}
             onTriggerFileImport={() => fileInputRef.current?.click()}
             onRescanLive={(domain) => startDomainScan(domain, false)}
+            onCancelScan={() => {
+              stopActiveStream();
+              setLiveScan((prev) => (prev ? { ...prev, streaming: false } : prev));
+            }}
             onCompareWith={(a, b) => openCompare(a, b)}
           />
         )}

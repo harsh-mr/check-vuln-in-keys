@@ -1,4 +1,11 @@
-import { useState, type ClipboardEvent, type FormEvent, type KeyboardEvent } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ClipboardEvent,
+  type FormEvent,
+  type KeyboardEvent,
+} from 'react';
 import {
   ArrowRight,
   Check,
@@ -32,7 +39,7 @@ const INTENT_DISPLAY: Record<
   domain: { label: 'DOMAIN AUDIT' },
   github_user: { label: 'GITHUB KEYS' },
   github_repo: { label: 'REPO SCAN' },
-  paste_crypto: { label: '100% IN-BROWSER INSPECTOR', local: true },
+  paste_crypto: { label: 'LOCAL INSPECTOR', local: true },
 };
 
 export function OmniInput({
@@ -46,9 +53,27 @@ export function OmniInput({
   const [value, setValue] = useState(initialValue);
   const [privateKeyBlocked, setPrivateKeyBlocked] = useState(false);
   const [copiedCmd, setCopiedCmd] = useState<string | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   const intent: OmniIntent = value.trim() ? detectOmniInputIntent(value) : 'empty';
   const isMultiline = value.includes('\n') || value.length > 88;
+
+  // Power-user "/" shortcut to focus the universal search bar
+  useEffect(() => {
+    const onGlobalKeyDown = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable) {
+        return;
+      }
+      e.preventDefault();
+      (textareaRef.current ?? inputRef.current)?.focus();
+    };
+    window.addEventListener('keydown', onGlobalKeyDown);
+    return () => window.removeEventListener('keydown', onGlobalKeyDown);
+  }, []);
 
   const triggerPrivacyShield = () => {
     setValue('');
@@ -74,7 +99,10 @@ export function OmniInput({
 
   const submitCurrent = () => {
     const trimmed = value.trim();
-    if (!trimmed) return;
+    if (!trimmed) {
+      (textareaRef.current ?? inputRef.current)?.focus();
+      return;
+    }
     if (PRIVATE_KEY_RE.test(trimmed)) {
       triggerPrivacyShield();
       return;
@@ -113,47 +141,53 @@ export function OmniInput({
   const intentBadge =
     intent !== 'empty' && intent !== 'private_key' ? INTENT_DISPLAY[intent] : null;
 
+  const placeholderText = isSimple
+    ? 'Enter any website (stripe.com, github.com) or paste a key…'
+    : 'stripe.com, @torvalds, owner/repo, or paste SSH key / JWT / wg0.conf…';
+
   return (
     <section className={`hero-section${compact ? ' compact' : ''} no-print`}>
       {!compact && (
-        <>
+        <div className="hero-copy">
           <h1 className="hero-title">
             {isSimple
-              ? 'Your homepage may look quantum-safe. The rest of your company might not be.'
+              ? "Your homepage looks quantum-safe. Your company isn't."
               : "Your CDN is quantum-ready. Your company isn't."}
           </h1>
           <p className="hero-subtitle">
             {isSimple
-              ? 'Type any website (your company, bank, or government portal) to see in plain English whether its front door, hidden web addresses, email, and third-party apps use modern quantum-safe encryption.'
-              : 'Inspect any website, hidden subdomains, email & DNSSEC, SaaS stack, GitHub profile or repo — or paste a public key, JWT, or WireGuard config 100% locally in your browser.'}
+              ? 'Check any website in 30 seconds to see whether its front door, hidden subdomains, email, and third-party apps use quantum-safe encryption.'
+              : 'Live RFC 10024 TLS 1.3 wire probes across apex, CT subdomains, DNSSEC, SaaS vendors, GitHub repos — or local in-browser key inspection.'}
           </p>
-        </>
+        </div>
       )}
 
       <form className="omni-form" onSubmit={handleSubmit}>
         <div className={`omni-box${isMultiline ? ' multiline' : ''}`}>
-          <Search size={17} strokeWidth={1.6} className="omni-icon" aria-hidden="true" />
+          <Search size={17} strokeWidth={1.7} className="omni-icon" aria-hidden="true" />
 
           {isMultiline ? (
             <textarea
+              ref={textareaRef}
               className="omni-field"
               rows={Math.min(7, Math.max(3, value.split('\n').length + 1))}
               value={value}
               onChange={(e) => handleChange(e.target.value)}
               onPaste={handlePaste}
               onKeyDown={handleKeyDown}
-              placeholder="Enter domain (stripe.com), @github-user, owner/repo, or paste SSH pubkey / JWT / PEM / wg0.conf…"
+              placeholder={placeholderText}
               aria-label="Universal post-quantum inspector input"
               spellCheck={false}
             />
           ) : (
             <input
+              ref={inputRef}
               type="text"
               className="omni-field"
               value={value}
               onChange={(e) => handleChange(e.target.value)}
               onPaste={handlePaste}
-              placeholder="yourcompany.com, @torvalds, owner/repo, or paste SSH pubkey / JWT / wg0.conf…"
+              placeholder={placeholderText}
               aria-label="Universal post-quantum inspector input"
               spellCheck={false}
               autoComplete="off"
@@ -167,29 +201,32 @@ export function OmniInput({
                 <span>{intentBadge.label}</span>
               </span>
             ) : (
-              !compact && (
-                <span className="intent-pill">DOMAIN · REPO · KEY PASTE</span>
-              )
+              <kbd className="kbd-hint" aria-hidden="true" title="Press / to focus search">
+                /
+              </kbd>
             )}
 
             {value && (
               <button
                 type="button"
-                className="btn btn-xs btn-ghost"
-                onClick={() => setValue('')}
+                className="btn btn-xs btn-ghost omni-clear-btn"
+                onClick={() => {
+                  setValue('');
+                  (textareaRef.current ?? inputRef.current)?.focus();
+                }}
                 aria-label="Clear input"
               >
-                <X size={13} strokeWidth={1.6} />
+                <X size={14} strokeWidth={1.7} />
               </button>
             )}
 
             <button
               type="submit"
-              className="btn btn-primary btn-sm"
-              disabled={busy || !value.trim()}
+              className="btn btn-primary btn-sm omni-submit-btn"
+              disabled={busy}
             >
-              <span>{intent === 'paste_crypto' ? 'Inspect Locally' : 'Scan'}</span>
-              <ArrowRight size={13} strokeWidth={1.8} />
+              <span>{intent === 'paste_crypto' ? 'Inspect' : 'Scan'}</span>
+              <ArrowRight size={13} strokeWidth={2} />
             </button>
           </div>
         </div>
@@ -242,29 +279,28 @@ export function OmniInput({
               </button>
             ))}
 
-            <span className="preset-sep" aria-hidden="true" />
-
-            {SAMPLE_PASTES.map((sample) => (
-              <button
-                key={sample.label}
-                type="button"
-                className="preset-chip sample"
-                title="Runs 100% locally in your browser — zero network calls"
-                onClick={() => {
-                  setValue(sample.value);
-                  onSelectPreset(sample);
-                }}
-              >
-                <Lock size={11} strokeWidth={1.7} />
-                <span>{sample.label}</span>
-              </button>
-            ))}
+            {!isSimple &&
+              SAMPLE_PASTES.map((sample) => (
+                <button
+                  key={sample.label}
+                  type="button"
+                  className="preset-chip sample"
+                  title="Runs 100% locally in your browser — zero network calls"
+                  onClick={() => {
+                    setValue(sample.value);
+                    onSelectPreset(sample);
+                  }}
+                >
+                  <Lock size={11} strokeWidth={1.7} />
+                  <span>{sample.label}</span>
+                </button>
+              ))}
           </div>
 
           <div className="cli-strip">
             <div className="cli-strip-left">
-              <Terminal size={14} strokeWidth={1.6} style={{ color: 'var(--ink-muted)' }} />
-              <span className="cli-strip-label">Audit local machine &amp; repos offline:</span>
+              <Terminal size={14} strokeWidth={1.7} className="cli-strip-icon" />
+              <span className="cli-strip-label">Offline CLI &amp; local repo audit:</span>
               {(['npx quantafeed', 'npx quantafeed --ui'] as const).map((cmd) => (
                 <button
                   key={cmd}
@@ -276,16 +312,16 @@ export function OmniInput({
                   <span className="prompt-char">$</span>
                   <span>{cmd}</span>
                   {copiedCmd === cmd ? (
-                    <Check size={12} strokeWidth={1.8} style={{ color: 'var(--status-cnsa2-fg)' }} />
+                    <Check size={12} strokeWidth={2} style={{ color: 'var(--status-cnsa2-fg)' }} />
                   ) : (
-                    <Copy size={12} strokeWidth={1.5} style={{ color: 'var(--ink-muted)' }} />
+                    <Copy size={12} strokeWidth={1.6} style={{ color: 'var(--ink-muted)' }} />
                   )}
                 </button>
               ))}
             </div>
             <span className="drop-hint">
-              <FileUp size={13} strokeWidth={1.6} />
-              <span>Drop quantafeed-report.json anywhere to merge locally</span>
+              <FileUp size={13} strokeWidth={1.65} />
+              <span>Drop quantafeed-report.json anywhere</span>
             </span>
           </div>
         </>

@@ -39,7 +39,7 @@ export function ScorePanel({
   const isFinal = !streaming && hasApex;
   const showScore = isFinal && score.verified;
 
-  const radius = 56;
+  const radius = 48;
   const circumference = 2 * Math.PI * radius;
   const displayScore = showScore ? score.score : 0;
   const dashOffset = circumference - (displayScore / 100) * circumference;
@@ -82,26 +82,26 @@ export function ScorePanel({
         {/* Highlighted Grade & Score Spotlight */}
         <div className="score-spotlight">
           <div className="score-ring-wrap">
-            <svg width="138" height="138" viewBox="0 0 138 138" className="score-ring-svg">
+            <svg width="116" height="116" viewBox="0 0 116 116" className="score-ring-svg">
               <circle
-                cx="69"
-                cy="69"
+                cx="58"
+                cy="58"
                 r={radius}
                 fill="none"
                 stroke="var(--score-track)"
-                strokeWidth="10"
+                strokeWidth="8"
               />
               <circle
-                cx="69"
-                cy="69"
+                cx="58"
+                cy="58"
                 r={radius}
                 fill="none"
                 stroke="var(--score-fg)"
-                strokeWidth="10"
+                strokeWidth="8"
                 strokeLinecap="round"
                 strokeDasharray={circumference}
                 strokeDashoffset={dashOffset}
-                transform="rotate(-90 69 69)"
+                transform="rotate(-90 58 58)"
                 className="score-ring-progress"
               />
             </svg>
@@ -115,7 +115,7 @@ export function ScorePanel({
                 <>
                   <span className="score-grade">{score.grade}</span>
                   <span className="score-number mono">
-                    <strong>{score.score}</strong> / 100
+                    <strong>{score.score}</strong>/100
                   </span>
                 </>
               ) : (
@@ -129,8 +129,18 @@ export function ScorePanel({
 
           <div className="score-meta">
             <div className="score-meta-top">
-              <div className="score-kicker">
-                {isSimple ? 'QUANTUM SAFETY SCORE' : 'QUANTUM READINESS SCORE'}
+              <div className="score-summary-line">
+                {streaming
+                  ? isSimple
+                    ? `Scanning ${domain}'s front door, subdomains, email & apps…`
+                    : `Auditing all 4 pillars for ${domain} — grade locks once probes complete…`
+                  : showScore
+                    ? isSimple
+                      ? score.simpleLine
+                      : score.verdictLine
+                    : isSimple
+                      ? `Could not verify ${domain}'s main website encryption automatically.`
+                      : `Apex TLS handshake inconclusive for ${domain} — refusing to assign a passing grade.`}
               </div>
               {showScore && (
                 <button
@@ -139,24 +149,10 @@ export function ScorePanel({
                   onClick={() => void handleCopyScore()}
                   title="Copy shareable score summary"
                 >
-                  {copied ? <Check size={11} strokeWidth={2} /> : <Copy size={11} strokeWidth={1.7} />}
-                  <span>{copied ? 'Copied' : 'Share Score'}</span>
+                  {copied ? <Check size={12} strokeWidth={2} /> : <Copy size={12} strokeWidth={1.7} />}
+                  <span>{copied ? 'Copied' : 'Share'}</span>
                 </button>
               )}
-            </div>
-
-            <div className="score-summary-line">
-              {streaming
-                ? isSimple
-                  ? `Scanning ${domain}'s front door, subdomains, email & apps before locking in the final score…`
-                  : `Auditing all 4 pillars for ${domain} — final 100-point grade locks in once probes complete…`
-                : showScore
-                  ? isSimple
-                    ? score.simpleLine
-                    : score.verdictLine
-                  : isSimple
-                    ? `Could not verify ${domain}'s main website encryption automatically.`
-                    : `Apex TLS handshake inconclusive for ${domain} — refusing to assign a passing grade.`}
             </div>
 
             {/* Live pillar progress indicators while streaming (no bouncing score!) */}
@@ -193,13 +189,13 @@ export function ScorePanel({
 
             {showScore && hasIllusion && (
               <div className="score-illusion-delta">
-                <ShieldAlert size={13} strokeWidth={1.8} />
+                <ShieldAlert size={13} strokeWidth={1.9} />
                 <span>
-                  {isSimple ? 'Homepage alone:' : 'Edge-only grade:'}{' '}
+                  {isSimple ? 'Homepage alone:' : 'Edge-only:'}{' '}
                   <strong className="mono">
                     {score.edgeGrade} ({score.edgeScore})
                   </strong>{' '}
-                  → {isSimple ? 'Real full score:' : 'Full surface:'}{' '}
+                  → {isSimple ? 'Full company:' : 'Real surface:'}{' '}
                   <strong className="mono">
                     {score.grade} ({score.score})
                   </strong>
@@ -209,7 +205,7 @@ export function ScorePanel({
 
             {showScore && partial && (
               <div className="score-illusion-delta">
-                <ShieldAlert size={13} strokeWidth={1.8} />
+                <ShieldAlert size={13} strokeWidth={1.9} />
                 <span>
                   Partial scan (14s budget hit) — some probes were still pending; re-scan for full coverage.
                 </span>
@@ -218,11 +214,11 @@ export function ScorePanel({
 
             {showScore && !hasIllusion && !partial && score.score >= 82 && (
               <div className="score-aligned-note">
-                <ShieldCheck size={13} strokeWidth={1.8} />
+                <ShieldCheck size={13} strokeWidth={1.9} />
                 <span>
                   {isSimple
                     ? 'Consistent quantum protection across checked web addresses'
-                    : 'Formula: 40 Edge TLS · 35 Subdomains · 15 Protocol · 10 Email/Apps'}
+                    : '40 Edge TLS · 35 Subdomains · 15 Protocol · 10 Email/Apps'}
                 </span>
               </div>
             )}
@@ -233,7 +229,7 @@ export function ScorePanel({
         <div className="score-factors-col">
           <div className="score-factors-head">
             <span className="mono">
-              {isSimple ? 'HOW THIS SCORE IS CALCULATED' : 'TRANSPARENT SCORE BREAKDOWN (100 PTS)'}
+              {isSimple ? 'Score breakdown' : 'Score breakdown (100 pts)'}
             </span>
             {streaming ? (
               <span className="mono">Probing live…</span>
@@ -248,9 +244,8 @@ export function ScorePanel({
           <div className="score-factors-grid">
             {score.factors.map((f, idx) => {
               // Pillars 0 (Front Door TLS) and 2 (Transport Hardening) depend strictly on
-              // the apex handshake, so they can lock in once apex arrives without ever jumping.
-              // Pillars 1 (Subdomains) and 3 (Email & Vendors) aggregate streaming events,
-              // so they hold until streaming finishes.
+              // the apex handshake, so they lock in once apex arrives without ever jumping.
+              // Pillars 1 (Subdomains) and 3 (Email & Vendors) hold until streaming finishes.
               const isApexOnlyPillar = idx === 0 || idx === 2;
               const pillarReady = isApexOnlyPillar
                 ? hasApex && (streaming || score.verified)
@@ -283,10 +278,10 @@ export function ScorePanel({
                     <span className="score-factor-pts mono">
                       {pillarReady ? (
                         <>
-                          <strong>{f.points}</strong> / {f.maxPoints}
+                          <strong>{f.points}</strong>/{f.maxPoints}
                         </>
                       ) : (
-                        `— / ${f.maxPoints}`
+                        `—/${f.maxPoints}`
                       )}
                     </span>
                   </div>
@@ -311,8 +306,8 @@ export function ScorePanel({
         <div className="score-benchmark-strip">
           <div className="benchmark-left">
             <div className="benchmark-head">
-              <span className="benchmark-kicker mono">
-                {isSimple ? 'HOW THIS COMPARES TO TOP SITES' : 'TOP-SITE BENCHMARK SCALE (0–100)'}
+              <span className="benchmark-label">
+                {isSimple ? 'Compared to top sites' : 'Top-site benchmark (0–100)'}
               </span>
               <span className="benchmark-delta mono">
                 {normalizedDomain === 'google.com'
@@ -323,7 +318,11 @@ export function ScorePanel({
               </span>
             </div>
 
-            <div className="benchmark-ruler" role="img" aria-label={`${domain} scored ${score.score} out of 100 compared to top websites`}>
+            <div
+              className="benchmark-ruler"
+              role="img"
+              aria-label={`${domain} scored ${score.score} out of 100 compared to top websites`}
+            >
               <div className="benchmark-track">
                 <div
                   className="benchmark-fill"
@@ -360,8 +359,8 @@ export function ScorePanel({
           {onCompareWith && (
             <div className="benchmark-actions no-print">
               <span className="benchmark-actions-label">
-                <Columns2 size={12} strokeWidth={1.7} />
-                <span>{isSimple ? 'Compare live side-by-side:' : 'Head-to-head live compare:'}</span>
+                <Columns2 size={13} strokeWidth={1.7} />
+                <span>{isSimple ? 'Compare live:' : 'Head-to-head compare:'}</span>
               </span>
               <div className="benchmark-chips">
                 {comparePeers.map((peer) => (

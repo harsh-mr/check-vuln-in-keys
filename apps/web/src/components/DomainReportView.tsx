@@ -1,17 +1,19 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Award,
   Check,
   CheckCircle2,
+  ChevronDown,
   Clock,
   Columns2,
   Copy,
   Download,
   Printer,
   RefreshCw,
-  ShieldAlert,
   Share2,
+  ShieldAlert,
+  Square,
 } from 'lucide-react';
 import type {
   ExposureReport,
@@ -51,6 +53,7 @@ interface DomainReportViewProps {
   onAttachLocalAudit: (audit: LocalAndRepoAudit) => void;
   onTriggerFileImport: () => void;
   onRescanLive: (domain: string) => void;
+  onCancelScan?: () => void;
   onCompareWith?: (domainA: string, domainB: string) => void;
 }
 
@@ -99,13 +102,34 @@ export function DomainReportView({
   onAttachLocalAudit,
   onTriggerFileImport,
   onRescanLive,
+  onCancelScan,
   onCompareWith,
 }: DomainReportViewProps) {
-  const { isSimple, setMode } = useAudience();
+  const { isSimple } = useAudience();
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('fix_first');
   const [slackCopied, setSlackCopied] = useState(false);
   const [badgeCopied, setBadgeCopied] = useState(false);
   const [showBadgePreview, setShowBadgePreview] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
+  const exportMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!exportOpen) return;
+    const onOutsideClick = (e: MouseEvent) => {
+      if (exportMenuRef.current && !exportMenuRef.current.contains(e.target as Node)) {
+        setExportOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setExportOpen(false);
+    };
+    document.addEventListener('mousedown', onOutsideClick);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onOutsideClick);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [exportOpen]);
 
   const report = live.report;
   const effectiveLocal = localAudit ?? report?.localAudit ?? null;
@@ -129,6 +153,7 @@ export function DomainReportView({
 
   const allEndpoints = [...(apex ? [apex] : []), ...subdomains];
   const pqcEndpoints = allEndpoints.filter((e) => isPqcProtected(e.verdict)).length;
+  const endpointPct = allEndpoints.length > 0 ? Math.round((pqcEndpoints / allEndpoints.length) * 100) : 0;
   const pqcVendors = saasVendors.filter((v) => isPqcProtected(v.verdict)).length;
   const latestTelemetry =
     live.telemetry.length > 0 ? live.telemetry[live.telemetry.length - 1] : null;
@@ -181,6 +206,7 @@ export function DomainReportView({
       setSlackCopied(true);
       window.setTimeout(() => setSlackCopied(false), 1800);
     }
+    setExportOpen(false);
   };
 
   const handleDownloadCbom = () => {
@@ -188,6 +214,7 @@ export function DomainReportView({
     if (!exp) return;
     const cbom = buildCycloneDxCbom(exp, effectiveLocal);
     downloadJson(`quantafeed-cbom-${live.domain}.cdx.json`, cbom);
+    setExportOpen(false);
   };
 
   const handleCopyBadge = async () => {
@@ -198,7 +225,14 @@ export function DomainReportView({
       setBadgeCopied(true);
       window.setTimeout(() => setBadgeCopied(false), 1800);
     }
+    setExportOpen(false);
   };
+
+  const emailStatusLabel = emailDns
+    ? emailDns.dnssec.enabled
+      ? 'Signed'
+      : 'Unsigned'
+    : '…';
 
   return (
     <div className="report-wrap">
@@ -248,11 +282,9 @@ export function DomainReportView({
             <VerdictBadge verdict={illusion.surfaceVerdict} size="lg" />
           )}
           {report?.mode === 'demo' && (
-            <span className="meta-pill" style={{ borderColor: 'var(--accent-border)', color: 'var(--accent)' }}>
-              OFFLINE SAMPLE REPORT
-            </span>
+            <span className="meta-pill accent-pill">OFFLINE SAMPLE</span>
           )}
-          {live.streaming && <span className="meta-pill">LIVE STREAM</span>}
+          {live.streaming && <span className="meta-pill accent-pill">LIVE STREAM</span>}
         </div>
         <div className="report-meta-right">
           {report && (
@@ -273,22 +305,34 @@ export function DomainReportView({
               }
               title="Compare live side-by-side against a top benchmark site"
             >
-              <Columns2 size={12} strokeWidth={1.6} />
+              <Columns2 size={12} strokeWidth={1.7} />
               <span>
-                Compare vs {live.domain.toLowerCase() === 'google.com' ? 'cloudflare.com' : 'google.com'}
+                vs {live.domain.toLowerCase() === 'google.com' ? 'cloudflare.com' : 'google.com'}
               </span>
             </button>
           )}
-          <button
-            type="button"
-            className="btn btn-xs"
-            onClick={() => onRescanLive(live.domain)}
-            disabled={live.streaming}
-            title="Run a fresh live probe"
-          >
-            <RefreshCw size={12} strokeWidth={1.6} />
-            <span>{report?.mode === 'demo' ? 'Scan Live Instead' : 'Re-Scan'}</span>
-          </button>
+          {live.streaming && onCancelScan ? (
+            <button
+              type="button"
+              className="btn btn-xs"
+              onClick={onCancelScan}
+              title="Stop live scan stream"
+            >
+              <Square size={11} strokeWidth={2} />
+              <span>Stop</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="btn btn-xs"
+              onClick={() => onRescanLive(live.domain)}
+              disabled={live.streaming}
+              title="Run a fresh live probe"
+            >
+              <RefreshCw size={12} strokeWidth={1.7} />
+              <span>{report?.mode === 'demo' ? 'Scan Live Instead' : 'Re-Scan'}</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -305,7 +349,7 @@ export function DomainReportView({
         </div>
       )}
 
-      {/* QUANTUM SAFETY SCORE (0–100 GAUGE + 4-FACTOR BREAKDOWN + TOP-SITE BENCHMARK) */}
+      {/* QUANTUM SAFETY SCORE (0–100 SPOTLIGHT + GRADE LADDER + 4-FACTOR BREAKDOWN + BENCHMARK) */}
       <ScorePanel
         domain={live.domain}
         score={quantumScore}
@@ -323,36 +367,7 @@ export function DomainReportView({
         }
       />
 
-      {/* IN PLAIN ENGLISH TAKEAWAY CARD (Simple Mode — shown once full scan settles so it never flips!) */}
-      {isSimple && apex && !live.streaming && (
-        <section className="plain-summary-card" aria-label="Plain English Summary">
-          <div className="plain-summary-head">
-            <span className="plain-summary-kicker">IN PLAIN ENGLISH · WHAT THIS MEANS FOR YOU</span>
-            <button
-              type="button"
-              className="btn btn-xs no-print"
-              onClick={() => setMode('technical')}
-            >
-              Switch to Technical Details
-            </button>
-          </div>
-          <div className="plain-summary-headline">{plainTakeaway.headline}</div>
-          <div className="plain-bullets">
-            {plainTakeaway.bullets.map((b, i) => (
-              <div key={i} className="plain-bullet">
-                <div className="plain-bullet-title">
-                  <span className={`plain-bullet-dot ${b.tone}`} aria-hidden="true" />
-                  <span>{b.title}</span>
-                </div>
-                <p className="plain-bullet-body">{b.body}</p>
-              </div>
-            ))}
-          </div>
-          <p className="plain-reassurance">{plainTakeaway.reassurance}</p>
-        </section>
-      )}
-
-      {/* THE CDN ILLUSION DUAL SPLIT BANNER */}
+      {/* UNIFIED CDN ILLUSION SPLIT CARD (Front Door vs Real Surface + Exposure Bar + Calm Takeaway) */}
       <section className="illusion-banner" aria-label="CDN Illusion Front Door versus Full Company Surface">
         <div className="illusion-banner-head">
           <div
@@ -380,7 +395,7 @@ export function DomainReportView({
                 <ShieldAlert size={14} strokeWidth={1.9} />
                 <span>
                   {isSimple
-                    ? 'HOMEPAGE SAFE, BUT OTHER SYSTEMS STILL USE OLDER ENCRYPTION'
+                    ? 'THE CDN ILLUSION · HOMEPAGE SAFE, INTERNAL SYSTEMS EXPOSED'
                     : 'THE CDN ILLUSION · EDGE-TO-SURFACE GAP DETECTED'}
                 </span>
               </>
@@ -406,8 +421,8 @@ export function DomainReportView({
           </div>
 
           <div className="cnsa-countdown">
-            <Clock size={13} strokeWidth={1.6} />
-            <span>{isSimple ? '2027 Gov Standard Milestone:' : 'CNSA 2.0 Transition (Jan 1, 2027):'}</span>
+            <Clock size={13} strokeWidth={1.7} />
+            <span>{isSimple ? '2027 Milestone:' : 'CNSA 2.0 (Jan 1, 2027):'}</span>
             <strong className="tabular">{daysRemaining} DAYS</strong>
           </div>
         </div>
@@ -419,7 +434,7 @@ export function DomainReportView({
               <span>{isSimple ? 'MAIN WEBSITE (FRONT DOOR)' : 'FRONT DOOR / EDGE SURFACE'}</span>
               {illusion.cdnDetected && (
                 <span className="meta-pill">
-                  {isSimple ? `Protected by ${illusion.cdnDetected}` : `CDN: ${illusion.cdnDetected}`}
+                  {isSimple ? illusion.cdnDetected : `CDN: ${illusion.cdnDetected}`}
                 </span>
               )}
             </div>
@@ -435,10 +450,10 @@ export function DomainReportView({
                 <>
                   <VerdictBadge verdict={illusion.edgeVerdict} size="lg" />
                   <span className="illusion-pane-label">
-                    {isSimple
-                      ? VERDICT_META[illusion.edgeVerdict].simpleHeadline
-                      : apex?.wire?.negotiatedGroup
-                        ? `${apex.wire.negotiatedGroup.name}`
+                    {apex?.wire?.negotiatedGroup
+                      ? apex.wire.negotiatedGroup.name
+                      : isSimple
+                        ? VERDICT_META[illusion.edgeVerdict].simpleHeadline
                         : VERDICT_META[illusion.edgeVerdict].plain}
                   </span>
                   {!isSimple && apex?.wire?.negotiatedGroup && (
@@ -450,8 +465,8 @@ export function DomainReportView({
             <p className="illusion-pane-detail">
               {live.streaming && !apex
                 ? isSimple
-                  ? `Connecting to ${live.domain} to check whether it uses modern quantum-safe encryption…`
-                  : `Connecting raw TLS 1.3 RFC 10024 ClientHello to ${live.domain}:443…`
+                  ? `Connecting to ${live.domain} to check quantum-safe encryption…`
+                  : `Sending raw TLS 1.3 RFC 10024 ClientHello to ${live.domain}:443…`
                 : isSimple
                   ? VERDICT_META[illusion.edgeVerdict].simpleExplain
                   : apex
@@ -469,7 +484,7 @@ export function DomainReportView({
           <div className="illusion-pane">
             <div className="illusion-pane-kicker">
               <span>{isSimple ? 'OWN WEB ADDRESSES' : 'OWN INFRASTRUCTURE SURFACE'}</span>
-              <span className="mono">
+              <span className="mono illusion-pane-count">
                 {live.streaming
                   ? `SCANNING (${subdomains.length} FOUND)`
                   : illusion.exposedEndpoints > 0
@@ -477,7 +492,7 @@ export function DomainReportView({
                         illusion.exposedVendors > 0 ? ` · ${illusion.exposedVendors} 3P` : ''
                       }`
                     : illusion.exposedVendors > 0
-                      ? `0 OWN · ${illusion.exposedVendors} 3P VENDOR NOTE`
+                      ? `0 OWN · ${illusion.exposedVendors} 3P NOTE`
                       : '0 EXPOSED'}
               </span>
             </div>
@@ -486,7 +501,7 @@ export function DomainReportView({
                 <>
                   <span className="meta-pill">DISCOVERING…</span>
                   <span className="illusion-pane-label">
-                    {isSimple ? 'Checking hidden addresses & connected apps…' : 'Enumerating subdomains & SaaS stack…'}
+                    {isSimple ? 'Checking subdomains & connected apps…' : 'Enumerating subdomains & SaaS stack…'}
                   </span>
                 </>
               ) : (
@@ -500,10 +515,35 @@ export function DomainReportView({
                 </>
               )}
             </div>
+
+            {!live.streaming && allEndpoints.length > 0 && (
+              <div className="surface-meter" aria-label={`${pqcEndpoints} of ${allEndpoints.length} checked addresses quantum-safe`}>
+                <div className="surface-meter-track">
+                  <div
+                    className="surface-meter-fill"
+                    style={{
+                      width: `${endpointPct}%`,
+                      background:
+                        endpointPct >= 85
+                          ? 'var(--status-cnsa2-fg)'
+                          : endpointPct >= 50
+                            ? 'var(--status-interim-fg)'
+                            : 'var(--status-exposed-fg)',
+                    }}
+                  />
+                </div>
+                <span className="surface-meter-label mono">
+                  {pqcEndpoints}/{allEndpoints.length} addresses PQC
+                  {saasVendors.length > 0 ? ` · ${pqcVendors}/${saasVendors.length} apps` : ''}
+                  {effectiveLocal ? ` · ${effectiveLocal.codeFindings.length} local findings` : ''}
+                </span>
+              </div>
+            )}
+
             <p className="illusion-pane-detail">
               {live.streaming
                 ? isSimple
-                  ? `Looking for hidden subdomains (api, auth, mail) and third-party services connected to ${live.domain}…`
+                  ? `Scanning hidden subdomains (api, auth, mail) and third-party services for ${live.domain}…`
                   : `Running parallel CT subdomain discovery, DNSSEC/DKIM, and SaaS vendor probes for ${live.domain}…`
                 : isSimple
                   ? plainTakeaway.headline
@@ -511,6 +551,13 @@ export function DomainReportView({
             </p>
           </div>
         </div>
+
+        {/* Concise Reassurance Footer in Simple Mode (settled after scan finishes) */}
+        {isSimple && apex && !live.streaming && (
+          <div className="illusion-reassurance">
+            <span>{plainTakeaway.reassurance}</span>
+          </div>
+        )}
 
         {live.streaming && (
           <div className="telemetry-bar" aria-live="polite">
@@ -527,137 +574,7 @@ export function DomainReportView({
         )}
       </section>
 
-      {/* 4 + 1 TABULAR-NUMS SUMMARY CELLS */}
-      <div className="summary-grid" role="region" aria-label="Surface summary metrics">
-        <button
-          type="button"
-          className={`summary-cell${activeTab === 'tls' ? ' active-cell' : ''}`}
-          onClick={() => setActiveTab('tls')}
-        >
-          <span className="summary-cell-label">
-            <span>{isSimple ? 'Main Website' : 'Edge TLS'}</span>
-            {apex ? <VerdictBadge verdict={illusion.edgeVerdict} /> : <span className="mono">scanning…</span>}
-          </span>
-          <span className="summary-cell-value">
-            {!apex
-              ? '…'
-              : isSimple
-                ? isPqcProtected(illusion.edgeVerdict)
-                  ? 'Protected'
-                  : illusion.edgeVerdict === 'PP_26_4956_EXPOSED'
-                    ? 'Older Lock'
-                    : 'Unverified'
-                : apex.wire?.negotiatedGroup?.hex ?? '—'}
-          </span>
-          <span className="summary-cell-sub mono">
-            {apex?.wire?.negotiatedGroup?.name ?? (apex?.errorCode || 'Checking site')}
-          </span>
-        </button>
-
-        <button
-          type="button"
-          className={`summary-cell${activeTab === 'tls' ? ' active-cell' : ''}`}
-          onClick={() => setActiveTab('tls')}
-        >
-          <span className="summary-cell-label">
-            <span>{isSimple ? 'Web Addresses' : 'Subdomains'}</span>
-            <span className="mono">
-              {live.streaming && allEndpoints.length === 0
-                ? 'scanning…'
-                : illusion.exposedEndpoints > 0
-                  ? `${illusion.exposedEndpoints} ${isSimple ? 'older' : 'exposed'}`
-                  : allEndpoints.length > 0
-                    ? 'clean'
-                    : '—'}
-            </span>
-          </span>
-          <span className="summary-cell-value">
-            {live.streaming && allEndpoints.length === 0 ? '…' : `${pqcEndpoints} / ${allEndpoints.length}`}
-          </span>
-          <span className="summary-cell-sub">
-            {isSimple ? 'Upgraded to quantum-safe' : 'Quantum-safe endpoints'}
-          </span>
-        </button>
-
-        <button
-          type="button"
-          className={`summary-cell${activeTab === 'email' ? ' active-cell' : ''}`}
-          onClick={() => setActiveTab('email')}
-        >
-          <span className="summary-cell-label">
-            <span>{isSimple ? 'Email Safety' : 'Email & DNSSEC'}</span>
-            {emailDns ? <VerdictBadge verdict={emailDns.verdict} /> : <span className="mono">scanning…</span>}
-          </span>
-          <span className="summary-cell-value">
-            {emailDns
-              ? isSimple
-                ? emailDns.dnssec.enabled
-                  ? 'Signed'
-                  : 'Basic'
-                : emailDns.dnssec.enabled
-                  ? 'SIGNED'
-                  : 'UNSIGNED'
-              : '…'}
-          </span>
-          <span className="summary-cell-sub mono">
-            {emailDns
-              ? `MTA-STS ${emailDns.mtaSts.mode ?? 'none'} · ${emailDns.dkim.length} DKIM · ${emailDns.mxHosts.length} MX`
-              : 'Checking email & domain…'}
-          </span>
-        </button>
-
-        <button
-          type="button"
-          className={`summary-cell${activeTab === 'saas' ? ' active-cell' : ''}`}
-          onClick={() => setActiveTab('saas')}
-        >
-          <span className="summary-cell-label">
-            <span>{isSimple ? 'Connected Apps' : 'SaaS Vendors'}</span>
-            <span className="mono">
-              {live.streaming && saasVendors.length === 0
-                ? 'scanning…'
-                : illusion.exposedVendors > 0
-                  ? `${illusion.exposedVendors} ${isSimple ? 'older' : 'exposed'}`
-                  : saasVendors.length > 0
-                    ? 'ok'
-                    : 'none'}
-            </span>
-          </span>
-          <span className="summary-cell-value">
-            {live.streaming && saasVendors.length === 0 ? '…' : `${pqcVendors} / ${saasVendors.length}`}
-          </span>
-          <span className="summary-cell-sub">
-            {isSimple ? 'Third-party apps upgraded' : 'Operational endpoints PQC'}
-          </span>
-        </button>
-
-        <button
-          type="button"
-          className={`summary-cell${activeTab === 'local' ? ' active-cell' : ''}${
-            !effectiveLocal ? ' layer2-empty' : ''
-          }`}
-          onClick={() => setActiveTab('local')}
-        >
-          <span className="summary-cell-label">
-            <span>{isSimple ? 'Laptop & Code' : 'Local & Repo'}</span>
-            {effectiveLocal ? (
-              <VerdictBadge verdict={effectiveLocal.verdict} />
-            ) : (
-              <span className="meta-pill">LAYER 2</span>
-            )}
-          </span>
-          <span className="summary-cell-value">
-            {effectiveLocal ? `${effectiveLocal.codeFindings.length} findings` : '+ Attach'}
-          </span>
-          <span className="summary-cell-sub">
-            {effectiveLocal
-              ? `${effectiveLocal.tools.length} tools · ${effectiveLocal.sshKeys.length} SSH keys`
-              : 'Drop JSON, --sync, or GitHub'}
-          </span>
-        </button>
-      </div>
-
-      {/* STICKY WORKSPACE TABS & EXPORT ACTION STRIP */}
+      {/* UNIFIED STICKY WORKSPACE TABS & COMPACT EXPORT BAR (single clean row on desktop) */}
       <div className="action-strip no-print">
         <div className="tab-bar" role="tablist" aria-label="Report sections">
           <button
@@ -668,7 +585,9 @@ export function DomainReportView({
             onClick={() => setActiveTab('fix_first')}
           >
             <span>{isSimple ? 'What To Fix First' : 'Fix First'}</span>
-            <span className="tab-count">{remediations.length}</span>
+            <span className={`tab-count${remediations.length > 0 ? ' warn' : ''}`}>
+              {remediations.length}
+            </span>
           </button>
 
           <button
@@ -678,8 +597,10 @@ export function DomainReportView({
             className={`tab-btn${activeTab === 'tls' ? ' active' : ''}`}
             onClick={() => setActiveTab('tls')}
           >
-            <span>{isSimple ? 'Websites & Subdomains' : 'TLS & Subdomains'}</span>
-            <span className="tab-count">{allEndpoints.length}</span>
+            <span>{isSimple ? 'Websites' : 'TLS & Subdomains'}</span>
+            <span className="tab-count">
+              {allEndpoints.length > 0 ? `${pqcEndpoints}/${allEndpoints.length}` : '0'}
+            </span>
           </button>
 
           <button
@@ -689,7 +610,8 @@ export function DomainReportView({
             className={`tab-btn${activeTab === 'email' ? ' active' : ''}`}
             onClick={() => setActiveTab('email')}
           >
-            <span>{isSimple ? 'Email & Domain Safety' : 'Email & DNSSEC'}</span>
+            <span>{isSimple ? 'Email & DNS' : 'Email & DNSSEC'}</span>
+            <span className="tab-count">{emailStatusLabel}</span>
           </button>
 
           <button
@@ -699,8 +621,10 @@ export function DomainReportView({
             className={`tab-btn${activeTab === 'saas' ? ' active' : ''}`}
             onClick={() => setActiveTab('saas')}
           >
-            <span>{isSimple ? 'Connected Apps & Vendors' : 'SaaS Vendors'}</span>
-            <span className="tab-count">{saasVendors.length}</span>
+            <span>{isSimple ? 'Connected Apps' : 'SaaS Vendors'}</span>
+            <span className="tab-count">
+              {saasVendors.length > 0 ? `${pqcVendors}/${saasVendors.length}` : '0'}
+            </span>
           </button>
 
           <button
@@ -710,35 +634,68 @@ export function DomainReportView({
             className={`tab-btn${activeTab === 'local' ? ' active' : ''}`}
             onClick={() => setActiveTab('local')}
           >
-            <span>{isSimple ? 'Laptop & Code' : 'Local & Repo (Layer 2)'}</span>
-            {effectiveLocal && (
-              <span className="tab-count">
-                {effectiveLocal.codeFindings.length + effectiveLocal.sshKeys.length}
-              </span>
-            )}
+            <span>{isSimple ? 'Laptop & Code' : 'Local & Repo'}</span>
+            <span className="tab-count">
+              {effectiveLocal
+                ? effectiveLocal.codeFindings.length + effectiveLocal.sshKeys.length
+                : '+'}
+            </span>
           </button>
         </div>
 
         <div className="export-actions">
-          <button type="button" className="btn btn-xs" onClick={handleCopySlack} disabled={!apex}>
-            {slackCopied ? <Check size={12} strokeWidth={1.8} /> : <Share2 size={12} strokeWidth={1.6} />}
-            <span>{slackCopied ? 'Copied Slack' : 'Copy Slack Summary'}</span>
-          </button>
-
-          <button type="button" className="btn btn-xs" onClick={handleDownloadCbom} disabled={!apex}>
-            <Download size={12} strokeWidth={1.6} />
-            <span>Download CBOM (CycloneDX 1.6)</span>
-          </button>
-
           <button type="button" className="btn btn-xs" onClick={() => window.print()}>
-            <Printer size={12} strokeWidth={1.6} />
-            <span>Print Exec Brief</span>
+            <Printer size={12} strokeWidth={1.7} />
+            <span>Print Brief</span>
           </button>
 
-          <button type="button" className="btn btn-xs" onClick={handleCopyBadge}>
-            {badgeCopied ? <Check size={12} strokeWidth={1.8} /> : <Award size={12} strokeWidth={1.6} />}
-            <span>{badgeCopied ? 'Copied Markdown' : 'Copy SVG Badge'}</span>
-          </button>
+          <div className="export-dropdown" ref={exportMenuRef}>
+            <button
+              type="button"
+              className="btn btn-xs"
+              aria-haspopup="menu"
+              aria-expanded={exportOpen}
+              onClick={() => setExportOpen((o) => !o)}
+            >
+              <Download size={12} strokeWidth={1.7} />
+              <span>{slackCopied ? 'Copied Slack' : badgeCopied ? 'Copied Badge' : 'Export'}</span>
+              <ChevronDown size={12} strokeWidth={1.8} />
+            </button>
+
+            {exportOpen && (
+              <div className="export-menu" role="menu">
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="export-menu-item"
+                  onClick={handleCopySlack}
+                  disabled={!apex}
+                >
+                  {slackCopied ? <Check size={13} strokeWidth={1.8} /> : <Share2 size={13} strokeWidth={1.7} />}
+                  <span>Copy Slack Summary</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="export-menu-item"
+                  onClick={handleDownloadCbom}
+                  disabled={!apex}
+                >
+                  <Download size={13} strokeWidth={1.7} />
+                  <span>Download CBOM (CycloneDX 1.6)</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="export-menu-item"
+                  onClick={handleCopyBadge}
+                >
+                  {badgeCopied ? <Check size={13} strokeWidth={1.8} /> : <Award size={13} strokeWidth={1.7} />}
+                  <span>Copy Live SVG Badge</span>
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
@@ -754,7 +711,7 @@ export function DomainReportView({
                 height={22}
                 style={{ display: 'block' }}
               />
-              <code className="mono" style={{ fontSize: 11.5, color: 'var(--ink-secondary)' }}>
+              <code className="mono" style={{ fontSize: 12, color: 'var(--ink-secondary)' }}>
                 {buildBadgeMarkdown(live.domain, window.location.origin)}
               </code>
             </div>
@@ -775,7 +732,7 @@ export function DomainReportView({
       )}
 
       {/* ACTIVE WORKSPACE TAB CONTENT */}
-      <div>
+      <div role="tabpanel">
         {activeTab === 'fix_first' && (
           <div className="remediation-list">
             {remediations.length === 0 ? (

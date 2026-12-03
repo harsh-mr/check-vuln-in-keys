@@ -153,16 +153,11 @@ export function NsaAdvisoryGuide({
       {/* 0. LIVE TOP-SITE QUANTUM SCORE BENCHMARK STRIP */}
       <section className="home-section" aria-label="Top Sites Quantum Score Benchmark">
         <div className="home-section-head">
-          <div>
-            <div className="home-section-kicker">
-              {isSimple ? 'TOP SITES BENCHMARK' : 'EMPIRICAL REFERENCE BENCHMARKS · 0–100 SCALE'}
-            </div>
-            <h2 className="home-section-title">
-              {isSimple
-                ? 'How top websites score right now — click to scan or compare'
-                : 'Live Wire Benchmarks: Pure ML-KEM-1024 vs. Hybrid vs. Classical ECC'}
-            </h2>
-          </div>
+          <h2 className="home-section-title">
+            {isSimple
+              ? 'How top websites score right now'
+              : 'Live Wire Benchmarks — Pure ML-KEM-1024 vs. Hybrid vs. Classical ECC'}
+          </h2>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
             <button
               type="button"
@@ -235,25 +230,19 @@ export function NsaAdvisoryGuide({
       {/* 1. WHAT HAPPENED ON DEC 2, 2026 — HERO BRIEFING BANNER */}
       <section className="nsa-brief-card" aria-label="NSA December 2026 Post-Quantum Advisory Summary">
         <div className="nsa-brief-top">
-          <div className="nsa-brief-kicker">
-            <FileText size={14} strokeWidth={1.8} />
+          <h2 className="nsa-brief-title">
+            <FileText size={17} strokeWidth={1.8} className="nsa-brief-icon" aria-hidden="true" />
             <span>
               {isSimple
-                ? 'WHAT JUST HAPPENED · DEC 2, 2026 SECURITY WARNING'
-                : 'NSA CYBERSECURITY ADVISORY PP-26-4956 · DEC 2, 2026 (VER 1.0)'}
+                ? 'Why governments urged encryption upgrades on Dec 2, 2026'
+                : 'NSA PP-26-4956: Immediate Actions Toward Post-Quantum (Dec 2, 2026)'}
             </span>
-          </div>
+          </h2>
           <span className="nsa-countdown-chip mono">
             <Calendar size={12} strokeWidth={1.7} />
             <span>{daysRemaining} DAYS TO JAN 1, 2027 CNSA 2.0</span>
           </span>
         </div>
-
-        <h2 className="nsa-brief-title">
-          {isSimple
-            ? 'Why governments just told every organization to upgrade encryption now'
-            : 'Immediate Actions to Push Toward Post-Quantum (PP-26-4956 + ONCD/CISA/NCSC)'}
-        </h2>
 
         <p className="nsa-brief-body">
           {isSimple ? (
@@ -309,17 +298,12 @@ export function NsaAdvisoryGuide({
       {/* 2. THE OFFICIAL ALGORITHM CHEAT SHEET (PP-26-4956 APPENDIX TABLES I & II) */}
       <section className="home-section" aria-label="NSA PP-26-4956 Algorithm Classification">
         <div className="home-section-head">
-          <div>
-            <div className="home-section-kicker">
-              {isSimple ? 'ENCRYPTION CHEAT SHEET' : 'PP-26-4956 APPENDIX · TABLES I & II'}
-            </div>
-            <h2 className="home-section-title">
-              {isSimple
-                ? 'Which encryption locks are outdated vs. quantum-safe?'
-                : 'Flagged Classical vs. CNSA 1.0 Interim vs. Quantum-Ready Algorithms'}
-            </h2>
-          </div>
-          <span className="meta-pill">VERIFIED AGAINST NSA PDF</span>
+          <h2 className="home-section-title">
+            {isSimple
+              ? 'Which encryption locks are outdated vs. quantum-safe?'
+              : 'Flagged Classical vs. CNSA 1.0 Interim vs. Quantum-Ready Algorithms'}
+          </h2>
+          <span className="meta-pill">PP-26-4956 TABLES I &amp; II</span>
         </div>
 
         <div className="algo-matrix">
@@ -432,14 +416,11 @@ export function NsaAdvisoryGuide({
       {/* 3. NSA'S 6 IMMEDIATE ACTIONS CHECKLIST */}
       <section className="home-section" aria-label="NSA Six Immediate Actions">
         <div className="home-section-head">
-          <div>
-            <div className="home-section-kicker">NSA PP-26-4956 ROADMAP</div>
-            <h2 className="home-section-title">
-              {isSimple
-                ? 'The 6 steps the NSA recommends — ordered for fastest protection'
-                : '6 Immediate Actions Ordered for Broadest Risk Reduction First'}
-            </h2>
-          </div>
+          <h2 className="home-section-title">
+            {isSimple
+              ? 'The 6 steps the NSA recommends — ordered for fastest protection'
+              : 'NSA PP-26-4956: 6 Immediate Actions Ordered for Broadest Risk Reduction'}
+          </h2>
           <button type="button" className="btn btn-sm" onClick={onOpenDemo}>
             <span>See Full-Stack Sample Report</span>
             <ArrowRight size={13} strokeWidth={1.8} />
@@ -463,14 +444,11 @@ export function NsaAdvisoryGuide({
       {/* 4. OFFICIAL MIGRATION DEADLINES TIMELINE */}
       <section className="home-section" aria-label="Post-Quantum Migration Deadlines">
         <div className="home-section-head">
-          <div>
-            <div className="home-section-kicker">MANDATES &amp; MILESTONES</div>
-            <h2 className="home-section-title">
-              {isSimple
-                ? 'Key post-quantum deadlines (2026 – 2035)'
-                : 'CNSA 2.0, Executive Order 14412, NIST IR 8547 & UK NCSC Timelines'}
-            </h2>
-          </div>
+          <h2 className="home-section-title">
+            {isSimple
+              ? 'Key post-quantum deadlines (2026 – 2035)'
+              : 'CNSA 2.0, Executive Order 14412, NIST IR 8547 & UK NCSC Timelines'}
+          </h2>
         </div>
 
         <div className="timeline-strip">

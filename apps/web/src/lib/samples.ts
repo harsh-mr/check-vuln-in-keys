@@ -11,14 +11,13 @@ export interface PresetItem {
 export const CONTRAST_PRESETS: PresetItem[] = [
   { label: 'cloudflare.com', value: 'cloudflare.com', kind: 'domain' },
   { label: 'stripe.com', value: 'stripe.com', kind: 'domain' },
-  { label: 'incometax.gov.in', value: 'incometax.gov.in', kind: 'domain' },
-  { label: 'uidai.gov.in', value: 'uidai.gov.in', kind: 'domain' },
   { label: 'github.com', value: 'github.com', kind: 'domain' },
   { label: '@torvalds', value: '@torvalds', kind: 'github_user' },
   {
     label: 'Offline Sample',
     value: 'acme.example',
     kind: 'demo_acme',
+    highlighted: true,
     hint: 'Pre-baked offline example showing website + SaaS + laptop/repo combined',
   },
 ];

@@ -1,4 +1,4 @@
-import { ExternalLink } from 'lucide-react';
+import { ExternalLink, Terminal } from 'lucide-react';
 import type { RemediationDiff } from '@quantafeed/core/browser';
 import { ClockBadge, CopyButton, VerdictBadge } from './VerdictBadge';
 
@@ -9,56 +9,75 @@ export function DiffBlock({ item }: { item: RemediationDiff }) {
   const beforeLines = item.before ? item.before.split('\n') : [];
   const afterLines = item.after ? item.after.split('\n') : [];
   const commandLines = item.command ? item.command.split('\n') : [];
+  const hasCode = beforeLines.length > 0 || afterLines.length > 0 || commandLines.length > 0;
 
   return (
     <article className="remediation-card">
       <div className="remediation-head">
-        <div>
+        <div className="remediation-head-main">
           <div className="remediation-title-row">
             <VerdictBadge verdict={item.verdict} />
-            <span className="meta-pill">{item.stack}</span>
             <h3 className="remediation-title">{item.title}</h3>
           </div>
           <p className="remediation-summary">{item.summary}</p>
           <div className="remediation-meta">
             <ClockBadge clock={item.clock} />
-            <span className="meta-pill">{item.nsaClause}</span>
+            <span className="remediation-meta-sep" aria-hidden="true">·</span>
+            <span className="remediation-meta-text mono">{item.stack}</span>
+            <span className="remediation-meta-sep" aria-hidden="true">·</span>
+            <span className="remediation-meta-text mono">{item.nsaClause}</span>
             {item.docsUrl && (
-              <a
-                href={item.docsUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="meta-pill"
-                style={{ color: 'var(--accent)' }}
-              >
-                <span>Reference</span>
-                <ExternalLink size={11} strokeWidth={1.6} />
-              </a>
+              <>
+                <span className="remediation-meta-sep" aria-hidden="true">·</span>
+                <a
+                  href={item.docsUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="remediation-ref-link mono"
+                >
+                  <span>Docs</span>
+                  <ExternalLink size={11} strokeWidth={1.7} />
+                </a>
+              </>
             )}
           </div>
         </div>
-        <div className="no-print">
-          <CopyButton text={patchToCopy} label={copyLabel} className="btn btn-sm" />
-        </div>
+        {!hasCode && (
+          <div className="no-print">
+            <CopyButton text={patchToCopy} label={copyLabel} className="btn btn-sm" />
+          </div>
+        )}
       </div>
 
-      {(beforeLines.length > 0 || afterLines.length > 0 || commandLines.length > 0) && (
-        <div className="diff-container" role="region" aria-label={`Remediation diff for ${item.title}`}>
-          {beforeLines.map((line, i) => (
-            <div key={`b-${i}`} className="diff-line del">
-              {`- ${line}`}
-            </div>
-          ))}
-          {afterLines.map((line, i) => (
-            <div key={`a-${i}`} className="diff-line add">
-              {`+ ${line}`}
-            </div>
-          ))}
-          {commandLines.map((line, i) => (
-            <div key={`c-${i}`} className="diff-line cmd">
-              {`$ ${line}`}
-            </div>
-          ))}
+      {hasCode && (
+        <div className="diff-frame" role="region" aria-label={`Remediation diff for ${item.title}`}>
+          <div className="diff-frame-bar no-print">
+            <span className="diff-frame-label mono">
+              <Terminal size={12} strokeWidth={1.7} />
+              <span>{item.stack}</span>
+            </span>
+            <CopyButton text={patchToCopy} label={copyLabel} className="btn btn-xs diff-copy-btn" />
+          </div>
+          <div className="diff-container">
+            {beforeLines.map((line, i) => (
+              <div key={`b-${i}`} className="diff-line del">
+                <span className="diff-sigil" aria-hidden="true">−</span>
+                <span>{line}</span>
+              </div>
+            ))}
+            {afterLines.map((line, i) => (
+              <div key={`a-${i}`} className="diff-line add">
+                <span className="diff-sigil" aria-hidden="true">+</span>
+                <span>{line}</span>
+              </div>
+            ))}
+            {commandLines.map((line, i) => (
+              <div key={`c-${i}`} className="diff-line cmd">
+                <span className="diff-sigil" aria-hidden="true">$</span>
+                <span>{line}</span>
+              </div>
+            ))}
+          </div>
         </div>
       )}
     </article>

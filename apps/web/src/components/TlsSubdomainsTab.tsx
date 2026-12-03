@@ -72,8 +72,19 @@ export function TlsSubdomainsTab({ apex, subdomains, streaming }: TlsSubdomainsT
     ...(apex ? [apex] : []),
     ...subdomains,
   ];
-  const [expandedHost, setExpandedHost] = useState<string | null>(apex?.host ?? null);
+  const [expandedHosts, setExpandedHosts] = useState<Set<string>>(
+    () => new Set(apex ? [`${apex.host}:${apex.port}`] : []),
+  );
   const [filterMode, setFilterMode] = useState<'all' | 'exposed' | 'pqc'>('all');
+
+  const toggleHost = (rowKey: string) => {
+    setExpandedHosts((prev) => {
+      const next = new Set(prev);
+      if (next.has(rowKey)) next.delete(rowKey);
+      else next.add(rowKey);
+      return next;
+    });
+  };
 
   const filtered = endpoints.filter((ep) => {
     if (filterMode === 'exposed') return ep.verdict === 'PP_26_4956_EXPOSED';
@@ -108,6 +119,7 @@ export function TlsSubdomainsTab({ apex, subdomains, streaming }: TlsSubdomainsT
               key={mode}
               type="button"
               className={`btn btn-xs${filterMode === mode ? ' btn-primary' : ''}`}
+              aria-pressed={filterMode === mode}
               onClick={() => setFilterMode(mode)}
             >
               {mode === 'all' ? 'All' : mode === 'exposed' ? 'Exposed Only' : 'Quantum-Safe'}
@@ -120,7 +132,7 @@ export function TlsSubdomainsTab({ apex, subdomains, streaming }: TlsSubdomainsT
         <table className="metro-table">
           <thead>
             <tr>
-              <th style={{ width: 28 }} />
+              <th style={{ width: 28 }} aria-label="Expand" />
               <th>Host</th>
               <th>Role</th>
               <th>Verdict</th>
@@ -132,7 +144,7 @@ export function TlsSubdomainsTab({ apex, subdomains, streaming }: TlsSubdomainsT
           <tbody>
             {filtered.map((ep) => {
               const rowKey = `${ep.host}:${ep.port}`;
-              const isOpen = expandedHost === rowKey || (expandedHost === ep.host && ep.role === 'apex');
+              const isOpen = expandedHosts.has(rowKey);
               const wire = ep.wire;
               const certs = ep.cert
                 ? [ep.cert.leaf, ...ep.cert.chain.filter((c) => c.subject !== ep.cert?.leaf.subject)]
@@ -142,14 +154,25 @@ export function TlsSubdomainsTab({ apex, subdomains, streaming }: TlsSubdomainsT
                 <Fragment key={rowKey}>
                   <tr
                     className={`clickable-row${isOpen ? ' expanded-parent' : ''}`}
-                    onClick={() => setExpandedHost(isOpen ? null : rowKey)}
+                    onClick={() => toggleHost(rowKey)}
                   >
                     <td style={{ paddingRight: 0, color: 'var(--ink-muted)' }}>
-                      {isOpen ? (
-                        <ChevronDown size={14} strokeWidth={1.7} />
-                      ) : (
-                        <ChevronRight size={14} strokeWidth={1.7} />
-                      )}
+                      <button
+                        type="button"
+                        className="row-expand-btn"
+                        aria-expanded={isOpen}
+                        aria-label={`${isOpen ? 'Collapse' : 'Expand'} raw TLS wire proof for ${ep.host}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          toggleHost(rowKey);
+                        }}
+                      >
+                        {isOpen ? (
+                          <ChevronDown size={14} strokeWidth={1.8} />
+                        ) : (
+                          <ChevronRight size={14} strokeWidth={1.8} />
+                        )}
+                      </button>
                     </td>
                     <td>
                       <div className="mono" style={{ fontWeight: 500 }}>
