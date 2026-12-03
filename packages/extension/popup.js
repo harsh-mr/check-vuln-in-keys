@@ -184,7 +184,7 @@ async function loadPopup(forceRefresh = false) {
     els.offlineHost.textContent = res.host;
     els.offlineMsg.textContent =
       res.offlineError ||
-      'Unable to reach local quantafeed API. Run `pnpm dev` or `npx quantafeed --ui`.';
+      'Unable to reach https://www.quantafeed.com (or your custom API URL in Settings).';
     els.offlineState.classList.remove('hidden');
     return;
   }

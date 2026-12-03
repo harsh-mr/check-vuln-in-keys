@@ -18,6 +18,9 @@ const MIME_TYPES: Record<string, string> = {
   '.woff2': 'font/woff2',
   '.woff': 'font/woff',
   '.txt': 'text/plain; charset=utf-8',
+  '.md': 'text/markdown; charset=utf-8',
+  '.xml': 'application/xml; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
   '.map': 'application/json; charset=utf-8',
 };
 
@@ -81,6 +84,28 @@ export function serveStaticOrSpa(c: Context, rootDir: string): Response | null {
   }
 
   const normalizedRoot = path.resolve(rootDir);
+
+  // Content negotiation for AI agents: if `/` is requested explicitly as Markdown (not HTML),
+  // serve `/llms.txt` directly as token-efficient `text/markdown; charset=utf-8`.
+  const acceptHeader = (c.req.header('accept') ?? '').toLowerCase();
+  if (
+    decodedPath === '/' &&
+    acceptHeader.includes('text/markdown') &&
+    !acceptHeader.includes('text/html')
+  ) {
+    const llmsPath = path.join(normalizedRoot, 'llms.txt');
+    if (fs.existsSync(llmsPath) && fs.statSync(llmsPath).isFile()) {
+      const content = method === 'HEAD' ? null : fs.readFileSync(llmsPath);
+      const headers = new Headers();
+      headers.set('Content-Type', 'text/markdown; charset=utf-8');
+      headers.set('Cache-Control', 'no-cache');
+      headers.set('Vary', 'Accept');
+      headers.set('Access-Control-Allow-Origin', '*');
+      headers.set('X-Content-Type-Options', 'nosniff');
+      return new Response(content, { status: 200, headers });
+    }
+  }
+
   const relativeTarget = decodedPath === '/' ? 'index.html' : decodedPath.replace(/^\/+/, '');
   const candidatePath = path.resolve(normalizedRoot, relativeTarget);
 
@@ -123,13 +148,24 @@ export function serveStaticOrSpa(c: Context, rootDir: string): Response | null {
   }
 
   const content = method === 'HEAD' ? null : fs.readFileSync(fileToServe);
+  const mimeType = getMimeType(fileToServe);
   const headers = new Headers();
-  headers.set('Content-Type', getMimeType(fileToServe));
+  headers.set('Content-Type', mimeType);
   headers.set(
     'Cache-Control',
     isHashedAsset ? 'public, max-age=31536000, immutable' : 'no-cache',
   );
   headers.set('Access-Control-Allow-Origin', '*');
+  headers.set('X-Content-Type-Options', 'nosniff');
+  headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+
+  if (mimeType.startsWith('text/html')) {
+    headers.set('Vary', 'Accept');
+    headers.set(
+      'Link',
+      '</llms.txt>; rel="describedby"; type="text/plain", </openapi.json>; rel="service-desc"; type="application/openapi+json", </sitemap.xml>; rel="sitemap"; type="application/xml"',
+    );
+  }
 
   return new Response(content, { status: 200, headers });
 }

@@ -1,0 +1,50 @@
+# QuantaFeed — Post-Quantum Cryptography & NSA PP-26-4956 Exposure Checker
+# Search engines and AI search/agent crawlers are explicitly welcome.
+# Machine-readable LLM & AI Agent docs: https://www.quantafeed.com/llms.txt
+# OpenAPI 3.1 specification: https://www.quantafeed.com/openapi.json
+
+User-agent: *
+Allow: /
+Disallow: /api/sync/
+Disallow: /api/local-preload
+
+User-agent: Googlebot
+Allow: /
+
+User-agent: Bingbot
+Allow: /
+
+User-agent: GPTBot
+Allow: /
+
+User-agent: OAI-SearchBot
+Allow: /
+
+User-agent: ChatGPT-User
+Allow: /
+
+User-agent: PerplexityBot
+Allow: /
+
+User-agent: ClaudeBot
+Allow: /
+
+User-agent: Claude-Web
+Allow: /
+
+User-agent: Anthropic-ai
+Allow: /
+
+User-agent: Applebot
+Allow: /
+
+User-agent: Applebot-Extended
+Allow: /
+
+User-agent: Google-Extended
+Allow: /
+
+User-agent: DuckAssistBot
+Allow: /
+
+Sitemap: https://www.quantafeed.com/sitemap.xml

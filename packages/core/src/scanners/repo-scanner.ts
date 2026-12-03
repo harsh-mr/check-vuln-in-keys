@@ -163,17 +163,23 @@ export function createLocalFileProvider(
 export async function scanLocalRepo(
   rootDir: string,
   maxFiles = DEFAULT_MAX_FILES,
-): Promise<{ findings: CodeFinding[]; filesScanned: number }> {
-  const provider = createLocalFileProvider(rootDir, maxFiles);
+): Promise<{ findings: CodeFinding[]; filesScanned: number; truncated: boolean }> {
+  // Probe up to maxFiles + 1 so we know truthfully whether extra scannable files were skipped.
+  const provider = createLocalFileProvider(rootDir, maxFiles + 1);
   const findings: CodeFinding[] = [];
   let filesScanned = 0;
+  let truncated = false;
 
   for await (const entry of provider.listFiles()) {
+    if (filesScanned >= maxFiles) {
+      truncated = true;
+      break;
+    }
     filesScanned++;
     findings.push(...scanFileContent(entry));
   }
 
-  return { findings, filesScanned };
+  return { findings, filesScanned, truncated };
 }
 
 function verdictRank(verdict: PqcVerdict): number {
@@ -210,6 +216,7 @@ export async function scanLocalAndRepo(
   },
 ): Promise<LocalAndRepoAudit> {
   const resolvedDir = path.resolve(targetDir ?? process.cwd());
+  const effectiveMaxFiles = options?.maxFiles ?? DEFAULT_MAX_FILES;
 
   const [tools, sshKeys, repoResult] = await Promise.all([
     options?.skipTools ? Promise.resolve<LocalToolFinding[]>([]) : scanLocalTools(),
@@ -217,11 +224,12 @@ export async function scanLocalAndRepo(
       ? Promise.resolve<SshKeyFinding[]>([])
       : scanLocalSsh(options?.sshDir),
     options?.skipRepo
-      ? Promise.resolve<{ findings: CodeFinding[]; filesScanned: number }>({
+      ? Promise.resolve<{ findings: CodeFinding[]; filesScanned: number; truncated: boolean }>({
           findings: [],
           filesScanned: 0,
+          truncated: false,
         })
-      : scanLocalRepo(resolvedDir, options?.maxFiles ?? DEFAULT_MAX_FILES),
+      : scanLocalRepo(resolvedDir, effectiveMaxFiles),
   ]);
 
   const allVerdicts: PqcVerdict[] = [
@@ -243,5 +251,11 @@ export async function scanLocalAndRepo(
     codeFindings: repoResult.findings,
     filesScanned: repoResult.filesScanned,
     verdict,
+    ...(repoResult.truncated
+      ? {
+          partial: true,
+          truncatedReason: `Reached the ${effectiveMaxFiles}-file scan cap; some repository files were not scanned.`,
+        }
+      : {}),
   };
 }

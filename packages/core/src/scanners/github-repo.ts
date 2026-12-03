@@ -11,6 +11,7 @@
 import * as zlib from 'node:zlib';
 import type { LocalAndRepoAudit } from '../types.js';
 import {
+  isConventionalSshPrivateKeyName,
   redactPrivateKeyBlocks,
   scanFileEntries,
   shouldScanPath,
@@ -116,22 +117,24 @@ function stripTopArchiveDir(rawPath: string): string {
 }
 
 /**
- * Pure-TS POSIX / ustar TAR archive reader extracting text/config `FileEntry` records.
+ * Pure-TS POSIX / ustar TAR archive reader returning extracted text entries plus
+ * whether additional scannable files were skipped due to the `maxFiles` cap.
  */
-export function extractTarTextEntries(
+export function extractTarTextEntriesWithStats(
   tarBytes: Uint8Array,
   options?: { maxFiles?: number; maxFileBytes?: number; stripTopDir?: boolean },
-): FileEntry[] {
+): { entries: FileEntry[]; truncated: boolean } {
   const maxFiles = options?.maxFiles ?? DEFAULT_MAX_TAR_FILES;
   const maxFileBytes = options?.maxFileBytes ?? DEFAULT_MAX_FILE_BYTES;
   const stripTopDir = options?.stripTopDir ?? true;
 
   const entries: FileEntry[] = [];
+  let truncated = false;
   let offset = 0;
   let pendingLongName: string | null = null;
   let pendingPaxPath: string | null = null;
 
-  while (offset + 512 <= tarBytes.length && entries.length < maxFiles) {
+  while (offset + 512 <= tarBytes.length) {
     if (isZeroBlock(tarBytes, offset)) {
       offset += 512;
       if (offset + 512 <= tarBytes.length && isZeroBlock(tarBytes, offset)) {
@@ -177,23 +180,36 @@ export function extractTarTextEntries(
     if ((typeFlag === 48 || typeFlag === 0) && size > 0 && size <= maxFileBytes) {
       const relPath = stripTopDir ? stripTopArchiveDir(fullName) : fullName;
       if (relPath && shouldScanPath(relPath)) {
+        const baseName = relPath.split('/').pop() ?? '';
         const slice = tarBytes.subarray(dataStart, dataEnd);
-        if (!hasNullByte(slice, Math.min(slice.length, 512))) {
-          const headText = Buffer.from(
-            slice.subarray(0, Math.min(slice.length, 512)),
-          ).toString('utf8');
-
-          // Never retain private key body even from public tarballs
-          if (PRIVATE_KEY_HEADER_RE.test(headText)) {
+        const isConventionalKey = isConventionalSshPrivateKeyName(baseName);
+        if (isConventionalKey || !hasNullByte(slice, Math.min(slice.length, 512))) {
+          if (entries.length >= maxFiles) {
+            truncated = true;
+            break;
+          }
+          if (isConventionalKey) {
             entries.push({
               path: relPath,
               content: '-----BEGIN PRIVATE KEY-----\n',
             });
           } else {
-            entries.push({
-              path: relPath,
-              content: redactPrivateKeyBlocks(Buffer.from(slice).toString('utf8')),
-            });
+            const headText = Buffer.from(
+              slice.subarray(0, Math.min(slice.length, 512)),
+            ).toString('utf8');
+
+            // Never retain private key body even from public tarballs
+            if (PRIVATE_KEY_HEADER_RE.test(headText)) {
+              entries.push({
+                path: relPath,
+                content: '-----BEGIN PRIVATE KEY-----\n',
+              });
+            } else {
+              entries.push({
+                path: relPath,
+                content: redactPrivateKeyBlocks(Buffer.from(slice).toString('utf8')),
+              });
+            }
           }
         }
       }
@@ -202,7 +218,17 @@ export function extractTarTextEntries(
     offset = nextOffset;
   }
 
-  return entries;
+  return { entries, truncated };
+}
+
+/**
+ * Pure-TS POSIX / ustar TAR archive reader extracting text/config `FileEntry` records.
+ */
+export function extractTarTextEntries(
+  tarBytes: Uint8Array,
+  options?: { maxFiles?: number; maxFileBytes?: number; stripTopDir?: boolean },
+): FileEntry[] {
+  return extractTarTextEntriesWithStats(tarBytes, options).entries;
 }
 
 async function fetchCappedBytes(url: string): Promise<Buffer> {
@@ -290,7 +316,7 @@ export async function scanPublicGithubRepo(
     );
   }
 
-  const entries = extractTarTextEntries(tarBuffer, {
+  const { entries, truncated } = extractTarTextEntriesWithStats(tarBuffer, {
     maxFiles: DEFAULT_MAX_TAR_FILES,
     maxFileBytes: DEFAULT_MAX_FILE_BYTES,
     stripTopDir: true,
@@ -310,5 +336,11 @@ export async function scanPublicGithubRepo(
     codeFindings: findings,
     filesScanned,
     verdict,
+    ...(truncated
+      ? {
+          partial: true,
+          truncatedReason: `Reached the ${DEFAULT_MAX_TAR_FILES}-file remote tarball limit. Clone locally and run \`npx quantafeed\` for full repository coverage.`,
+        }
+      : {}),
   };
 }

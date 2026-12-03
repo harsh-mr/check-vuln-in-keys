@@ -142,6 +142,7 @@ export function createApp(options: CreateAppOptions = {}): Hono {
     const path = c.req.path;
     const isPrivateRoute = path === '/api/local-preload' || path.startsWith('/api/sync/');
     if (isPrivateRoute) {
+      c.header('X-Robots-Tag', 'noindex, nofollow');
       // Anti-DNS-rebinding: local machine data is only served to loopback host names.
       const hostHeader = c.req.header('host') ?? new URL(c.req.url).host;
       if (path === '/api/local-preload' && localPreload && !isLoopbackHostHeader(hostHeader)) {
@@ -500,7 +501,7 @@ export function createApp(options: CreateAppOptions = {}): Hono {
       return c.json(
         {
           error:
-            'Invalid sync code. Expected 4-12 uppercase alphanumeric characters or hyphens (^[A-Z0-9-]{4,12}$).',
+            'Invalid sync code. Expected 4-16 uppercase alphanumeric characters or hyphens (^[A-Z0-9-]{4,16}$).',
         },
         400,
       );
@@ -520,7 +521,14 @@ export function createApp(options: CreateAppOptions = {}): Hono {
       return c.json({ error: validation.error }, 400);
     }
 
-    syncStore.set(code, validation.audit);
+    const result = syncStore.trySet(code, validation.audit);
+    if (!result.ok) {
+      return c.json(
+        { error: 'Sync code already used. Generate a fresh code in your browser.' },
+        409,
+      );
+    }
+
     c.header('Cache-Control', 'no-store');
     return c.json({ ok: true, code });
   });

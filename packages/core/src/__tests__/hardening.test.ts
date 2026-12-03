@@ -135,3 +135,21 @@ describe('X.509 EC keys with explicit curve parameters', () => {
     expect(res.details.curve).toContain('P-256');
   });
 });
+
+describe('capped repository scans report partial truncation honestly', () => {
+  it('marks scanLocalRepo as truncated when extra scannable files exceed maxFiles', async () => {
+    const dir = await makeTempDir('quantafeed-cap-');
+    await fs.writeFile(path.join(dir, 'a.conf'), 'ssl_protocols TLSv1.3;\n');
+    await fs.writeFile(path.join(dir, 'b.conf'), 'ssl_protocols TLSv1.3;\n');
+    await fs.writeFile(path.join(dir, 'c.conf'), 'ssl_protocols TLSv1.3;\n');
+
+    const capped = await scanLocalRepo(dir, 2);
+    expect(capped.filesScanned).toBe(2);
+    expect(capped.truncated).toBe(true);
+
+    const full = await scanLocalRepo(dir, 10);
+    expect(full.filesScanned).toBe(3);
+    expect(full.truncated).toBe(false);
+  });
+});
+

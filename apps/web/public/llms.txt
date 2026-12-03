@@ -1,0 +1,21 @@
+# QuantaFeed
+
+> Open-source Post-Quantum Cryptography (PQC) and NSA Cybersecurity Advisory PP-26-4956 (Dec 2, 2026) exposure checker, transparent 0–100 Quantum Safety Scorer, and zero-downtime remediation workbench.
+
+QuantaFeed audits real live TLS 1.3 RFC 10024 key exchange (`X25519MLKEM768`, `SecP384r1MLKEM1024`, `MLKEM1024`), hidden Certificate Transparency subdomains, X.509 chains, DNSSEC, MTA-STS, DKIM, connected SaaS operational endpoints, GitHub SSH keys, public repositories, and local developer toolchains (`npx quantafeed`) — exposing "The CDN Illusion" (where a marketing homepage passes behind a CDN while `api.*`, `auth.*`, `mail.*`, SSH, and code still use 256-bit ECC).
+
+## Live Public API for AI Agents (No Auth Required)
+
+- [Full Domain Audit JSON](https://www.quantafeed.com/api/scan/domain?domain=google.com&format=json): `GET /api/scan/domain?domain=<host>&format=json` — full TLS 1.3 wire trace, subdomains, DNSSEC/MTA-STS/DKIM, SaaS stack, and priority remediation diffs.
+- [Fast Single-Host TLS Probe](https://www.quantafeed.com/api/quick?host=cloudflare.com): `GET /api/quick?host=<host>` — sub-second RFC 10024 TLS 1.3 ML-KEM check.
+- [Head-to-Head Comparison](https://www.quantafeed.com/api/compare?a=google.com&b=stripe.com): `GET /api/compare?a=<domain1>&b=<domain2>` — side-by-side post-quantum comparison of two domains.
+- [GitHub User Public SSH Keys Audit](https://www.quantafeed.com/api/scan/github-user?user=torvalds): `GET /api/scan/github-user?user=<username>` — checks RSA/ECDSA/Ed25519/ML-DSA keys from `github.com/<user>.keys`.
+- [Public GitHub Repo Audit](https://www.quantafeed.com/api/scan/github-repo?repo=harsh-mr/check-vuln-in-keys): `GET /api/scan/github-repo?repo=<owner/repo>` — scans public repo tarball (5 MB / 200-file cap) for legacy TLS/JWT/WireGuard/crypto configs.
+- [Live SVG Status Badge](https://www.quantafeed.com/badge/www.quantafeed.com.svg): `GET /badge/<domain>.svg` — embeddable README status badge.
+- [OpenAPI 3.1 Specification](https://www.quantafeed.com/openapi.json): Machine-readable API schema for tool-calling AI agents.
+
+## Documentation & Reference
+
+- [Complete Technical Reference & NSA PP-26-4956 Guide](https://www.quantafeed.com/llms-full.txt): Full 0–100 scoring formula, algorithm classification tables, 6 Immediate Actions, 2026–2035 deadlines, copy-paste Nginx/Cloudflare/AWS/Caddy/Envoy/Go configs, and CLI usage.
+- [Live Web App](https://www.quantafeed.com/): Interactive Simple (plain English) and Technical modes, AI Agent Fix Prompt generator, and CycloneDX 1.6 CBOM export.
+- [Source Code (GitHub)](https://github.com/harsh-mr/check-vuln-in-keys): Pure TypeScript monorepo (`@quantafeed/core`, `quantafeed` CLI, Hono API server, React web app, Manifest V3 Chrome extension).

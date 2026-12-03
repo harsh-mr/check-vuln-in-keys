@@ -8,7 +8,7 @@
  */
 
 const DEFAULT_SETTINGS = {
-  autoCheck: true,
+  autoCheck: false,
   apiBase: 'https://www.quantafeed.com',
   webBase: 'https://www.quantafeed.com',
 };

@@ -1,0 +1,16 @@
+{
+  "name": "QuantaFeed — Quantum Safety & Post-Quantum Exposure Checker",
+  "short_name": "QuantaFeed",
+  "description": "Check any website, subdomains, email, SaaS vendors, GitHub keys, and local repos for Post-Quantum Cryptography (RFC 10024 ML-KEM) & NSA PP-26-4956 readiness.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#090B0F",
+  "theme_color": "#090B0F",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

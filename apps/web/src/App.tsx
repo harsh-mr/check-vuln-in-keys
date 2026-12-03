@@ -126,6 +126,58 @@ export function App() {
     }
   }, [theme]);
 
+  // Dynamic SEO title, meta description, and canonical URL per active view
+  useEffect(() => {
+    const baseOrigin = 'https://www.quantafeed.com';
+    let title = 'QuantaFeed — Quantum Safety Score, NSA PP-26-4956 & Post-Quantum Fix Playbook';
+    let description =
+      'Free Post-Quantum Cryptography (PQC) & NSA PP-26-4956 scanner with a 0–100 Quantum Safety Score, top-site benchmarks, copy-paste server fixes, and 1-click AI coding agent remediation prompts.';
+    let canonical = `${baseOrigin}/`;
+
+    if (view === 'domain' && liveScan?.domain) {
+      title = `${liveScan.domain} Quantum Safety Report & Fix Playbook — QuantaFeed`;
+      description = `Live Post-Quantum Cryptography (RFC 10024 TLS 1.3 ML-KEM) & NSA PP-26-4956 audit for ${liveScan.domain}: apex, subdomains, email, SaaS vendors, 0–100 score, and zero-downtime fixes.`;
+      canonical = `${baseOrigin}/?domain=${encodeURIComponent(liveScan.domain)}`;
+    } else if (view === 'compare') {
+      title = `Compare ${compareSeed.left} vs ${compareSeed.right} Quantum Safety — QuantaFeed`;
+      description = `Side-by-side Post-Quantum Cryptography & NSA PP-26-4956 comparison between ${compareSeed.left} and ${compareSeed.right}.`;
+      canonical = `${baseOrigin}/?compare=${encodeURIComponent(`${compareSeed.left},${compareSeed.right}`)}`;
+    } else if (view === 'leaderboard') {
+      title = 'Top Sites Post-Quantum & CDN Illusion Benchmarks — QuantaFeed';
+      description =
+        'Benchmark how major global sites handle RFC 10024 TLS 1.3 ML-KEM across their apex homepage, subdomains, and email infrastructure.';
+    } else if (view === 'github_user' && ghUser.username) {
+      title = `@${ghUser.username} GitHub SSH Keys Quantum Audit — QuantaFeed`;
+      description = `NSA PP-26-4956 post-quantum audit of public SSH keys published by GitHub user @${ghUser.username}.`;
+      canonical = `${baseOrigin}/?user=${encodeURIComponent(ghUser.username)}`;
+    } else if (view === 'github_repo' && ghRepoState.repo) {
+      title = `${ghRepoState.repo} Repository Post-Quantum Audit — QuantaFeed`;
+      description = `Static post-quantum cryptography configuration audit for public GitHub repository ${ghRepoState.repo}.`;
+      canonical = `${baseOrigin}/?repo=${encodeURIComponent(ghRepoState.repo)}`;
+    } else if (view === 'paste') {
+      title = 'In-Browser Key, JWT & Config Quantum Inspector — QuantaFeed';
+      description =
+        'Inspect public SSH keys, JWT headers, WireGuard configs, and TLS settings 100% locally in your browser.';
+    } else if (view === 'local') {
+      title = 'Local Machine & Repository Audit (Layer 2) — QuantaFeed';
+      description =
+        'Local developer toolchain, SSH public key, and repository post-quantum cryptography audit loaded from quantafeed CLI.';
+    }
+
+    document.title = title;
+    const setMeta = (selector: string, attr: 'content' | 'href', val: string) => {
+      const el = document.querySelector(selector);
+      if (el) el.setAttribute(attr, val);
+    };
+    setMeta('meta[name="description"]', 'content', description);
+    setMeta('meta[property="og:title"]', 'content', title);
+    setMeta('meta[property="og:description"]', 'content', description);
+    setMeta('meta[property="og:url"]', 'content', canonical);
+    setMeta('meta[name="twitter:title"]', 'content', title);
+    setMeta('meta[name="twitter:description"]', 'content', description);
+    setMeta('link[rel="canonical"]', 'href', canonical);
+  }, [view, liveScan?.domain, compareSeed.left, compareSeed.right, ghUser.username, ghRepoState.repo]);
+
   // Clean up any active SSE stream on unmount
   useEffect(() => {
     return () => {
@@ -820,6 +872,27 @@ export function App() {
               Metrology
             </span>
           </div>
+          <nav className="app-footer-links mono" aria-label="Developer and AI agent resources">
+            <a href="/llms.txt" target="_blank" rel="noreferrer">
+              AI Agents · llms.txt
+            </a>
+            <span aria-hidden="true">·</span>
+            <a href="/openapi.json" target="_blank" rel="noreferrer">
+              OpenAPI
+            </a>
+            <span aria-hidden="true">·</span>
+            <a href="/sitemap.xml" target="_blank" rel="noreferrer">
+              Sitemap
+            </a>
+            <span aria-hidden="true">·</span>
+            <a
+              href="https://github.com/harsh-mr/check-vuln-in-keys"
+              target="_blank"
+              rel="noreferrer"
+            >
+              GitHub
+            </a>
+          </nav>
           <div className="mono" style={{ fontSize: 11.5 }}>
             Private keys never leave your device · Open-source CLI &amp; MV3 Extension
           </div>

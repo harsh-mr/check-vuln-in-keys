@@ -1,6 +1,6 @@
 import type { LocalAndRepoAudit } from '@quantafeed/core';
 
-export const SYNC_CODE_REGEX = /^[A-Z0-9-]{4,12}$/;
+export const SYNC_CODE_REGEX = /^[A-Z0-9-]{4,16}$/;
 export const SYNC_TTL_MS = 30 * 60 * 1000;
 export const SYNC_MAX_ENTRIES = 200;
 export const SYNC_MAX_PAYLOAD_BYTES = 5 * 1024 * 1024;
@@ -81,7 +81,7 @@ export function validateSyncAuditPayload(
 
 /**
  * Pure in-memory ephemeral CLI-to-Browser sync bridge.
- * Zero disk persistence. Enforces 30-minute TTL and 200-entry hard ceiling.
+ * Zero disk persistence. Enforces 30-minute TTL, write-once session codes, and 200-entry hard ceiling.
  */
 export class SyncStore {
   private readonly entries = new Map<string, SyncRecord>();
@@ -92,6 +92,23 @@ export class SyncStore {
   constructor(ttlMs = SYNC_TTL_MS, maxEntries = SYNC_MAX_ENTRIES) {
     this.ttlMs = ttlMs;
     this.maxEntries = maxEntries;
+  }
+
+  /**
+   * Stores an audit only if `code` is unused (or expired). Prevents one client from
+   * overwriting another user's active sync session.
+   */
+  trySet(
+    code: string,
+    audit: LocalAndRepoAudit,
+    now = Date.now(),
+  ): { ok: true; record: SyncRecord } | { ok: false; reason: 'already_exists' } {
+    this.pruneExpired(now);
+    const existing = this.entries.get(code);
+    if (existing && now <= existing.expiresAt) {
+      return { ok: false, reason: 'already_exists' };
+    }
+    return { ok: true, record: this.set(code, audit, now) };
   }
 
   set(code: string, audit: LocalAndRepoAudit, now = Date.now()): SyncRecord {

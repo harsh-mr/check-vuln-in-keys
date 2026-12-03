@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Award,
+  Bot,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -21,6 +22,7 @@ import type {
   RemediationDiff,
 } from '@quantafeed/core/browser';
 import {
+  buildAgentFixPrompt,
   buildBadgeMarkdown,
   buildCycloneDxCbom,
   buildSlackSummary,
@@ -39,6 +41,7 @@ import {
 import { useAudience } from '../lib/audience';
 import { DiffBlock } from './DiffBlock';
 import { EmailDnsTab } from './EmailDnsTab';
+import { FixPlaybookPanel } from './FixPlaybookPanel';
 import { LocalRepoPanel } from './LocalRepoPanel';
 import { SaasVendorsTab } from './SaasVendorsTab';
 import { ScorePanel } from './ScorePanel';
@@ -108,6 +111,7 @@ export function DomainReportView({
   const { isSimple } = useAudience();
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('fix_first');
   const [slackCopied, setSlackCopied] = useState(false);
+  const [agentCopied, setAgentCopied] = useState(false);
   const [badgeCopied, setBadgeCopied] = useState(false);
   const [showBadgePreview, setShowBadgePreview] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
@@ -198,6 +202,23 @@ export function DomainReportView({
     };
   };
 
+  const handleCopyAgentPrompt = async () => {
+    const exp = buildReportForExport();
+    if (!exp) return;
+    const ok = await copyToClipboard(buildAgentFixPrompt(exp, quantumScore, effectiveLocal));
+    if (ok) {
+      setAgentCopied(true);
+      window.setTimeout(() => setAgentCopied(false), 1800);
+    }
+  };
+
+  const handleJumpToFix = () => {
+    setActiveTab('fix_first');
+    window.requestAnimationFrame(() => {
+      document.getElementById('fix-playbook')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  };
+
   const handleCopySlack = async () => {
     const exp = buildReportForExport();
     if (!exp) return;
@@ -233,6 +254,7 @@ export function DomainReportView({
       ? 'Signed'
       : 'Unsigned'
     : '…';
+  const exportReport = buildReportForExport();
 
   return (
     <div className="report-wrap">
@@ -360,6 +382,7 @@ export function DomainReportView({
         hasEmailDns={Boolean(emailDns)}
         vendorsChecked={saasVendors.length}
         partial={Boolean(report?.partial)}
+        onJumpToFix={handleJumpToFix}
         onCompareWith={
           onCompareWith && report?.mode !== 'demo'
             ? (benchmark) => onCompareWith(live.domain, benchmark)
@@ -644,6 +667,17 @@ export function DomainReportView({
         </div>
 
         <div className="export-actions">
+          <button
+            type="button"
+            className="btn btn-xs btn-primary"
+            onClick={() => void handleCopyAgentPrompt()}
+            disabled={!apex || live.streaming}
+            title="Copy tailored Markdown fix instructions for Claude Code, Cursor, Codex, or Antigravity"
+          >
+            {agentCopied ? <Check size={12} strokeWidth={2} /> : <Bot size={12} strokeWidth={1.7} />}
+            <span>{agentCopied ? 'Copied Prompt' : 'Copy AI Prompt'}</span>
+          </button>
+
           <button type="button" className="btn btn-xs" onClick={() => window.print()}>
             <Printer size={12} strokeWidth={1.7} />
             <span>Print Brief</span>
@@ -732,19 +766,34 @@ export function DomainReportView({
       )}
 
       {/* ACTIVE WORKSPACE TAB CONTENT */}
-      <div role="tabpanel">
+      <div id="fix-playbook" role="tabpanel">
         {activeTab === 'fix_first' && (
           <div className="remediation-list">
+            {exportReport && apex && (
+              <FixPlaybookPanel
+                report={exportReport}
+                score={quantumScore}
+                apex={apex}
+                subdomains={subdomains}
+                emailDns={emailDns}
+                saasVendors={saasVendors}
+                localAudit={effectiveLocal}
+                streaming={live.streaming}
+              />
+            )}
+
             {remediations.length === 0 ? (
-              <div className="panel">
-                <div className="empty-state">
-                  {live.streaming
-                    ? 'Analyzing TLS 1.3 handshakes, DNSSEC, and SaaS vendors for priority fixes…'
-                    : 'No urgent cryptographic remediations required for the observed surface.'}
+              live.streaming && (
+                <div className="panel">
+                  <div className="empty-state">
+                    Analyzing TLS 1.3 handshakes, DNSSEC, and SaaS vendors for priority fixes…
+                  </div>
                 </div>
-              </div>
+              )
             ) : (
-              remediations.map((rem) => <DiffBlock key={rem.id} item={rem} />)
+              remediations.map((rem) => (
+                <DiffBlock key={rem.id} item={rem} domain={live.domain} />
+              ))
             )}
           </div>
         )}

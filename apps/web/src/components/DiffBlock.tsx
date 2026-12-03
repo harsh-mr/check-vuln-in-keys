@@ -1,10 +1,18 @@
 import { ExternalLink, Terminal } from 'lucide-react';
 import type { RemediationDiff } from '@quantafeed/core/browser';
+import { buildSingleFindingAgentPrompt } from '../lib/exporters';
 import { ClockBadge, CopyButton, VerdictBadge } from './VerdictBadge';
 
-export function DiffBlock({ item }: { item: RemediationDiff }) {
+export function DiffBlock({
+  item,
+  domain = 'your-site.com',
+}: {
+  item: RemediationDiff;
+  domain?: string;
+}) {
   const patchToCopy = item.after ?? item.command ?? item.summary;
   const copyLabel = item.after ? 'Copy Patch' : item.command ? 'Copy Command' : 'Copy Fix';
+  const agentPrompt = buildSingleFindingAgentPrompt(domain, item);
 
   const beforeLines = item.before ? item.before.split('\n') : [];
   const afterLines = item.after ? item.after.split('\n') : [];
@@ -43,7 +51,8 @@ export function DiffBlock({ item }: { item: RemediationDiff }) {
           </div>
         </div>
         {!hasCode && (
-          <div className="no-print">
+          <div className="no-print" style={{ display: 'flex', flexWrap: 'wrap', gap: 6, flexShrink: 0 }}>
+            <CopyButton text={agentPrompt} label="Copy for Agent" className="btn btn-xs" />
             <CopyButton text={patchToCopy} label={copyLabel} className="btn btn-sm" />
           </div>
         )}
@@ -56,7 +65,10 @@ export function DiffBlock({ item }: { item: RemediationDiff }) {
               <Terminal size={12} strokeWidth={1.7} />
               <span>{item.stack}</span>
             </span>
-            <CopyButton text={patchToCopy} label={copyLabel} className="btn btn-xs diff-copy-btn" />
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              <CopyButton text={agentPrompt} label="Copy for Agent" className="btn btn-xs diff-copy-btn" />
+              <CopyButton text={patchToCopy} label={copyLabel} className="btn btn-xs diff-copy-btn" />
+            </div>
           </div>
           <div className="diff-container">
             {beforeLines.map((line, i) => (

@@ -352,6 +352,10 @@ export interface LocalAndRepoAudit {
   codeFindings: CodeFinding[];
   filesScanned: number;
   verdict: PqcVerdict;
+  /** True when the repository scan hit a file-count cap before walking every file. */
+  partial?: boolean;
+  /** Human-readable explanation when `partial` is true. */
+  truncatedReason?: string;
 }
 
 export type PasteDetectedType =

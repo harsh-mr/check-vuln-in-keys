@@ -15,6 +15,7 @@ interface ScorePanelProps {
   vendorsChecked: number;
   partial?: boolean;
   onCompareWith?: (benchmarkDomain: string) => void;
+  onJumpToFix?: () => void;
 }
 
 const GRADE_SCALE: readonly QuantumScoreResult['grade'][] = ['F', 'D', 'C', 'B', 'A', 'A+'];
@@ -30,6 +31,7 @@ export function ScorePanel({
   vendorsChecked,
   partial = false,
   onCompareWith,
+  onJumpToFix,
 }: ScorePanelProps) {
   const { isSimple } = useAudience();
   const [copied, setCopied] = useState(false);
@@ -143,15 +145,28 @@ export function ScorePanel({
                       : `Apex TLS handshake inconclusive for ${domain} — refusing to assign a passing grade.`}
               </div>
               {showScore && (
-                <button
-                  type="button"
-                  className="score-copy-btn no-print"
-                  onClick={() => void handleCopyScore()}
-                  title="Copy shareable score summary"
-                >
-                  {copied ? <Check size={12} strokeWidth={2} /> : <Copy size={12} strokeWidth={1.7} />}
-                  <span>{copied ? 'Copied' : 'Share'}</span>
-                </button>
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', flexShrink: 0 }}>
+                  {onJumpToFix && score.score < 88 && (
+                    <button
+                      type="button"
+                      className="score-fix-btn no-print"
+                      onClick={onJumpToFix}
+                      title="Jump to step-by-step fix configs and AI agent instructions"
+                    >
+                      <span>{isSimple ? 'How to Fix' : 'Fix Playbook'}</span>
+                      <ArrowRight size={11} strokeWidth={2} />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="score-copy-btn no-print"
+                    onClick={() => void handleCopyScore()}
+                    title="Copy shareable score summary"
+                  >
+                    {copied ? <Check size={12} strokeWidth={2} /> : <Copy size={12} strokeWidth={1.7} />}
+                    <span>{copied ? 'Copied' : 'Share'}</span>
+                  </button>
+                </div>
               )}
             </div>
 

@@ -1,3 +1,6 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import type { LocalAndRepoAudit } from '@quantafeed/core';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../app.js';
@@ -122,3 +125,80 @@ describe('rate limiting cannot be bypassed', () => {
     expect(hit).toBe(9);
   });
 });
+
+describe('sync codes are write-once per active session', () => {
+  it('accepts 40-bit PQ-XXXX-XXXX codes once and rejects overwrites with 409 Conflict', async () => {
+    const app = createApp({ disableRateLimit: true });
+    const basePayload = {
+      scannedAt: new Date().toISOString(),
+      targetLabel: 'original-repo',
+      source: 'cli_local',
+      privacyGuarantee: 'offline',
+      tools: [],
+      sshKeys: [],
+      codeFindings: [],
+      filesScanned: 3,
+      verdict: 'CNSA_2_READY',
+    };
+
+    const first = await app.request('/api/sync/PQ-ABCD-EF23', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(basePayload),
+    });
+    expect(first.status).toBe(200);
+
+    const overwrite = await app.request('/api/sync/PQ-ABCD-EF23', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...basePayload, targetLabel: 'spoofed-repo' }),
+    });
+    expect(overwrite.status).toBe(409);
+
+    const fetched = await app.request('/api/sync/PQ-ABCD-EF23');
+    const data = (await fetched.json()) as { found: boolean; audit?: { targetLabel: string } };
+    expect(data.found).toBe(true);
+    expect(data.audit?.targetLabel).toBe('original-repo');
+  });
+});
+
+describe('SEO and AI agent discoverability', () => {
+  it('serves XML/webmanifest MIME types, RFC 8288 Link headers, and Accept: text/markdown llms.txt', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'quantafeed-seo-'));
+    try {
+      fs.writeFileSync(path.join(tmpDir, 'index.html'), '<!doctype html><html><body>OK</body></html>');
+      fs.writeFileSync(path.join(tmpDir, 'sitemap.xml'), '<?xml version="1.0"?><urlset></urlset>');
+      fs.writeFileSync(path.join(tmpDir, 'site.webmanifest'), '{"name":"QuantaFeed"}');
+      fs.writeFileSync(path.join(tmpDir, 'llms.txt'), '# QuantaFeed\n> Machine-readable docs\n');
+
+      const app = createApp({ disableRateLimit: true, staticWebDir: tmpDir });
+
+      const sitemapRes = await app.request('/sitemap.xml');
+      expect(sitemapRes.status).toBe(200);
+      expect(sitemapRes.headers.get('content-type')).toBe('application/xml; charset=utf-8');
+
+      const manifestRes = await app.request('/site.webmanifest');
+      expect(manifestRes.status).toBe(200);
+      expect(manifestRes.headers.get('content-type')).toBe('application/manifest+json; charset=utf-8');
+
+      const htmlRes = await app.request('/', { headers: { Accept: 'text/html,application/xhtml+xml' } });
+      expect(htmlRes.status).toBe(200);
+      expect(htmlRes.headers.get('content-type')).toBe('text/html; charset=utf-8');
+      expect(htmlRes.headers.get('link')).toContain('/llms.txt');
+      expect(htmlRes.headers.get('link')).toContain('/openapi.json');
+      expect(htmlRes.headers.get('link')).toContain('/sitemap.xml');
+
+      const mdRes = await app.request('/', { headers: { Accept: 'text/markdown' } });
+      expect(mdRes.status).toBe(200);
+      expect(mdRes.headers.get('content-type')).toBe('text/markdown; charset=utf-8');
+      expect(await mdRes.text()).toContain('# QuantaFeed');
+
+      const preloadRes = await app.request('/api/local-preload');
+      expect(preloadRes.headers.get('x-robots-tag')).toBe('noindex, nofollow');
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+});
+
+

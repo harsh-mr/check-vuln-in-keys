@@ -215,6 +215,16 @@ export function LocalRepoPanel({
             </div>
           </div>
 
+          {audit.partial && (
+            <div className="port25-notice" role="status">
+              <strong>Partial Repository Scan:</strong>{' '}
+              <span>
+                {audit.truncatedReason ??
+                  `Stopped after ${audit.filesScanned} files due to scan limits; run \`npx quantafeed\` locally for full coverage.`}
+              </span>
+            </div>
+          )}
+
           {/* 1. Local Toolchain PQC Support Matrix */}
           {audit.tools.length > 0 && (
             <section className="panel">

@@ -176,7 +176,7 @@ export function generateSyncCode(): string {
     }
     return out.join('');
   };
-  return `PQ-${pick(4)}-${pick(2)}`;
+  return `PQ-${pick(4)}-${pick(4)}`;
 }
 
 export function subscribeSyncStream(

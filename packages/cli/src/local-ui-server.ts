@@ -18,7 +18,7 @@ import {
 } from '@quantafeed/core';
 import { CLI_VERSION } from './formatters.js';
 
-const SYNC_CODE_REGEX = /^[A-Z0-9-]{4,12}$/;
+const SYNC_CODE_REGEX = /^[A-Z0-9-]{4,16}$/;
 const SYNC_TTL_MS = 30 * 60 * 1000;
 const SYNC_MAX_ENTRIES = 200;
 const MAX_BODY_BYTES = 5 * 1024 * 1024;
@@ -40,6 +40,9 @@ const MIME_TYPES: Record<string, string> = {
   '.woff2': 'font/woff2',
   '.woff': 'font/woff',
   '.txt': 'text/plain; charset=utf-8',
+  '.md': 'text/markdown; charset=utf-8',
+  '.xml': 'application/xml; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
   '.map': 'application/json; charset=utf-8',
 };
 
@@ -611,6 +614,16 @@ export async function startLocalUiServer(
             !Array.isArray((candidate as LocalAndRepoAudit).codeFindings)
           ) {
             sendJson(res, 400, { error: 'Invalid LocalAndRepoAudit payload.' });
+            return;
+          }
+
+          if (getSync(code)) {
+            sendJson(
+              res,
+              409,
+              { error: 'Sync code already used. Generate a fresh code in your browser.' },
+              { 'Cache-Control': 'no-store' },
+            );
             return;
           }
 
