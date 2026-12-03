@@ -225,16 +225,24 @@ export function DomainReportView({
       <div className="report-meta-bar no-print">
         <div className="report-domain-heading">
           <h2 className="report-domain-title">{live.domain}</h2>
-          {apex && (
+          {!live.streaming && apex && quantumScore.verified && (
             <span className="report-score-chip mono" data-tone={quantumScore.tone}>
               <strong>{quantumScore.grade}</strong>
               <span>{quantumScore.score}/100</span>
             </span>
           )}
-          {live.streaming && !apex ? (
+          {live.streaming ? (
             <span className="meta-pill" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
               <span className="spinner" />
-              <span>{isSimple ? 'Checking…' : 'SCANNING…'}</span>
+              <span>
+                {!apex
+                  ? isSimple
+                    ? 'Checking website…'
+                    : 'PROBING APEX…'
+                  : isSimple
+                    ? `Checking subdomains & apps (${subdomains.length})…`
+                    : `SCANNING SURFACE (${subdomains.length} subs)…`}
+              </span>
             </span>
           ) : (
             <VerdictBadge verdict={illusion.surfaceVerdict} size="lg" />
@@ -304,6 +312,10 @@ export function DomainReportView({
         hasIllusion={illusion.hasIllusion}
         streaming={live.streaming}
         hasApex={Boolean(apex)}
+        subdomainsChecked={subdomains.length}
+        hasEmailDns={Boolean(emailDns)}
+        vendorsChecked={saasVendors.length}
+        partial={Boolean(report?.partial)}
         onCompareWith={
           onCompareWith && report?.mode !== 'demo'
             ? (benchmark) => onCompareWith(live.domain, benchmark)
@@ -311,8 +323,8 @@ export function DomainReportView({
         }
       />
 
-      {/* IN PLAIN ENGLISH TAKEAWAY CARD (Simple Mode — only once apex result has arrived!) */}
-      {isSimple && apex && (
+      {/* IN PLAIN ENGLISH TAKEAWAY CARD (Simple Mode — shown once full scan settles so it never flips!) */}
+      {isSimple && apex && !live.streaming && (
         <section className="plain-summary-card" aria-label="Plain English Summary">
           <div className="plain-summary-head">
             <span className="plain-summary-kicker">IN PLAIN ENGLISH · WHAT THIS MEANS FOR YOU</span>
@@ -345,7 +357,7 @@ export function DomainReportView({
         <div className="illusion-banner-head">
           <div
             className={`illusion-flag ${
-              live.streaming && !apex
+              live.streaming
                 ? 'scanning'
                 : illusion.hasIllusion
                   ? 'gap'
@@ -354,10 +366,14 @@ export function DomainReportView({
                     : 'gap'
             }`}
           >
-            {live.streaming && !apex ? (
+            {live.streaming ? (
               <>
                 <span className="spinner" />
-                <span>{isSimple ? 'CHECKING WEBSITE & CONNECTED SYSTEMS' : 'PROBING LIVE CRYPTOGRAPHIC SURFACE'}</span>
+                <span>
+                  {isSimple
+                    ? 'CHECKING WEBSITE, SUBDOMAINS & CONNECTED APPS'
+                    : 'PROBING LIVE CRYPTOGRAPHIC SURFACE'}
+                </span>
               </>
             ) : illusion.hasIllusion ? (
               <>
@@ -454,8 +470,8 @@ export function DomainReportView({
             <div className="illusion-pane-kicker">
               <span>{isSimple ? 'OWN WEB ADDRESSES' : 'OWN INFRASTRUCTURE SURFACE'}</span>
               <span className="mono">
-                {live.streaming && !apex
-                  ? 'SCANNING'
+                {live.streaming
+                  ? `SCANNING (${subdomains.length} FOUND)`
                   : illusion.exposedEndpoints > 0
                     ? `${illusion.exposedEndpoints} ${isSimple ? 'OLDER' : 'EXPOSED'}${
                         illusion.exposedVendors > 0 ? ` · ${illusion.exposedVendors} 3P` : ''
@@ -466,7 +482,7 @@ export function DomainReportView({
               </span>
             </div>
             <div className="illusion-pane-main">
-              {live.streaming && !apex ? (
+              {live.streaming ? (
                 <>
                   <span className="meta-pill">DISCOVERING…</span>
                   <span className="illusion-pane-label">
@@ -485,7 +501,7 @@ export function DomainReportView({
               )}
             </div>
             <p className="illusion-pane-detail">
-              {live.streaming && !apex
+              {live.streaming
                 ? isSimple
                   ? `Looking for hidden subdomains (api, auth, mail) and third-party services connected to ${live.domain}…`
                   : `Running parallel CT subdomain discovery, DNSSEC/DKIM, and SaaS vendor probes for ${live.domain}…`

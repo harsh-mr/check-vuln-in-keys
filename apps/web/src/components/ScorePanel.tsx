@@ -10,6 +10,10 @@ interface ScorePanelProps {
   hasIllusion: boolean;
   streaming: boolean;
   hasApex: boolean;
+  subdomainsChecked: number;
+  hasEmailDns: boolean;
+  vendorsChecked: number;
+  partial?: boolean;
   onCompareWith?: (benchmarkDomain: string) => void;
 }
 
@@ -21,14 +25,23 @@ export function ScorePanel({
   hasIllusion,
   streaming,
   hasApex,
+  subdomainsChecked,
+  hasEmailDns,
+  vendorsChecked,
+  partial = false,
   onCompareWith,
 }: ScorePanelProps) {
   const { isSimple } = useAudience();
   const [copied, setCopied] = useState(false);
 
+  // Hold the final score & grade until the full scan stream finishes so the score
+  // never bounces up and down as subdomains, DNS, and SaaS vendors stream in.
+  const isFinal = !streaming && hasApex;
+  const showScore = isFinal && score.verified;
+
   const radius = 56;
   const circumference = 2 * Math.PI * radius;
-  const displayScore = hasApex ? score.score : 0;
+  const displayScore = showScore ? score.score : 0;
   const dashOffset = circumference - (displayScore / 100) * circumference;
 
   const normalizedDomain = domain.trim().toLowerCase();
@@ -62,7 +75,7 @@ export function ScorePanel({
   return (
     <section
       className="score-panel"
-      data-tone={hasApex ? score.tone : 'inconclusive'}
+      data-tone={showScore ? score.tone : 'inconclusive'}
       aria-label={`Quantum Readiness Score for ${domain}`}
     >
       <div className="score-panel-main">
@@ -93,14 +106,22 @@ export function ScorePanel({
               />
             </svg>
             <div className="score-ring-center">
-              {!hasApex && streaming ? (
-                <span className="spinner" />
-              ) : (
+              {streaming ? (
+                <>
+                  <span className="spinner" />
+                  <span className="score-ring-status mono">SCORING</span>
+                </>
+              ) : showScore ? (
                 <>
                   <span className="score-grade">{score.grade}</span>
                   <span className="score-number mono">
                     <strong>{score.score}</strong> / 100
                   </span>
+                </>
+              ) : (
+                <>
+                  <span className="score-grade">—</span>
+                  <span className="score-number mono">Unverified</span>
                 </>
               )}
             </div>
@@ -111,7 +132,7 @@ export function ScorePanel({
               <div className="score-kicker">
                 {isSimple ? 'QUANTUM SAFETY SCORE' : 'QUANTUM READINESS SCORE'}
               </div>
-              {hasApex && (
+              {showScore && (
                 <button
                   type="button"
                   className="score-copy-btn no-print"
@@ -125,17 +146,39 @@ export function ScorePanel({
             </div>
 
             <div className="score-summary-line">
-              {!hasApex && streaming
+              {streaming
                 ? isSimple
-                  ? `Measuring ${domain}'s live encryption strength…`
-                  : `Computing transparent 100-point score for ${domain}…`
-                : isSimple
-                  ? score.simpleLine
-                  : score.verdictLine}
+                  ? `Scanning ${domain}'s front door, subdomains, email & apps before locking in the final score…`
+                  : `Auditing all 4 pillars for ${domain} — final 100-point grade locks in once probes complete…`
+                : showScore
+                  ? isSimple
+                    ? score.simpleLine
+                    : score.verdictLine
+                  : isSimple
+                    ? `Could not verify ${domain}'s main website encryption automatically.`
+                    : `Apex TLS handshake inconclusive for ${domain} — refusing to assign a passing grade.`}
             </div>
 
-            {/* 6-step visual grade ladder so the grade meaning is instant */}
-            {hasApex && (
+            {/* Live pillar progress indicators while streaming (no bouncing score!) */}
+            {streaming && (
+              <div className="score-live-pills mono">
+                <span className={`score-live-pill${hasApex ? ' done' : ''}`}>
+                  {hasApex ? '✓' : '◌'} Front Door
+                </span>
+                <span className="score-live-pill">
+                  ◌ Subdomains ({subdomainsChecked})
+                </span>
+                <span className={`score-live-pill${hasEmailDns ? ' done' : ''}`}>
+                  {hasEmailDns ? '✓' : '◌'} Email &amp; DNS
+                </span>
+                <span className="score-live-pill">
+                  ◌ Apps ({vendorsChecked})
+                </span>
+              </div>
+            )}
+
+            {/* 6-step visual grade ladder once final score is verified */}
+            {showScore && (
               <div className="grade-ladder" aria-label={`Grade ${score.grade} on F to A+ scale`}>
                 {GRADE_SCALE.map((g) => (
                   <span
@@ -148,7 +191,7 @@ export function ScorePanel({
               </div>
             )}
 
-            {hasApex && hasIllusion && (
+            {showScore && hasIllusion && (
               <div className="score-illusion-delta">
                 <ShieldAlert size={13} strokeWidth={1.8} />
                 <span>
@@ -164,7 +207,16 @@ export function ScorePanel({
               </div>
             )}
 
-            {hasApex && !hasIllusion && score.score >= 82 && (
+            {showScore && partial && (
+              <div className="score-illusion-delta">
+                <ShieldAlert size={13} strokeWidth={1.8} />
+                <span>
+                  Partial scan (14s budget hit) — some probes were still pending; re-scan for full coverage.
+                </span>
+              </div>
+            )}
+
+            {showScore && !hasIllusion && !partial && score.score >= 82 && (
               <div className="score-aligned-note">
                 <ShieldCheck size={13} strokeWidth={1.8} />
                 <span>
@@ -184,9 +236,9 @@ export function ScorePanel({
               {isSimple ? 'HOW THIS SCORE IS CALCULATED' : 'TRANSPARENT SCORE BREAKDOWN (100 PTS)'}
             </span>
             {streaming ? (
-              <span className="mono">Updating live…</span>
+              <span className="mono">Probing live…</span>
             ) : (
-              hasApex && (
+              showScore && (
                 <span className="score-total-pill mono">
                   {score.score} / 100 PTS
                 </span>
@@ -194,16 +246,34 @@ export function ScorePanel({
             )}
           </div>
           <div className="score-factors-grid">
-            {score.factors.map((f) => {
+            {score.factors.map((f, idx) => {
+              // Pillars 0 (Front Door TLS) and 2 (Transport Hardening) depend strictly on
+              // the apex handshake, so they can lock in once apex arrives without ever jumping.
+              // Pillars 1 (Subdomains) and 3 (Email & Vendors) aggregate streaming events,
+              // so they hold until streaming finishes.
+              const isApexOnlyPillar = idx === 0 || idx === 2;
+              const pillarReady = isApexOnlyPillar
+                ? hasApex && (streaming || score.verified)
+                : showScore;
               const pct = Math.round((f.points / f.maxPoints) * 100);
-              const barTone =
-                !hasApex
-                  ? 'var(--border-strong)'
-                  : pct >= 85
-                    ? 'var(--status-cnsa2-fg)'
-                    : pct >= 55
-                      ? 'var(--status-interim-fg)'
-                      : 'var(--status-exposed-fg)';
+              const barTone = !pillarReady
+                ? 'var(--border-strong)'
+                : pct >= 85
+                  ? 'var(--status-cnsa2-fg)'
+                  : pct >= 55
+                    ? 'var(--status-interim-fg)'
+                    : 'var(--status-exposed-fg)';
+              const pendingDetail =
+                idx === 1
+                  ? subdomainsChecked > 0
+                    ? `Checking subdomains… (${subdomainsChecked} probed)`
+                    : 'Discovering live subdomains…'
+                  : idx === 3
+                    ? hasEmailDns
+                      ? `Email checked · probing apps (${vendorsChecked})…`
+                      : 'Checking DNSSEC, MTA-STS & apps…'
+                    : 'Connecting TLS 1.3 handshake…';
+
               return (
                 <div key={f.label} className="score-factor-item">
                   <div className="score-factor-top">
@@ -211,7 +281,7 @@ export function ScorePanel({
                       {isSimple ? f.simpleLabel : f.label}
                     </span>
                     <span className="score-factor-pts mono">
-                      {hasApex ? (
+                      {pillarReady ? (
                         <>
                           <strong>{f.points}</strong> / {f.maxPoints}
                         </>
@@ -223,10 +293,12 @@ export function ScorePanel({
                   <div className="score-bar-track score-bar-lg" aria-hidden="true">
                     <div
                       className="score-bar-fill"
-                      style={{ width: hasApex ? `${pct}%` : '0%', background: barTone }}
+                      style={{ width: pillarReady ? `${pct}%` : '0%', background: barTone }}
                     />
                   </div>
-                  <div className="score-factor-detail">{f.detail}</div>
+                  <div className="score-factor-detail">
+                    {pillarReady ? f.detail : streaming ? pendingDetail : 'Unverified'}
+                  </div>
                 </div>
               );
             })}
@@ -234,8 +306,8 @@ export function ScorePanel({
         </div>
       </div>
 
-      {/* Benchmark Comparison Strip — how this site stacks up against top live sites */}
-      {hasApex && (
+      {/* Benchmark Comparison Strip — shown once final verified score is locked in */}
+      {showScore && (
         <div className="score-benchmark-strip">
           <div className="benchmark-left">
             <div className="benchmark-head">

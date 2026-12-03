@@ -2262,6 +2262,38 @@ button {
   color: var(--ink-primary);
 }
 
+.score-ring-status {
+  margin-top: 8px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--ink-muted);
+}
+
+.score-live-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.score-live-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  font-size: 10.5px;
+  color: var(--ink-muted);
+}
+
+.score-live-pill.done {
+  border-color: var(--status-cnsa2-border);
+  color: var(--status-cnsa2-fg);
+  font-weight: 600;
+}
+
 .score-meta {
   display: flex;
   flex-direction: column;

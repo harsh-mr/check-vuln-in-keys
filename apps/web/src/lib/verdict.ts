@@ -265,7 +265,12 @@ export function deriveLiveIllusion(
     ...allEndpoints.map((e) => e.verdict),
     ...(localAudit ? [localAudit.verdict] : []),
   ];
-  const surfaceVerdict = worstVerdict(surfaceCandidates);
+  const rawSurfaceVerdict = worstVerdict(surfaceCandidates);
+  // Fail closed: an unmeasured apex can never pass on the strength of a lone subdomain.
+  const surfaceVerdict: PqcVerdict =
+    edgeVerdict === 'INCONCLUSIVE' && isPqcProtected(rawSurfaceVerdict)
+      ? 'INCONCLUSIVE'
+      : rawSurfaceVerdict;
   const hasIllusion =
     isPqcProtected(edgeVerdict) &&
     (exposedEndpoints > 0 ||
@@ -328,6 +333,8 @@ export interface ScoreFactor {
 }
 
 export interface QuantumScoreResult {
+  /** False when the apex domain could not be verified (INCONCLUSIVE / failed probe). */
+  verified: boolean;
   score: number;
   edgeScore: number;
   grade: 'A+' | 'A' | 'B' | 'C' | 'D' | 'F';
@@ -577,12 +584,15 @@ export function computeQuantumScore(
     },
   ];
 
+  const verified = Boolean(apex && apex.verdict !== 'INCONCLUSIVE');
+
   return {
+    verified,
     score,
     edgeScore,
     grade,
     edgeGrade,
-    tone,
+    tone: verified ? tone : 'inconclusive',
     verdictLine,
     simpleLine,
     factors,
