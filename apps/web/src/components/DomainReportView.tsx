@@ -5,6 +5,7 @@ import {
   Check,
   CheckCircle2,
   Clock,
+  Columns2,
   Copy,
   Download,
   Printer,
@@ -27,6 +28,7 @@ import {
 import {
   VERDICT_META,
   buildPlainEnglishTakeaway,
+  computeQuantumScore,
   deriveLiveIllusion,
   getCnsa2DaysRemaining,
   isPqcProtected,
@@ -37,6 +39,7 @@ import { DiffBlock } from './DiffBlock';
 import { EmailDnsTab } from './EmailDnsTab';
 import { LocalRepoPanel } from './LocalRepoPanel';
 import { SaasVendorsTab } from './SaasVendorsTab';
+import { ScorePanel } from './ScorePanel';
 import { TlsSubdomainsTab } from './TlsSubdomainsTab';
 import { VerdictBadge } from './VerdictBadge';
 
@@ -48,6 +51,7 @@ interface DomainReportViewProps {
   onAttachLocalAudit: (audit: LocalAndRepoAudit) => void;
   onTriggerFileImport: () => void;
   onRescanLive: (domain: string) => void;
+  onCompareWith?: (domainA: string, domainB: string) => void;
 }
 
 function collectRemediations(
@@ -95,6 +99,7 @@ export function DomainReportView({
   onAttachLocalAudit,
   onTriggerFileImport,
   onRescanLive,
+  onCompareWith,
 }: DomainReportViewProps) {
   const { isSimple, setMode } = useAudience();
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('fix_first');
@@ -112,6 +117,7 @@ export function DomainReportView({
   const subdomains = report?.subdomains ?? live.subdomains;
   const emailDns = report?.emailDns ?? live.emailDns;
   const saasVendors = report?.saasVendors ?? live.saasVendors;
+  const quantumScore = computeQuantumScore(apex, subdomains, emailDns, saasVendors, effectiveLocal);
   const plainTakeaway = buildPlainEnglishTakeaway(
     live.domain,
     illusion,
@@ -241,6 +247,24 @@ export function DomainReportView({
               {new Date(report.scannedAt).toLocaleTimeString()}
             </span>
           )}
+          {onCompareWith && report?.mode !== 'demo' && (
+            <button
+              type="button"
+              className="btn btn-xs"
+              onClick={() =>
+                onCompareWith(
+                  live.domain,
+                  live.domain.toLowerCase() === 'google.com' ? 'cloudflare.com' : 'google.com',
+                )
+              }
+              title="Compare live side-by-side against a top benchmark site"
+            >
+              <Columns2 size={12} strokeWidth={1.6} />
+              <span>
+                Compare vs {live.domain.toLowerCase() === 'google.com' ? 'cloudflare.com' : 'google.com'}
+              </span>
+            </button>
+          )}
           <button
             type="button"
             className="btn btn-xs"
@@ -266,6 +290,20 @@ export function DomainReportView({
           </button>
         </div>
       )}
+
+      {/* QUANTUM SAFETY SCORE (0–100 GAUGE + 4-FACTOR BREAKDOWN + TOP-SITE BENCHMARK) */}
+      <ScorePanel
+        domain={live.domain}
+        score={quantumScore}
+        hasIllusion={illusion.hasIllusion}
+        streaming={live.streaming}
+        hasApex={Boolean(apex)}
+        onCompareWith={
+          onCompareWith && report?.mode !== 'demo'
+            ? (benchmark) => onCompareWith(live.domain, benchmark)
+            : undefined
+        }
+      />
 
       {/* IN PLAIN ENGLISH TAKEAWAY CARD (Simple Mode — only once apex result has arrived!) */}
       {isSimple && apex && (
@@ -408,11 +446,17 @@ export function DomainReportView({
           {/* Right Pane: Full Company Surface */}
           <div className="illusion-pane">
             <div className="illusion-pane-kicker">
-              <span>{isSimple ? 'REST OF THE COMPANY' : 'FULL COMPANY SURFACE'}</span>
+              <span>{isSimple ? 'OWN WEB ADDRESSES' : 'OWN INFRASTRUCTURE SURFACE'}</span>
               <span className="mono">
                 {live.streaming && !apex
                   ? 'SCANNING'
-                  : `${illusion.exposedEndpoints + illusion.exposedVendors} ${isSimple ? 'OLDER' : 'EXPOSED'}`}
+                  : illusion.exposedEndpoints > 0
+                    ? `${illusion.exposedEndpoints} ${isSimple ? 'OLDER' : 'EXPOSED'}${
+                        illusion.exposedVendors > 0 ? ` · ${illusion.exposedVendors} 3P` : ''
+                      }`
+                    : illusion.exposedVendors > 0
+                      ? `0 OWN · ${illusion.exposedVendors} 3P VENDOR NOTE`
+                      : '0 EXPOSED'}
               </span>
             </div>
             <div className="illusion-pane-main">

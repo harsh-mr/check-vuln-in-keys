@@ -1,0 +1,507 @@
+import {
+  ArrowRight,
+  Calendar,
+  Columns2,
+  ExternalLink,
+  FileText,
+  ShieldAlert,
+  ShieldCheck,
+  Wrench,
+} from 'lucide-react';
+import { useAudience } from '../lib/audience';
+import { TOP_BENCHMARKS } from '../lib/verdict';
+
+interface NsaAdvisoryGuideProps {
+  daysRemaining: number;
+  onScanExample: (domain: string) => void;
+  onCompareDomains: (domainA: string, domainB: string) => void;
+  onOpenDemo: () => void;
+}
+
+const SIX_ACTIONS = [
+  {
+    num: '01',
+    simpleTitle: 'Find everywhere encryption is used',
+    techTitle: 'Inventory where cryptography is used',
+    simpleBody:
+      'List all public websites, login servers, VPNs, email servers, certificates, and software signing tools — especially systems holding sensitive long-term data.',
+    techBody:
+      'Enumerate internet-facing & internal TLS, IPsec, SSH, PKI/X.509, code signing, Wi-Fi, and identity credentials; flag non-CNSA 1.0/2.0 algorithms (P-256, X25519, EdDSA, DSA, weak DH, pairing crypto).',
+    tag: 'Automated by QuantaFeed',
+  },
+  {
+    num: '02',
+    simpleTitle: 'Upgrade websites & APIs to quantum-safe TLS 1.3',
+    techTitle: 'Move TLS services to TLS 1.3 with approved profiles',
+    simpleBody:
+      'Turn on modern hybrid quantum encryption on load balancers and web servers — this delivers the biggest immediate protection without redesigning your app.',
+    techBody:
+      'Enable TLS 1.3 with PQC or IETF RFC 10024 hybrid key exchange (X25519MLKEM768 / SecP384r1MLKEM1024), remove weak curves and deprecated DH groups (IKE 22–24), and phase out TLS 1.2.',
+    tag: 'Checked Live',
+  },
+  {
+    num: '03',
+    simpleTitle: 'Prepare modern certificate authorities',
+    techTitle: 'Stand up PQC Certificate Authorities & roots of trust',
+    simpleBody:
+      'Ask your cloud or certificate provider about their post-quantum certificate roadmap, and ensure root certificates use at least 3072-bit RSA or P-384.',
+    techBody:
+      'Engage PKI/CA providers on ML-DSA readiness; verify RSA-3072+ or ECDSA P-384 base sizes for roots (RSA-2048 noted as legacy-only exception).',
+    tag: 'Checked in Chain',
+  },
+  {
+    num: '04',
+    simpleTitle: 'Rotate old certificates, keys & software signing',
+    techTitle: 'Replace certificates, PKI & code signing',
+    simpleBody:
+      'Replace outdated certificates, login token signers, SSH keys, and app update signatures so trust chains do not rely on deprecated 256-bit curves.',
+    techBody:
+      'Audit X.509 chains, JWT ES256/EdDSA signers, SSH user/host keys, and software/firmware signing; move firmware signing to LMS/XMSS (NIST SP 800-208) and general signing toward ML-DSA-87.',
+    tag: 'CLI + Repo Audit',
+  },
+  {
+    num: '05',
+    simpleTitle: 'Update core tools & software versions',
+    techTitle: 'Update software & firmware to enable PQC',
+    simpleBody:
+      'Many fixes only need a standard version update (OpenSSL, OpenSSH, Go, Nginx, Node) — and remember to turn off older default settings after upgrading.',
+    techBody:
+      'Upgrade to OpenSSL >= 3.5, OpenSSH >= 10.0 (10.6 for ssh-mldsa44-ed25519), Go >= 1.24, Nginx >= 1.27.3, Caddy >= 2.10, Envoy >= 1.33; explicitly disable non-PQC defaults.',
+    tag: 'npx quantafeed',
+  },
+  {
+    num: '06',
+    simpleTitle: 'Isolate old gear & monitor continuously',
+    techTitle: 'Triage non-upgradable systems & detect weak crypto',
+    simpleBody:
+      'For older systems that cannot upgrade today, use stronger classical settings as a temporary bridge, isolate network access, and watch for regressions.',
+    techBody:
+      'Document POA&M mitigations, step up to CNSA 1.0 interim algorithms (P-384 / RSA-3072+), segment legacy hosts, and monitor live traffic for residual weak algorithms.',
+    tag: 'Continuous Check',
+  },
+];
+
+const TIMELINE = [
+  {
+    date: 'Dec 2, 2026',
+    label: 'NSA PP-26-4956 & UK NCSC',
+    desc: 'NSA urges immediate acceleration toward PQC alongside ONCD/CISA joint statement on frontier AI cryptanalysis disclosures.',
+    active: true,
+  },
+  {
+    date: 'Jan 1, 2027',
+    label: 'CNSA 2.0 New Acquisitions',
+    desc: 'CNSA 2.0 required in new US NSS purchases; India DST critical-infrastructure roadmap begins (2027–2029).',
+    active: true,
+  },
+  {
+    date: 'Dec 31, 2030',
+    label: 'EO 14412 PQ Key Exchange',
+    desc: 'US federal civilian systems deadline for post-quantum key exchange; NIST IR 8547 deprecates classical public-key crypto.',
+    active: false,
+  },
+  {
+    date: 'Dec 31, 2031',
+    label: 'Full CNSA 2.0 & Signatures',
+    desc: 'Full CNSA 2.0 compliance mandatory for NSS; EO 14412 PQ signatures deadline; UK NCSC high-priority target (Jan 1, 2031).',
+    active: false,
+  },
+  {
+    date: '2035',
+    label: 'Classical Crypto Disallowed',
+    desc: 'NIST IR 8547 & NSM-10 disallow quantum-vulnerable RSA, ECDH, ECDSA, and EdDSA across all key sizes.',
+    active: false,
+  },
+];
+
+const OFFICIAL_SOURCES = [
+  {
+    label: 'NSA Advisory PP-26-4956 (Dec 2026 PDF)',
+    url: 'https://media.defense.gov/2026/Dec/01/2004039413/-1/-1/0/CSA_Immediate_Actions_Push_Toward_PQC.PDF',
+  },
+  {
+    label: 'IETF RFC 10024 (Hybrid TLS 1.3 ML-KEM)',
+    url: 'https://datatracker.ietf.org/doc/rfc10024/',
+  },
+  {
+    label: 'NSA CNSA 2.0 FAQ (v2.2, Oct 2026)',
+    url: 'https://media.defense.gov/2022/Sep/07/2003071836/-1/-1/0/CSI_CNSA_2.0_FAQ_.PDF',
+  },
+  {
+    label: 'ASD / CISA / NSA Vendor PQC Questions',
+    url: 'https://www.cyber.gov.au/publication/post-quantum-questions-to-ask-your-vendors',
+  },
+];
+
+function gradeToneColor(grade: string): string {
+  if (grade === 'A+') return 'var(--status-cnsa2-fg)';
+  if (grade === 'A') return 'var(--status-hybrid-fg)';
+  if (grade === 'B' || grade === 'C') return 'var(--status-interim-fg)';
+  return 'var(--status-exposed-fg)';
+}
+
+export function NsaAdvisoryGuide({
+  daysRemaining,
+  onScanExample,
+  onCompareDomains,
+  onOpenDemo,
+}: NsaAdvisoryGuideProps) {
+  const { isSimple } = useAudience();
+
+  return (
+    <div className="home-guide">
+      {/* 0. LIVE TOP-SITE QUANTUM SCORE BENCHMARK STRIP */}
+      <section className="home-section" aria-label="Top Sites Quantum Score Benchmark">
+        <div className="home-section-head">
+          <div>
+            <div className="home-section-kicker">
+              {isSimple ? 'TOP SITES BENCHMARK' : 'EMPIRICAL REFERENCE BENCHMARKS · 0–100 SCALE'}
+            </div>
+            <h2 className="home-section-title">
+              {isSimple
+                ? 'How top websites score right now — click to scan or compare'
+                : 'Live Wire Benchmarks: Pure ML-KEM-1024 vs. Hybrid vs. Classical ECC'}
+            </h2>
+          </div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+            <button
+              type="button"
+              className="btn btn-xs"
+              onClick={() => onCompareDomains('flipkart.com', 'google.com')}
+            >
+              <Columns2 size={12} strokeWidth={1.7} />
+              <span>flipkart.com vs google.com</span>
+            </button>
+            <button
+              type="button"
+              className="btn btn-xs"
+              onClick={() => onCompareDomains('rbi.org.in', 'uidai.gov.in')}
+            >
+              <Columns2 size={12} strokeWidth={1.7} />
+              <span>rbi.org.in vs uidai.gov.in</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="home-bench-grid">
+          {TOP_BENCHMARKS.map((site) => {
+            const tone = gradeToneColor(site.grade);
+            const peer = site.domain === 'google.com' ? 'stripe.com' : 'google.com';
+            return (
+              <div key={site.domain} className="home-bench-card">
+                <div className="home-bench-top">
+                  <div>
+                    <div className="home-bench-name">{site.label}</div>
+                    <div className="home-bench-domain mono">{site.domain}</div>
+                  </div>
+                  <div className="home-bench-grade mono" style={{ color: tone, borderColor: tone }}>
+                    <span>{site.grade}</span>
+                    <small>{site.score}</small>
+                  </div>
+                </div>
+                <div className="score-bar-track">
+                  <div
+                    className="score-bar-fill"
+                    style={{ width: `${site.score}%`, background: tone }}
+                  />
+                </div>
+                <div className="home-bench-meta">
+                  <span className="mono">{site.group}</span>
+                  <span>{site.shortNote}</span>
+                </div>
+                <div className="home-bench-actions">
+                  <button
+                    type="button"
+                    className="btn btn-xs"
+                    onClick={() => onScanExample(site.domain)}
+                  >
+                    <span>Live Scan</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-xs"
+                    onClick={() => onCompareDomains(site.domain, peer)}
+                  >
+                    <Columns2 size={11} strokeWidth={1.7} />
+                    <span>vs {peer === 'google.com' ? 'Google' : 'Stripe'}</span>
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* 1. WHAT HAPPENED ON DEC 2, 2026 — HERO BRIEFING BANNER */}
+      <section className="nsa-brief-card" aria-label="NSA December 2026 Post-Quantum Advisory Summary">
+        <div className="nsa-brief-top">
+          <div className="nsa-brief-kicker">
+            <FileText size={14} strokeWidth={1.8} />
+            <span>
+              {isSimple
+                ? 'WHAT JUST HAPPENED · DEC 2, 2026 SECURITY WARNING'
+                : 'NSA CYBERSECURITY ADVISORY PP-26-4956 · DEC 2, 2026 (VER 1.0)'}
+            </span>
+          </div>
+          <span className="nsa-countdown-chip mono">
+            <Calendar size={12} strokeWidth={1.7} />
+            <span>{daysRemaining} DAYS TO JAN 1, 2027 CNSA 2.0</span>
+          </span>
+        </div>
+
+        <h2 className="nsa-brief-title">
+          {isSimple
+            ? 'Why governments just told every organization to upgrade encryption now'
+            : 'Immediate Actions to Push Toward Post-Quantum (PP-26-4956 + ONCD/CISA/NCSC)'}
+        </h2>
+
+        <p className="nsa-brief-body">
+          {isSimple ? (
+            <>
+              On <strong>December 2, 2026</strong>, the US National Security Agency (NSA), CISA, White
+              House ONCD, and the UK NCSC urged organizations to speed up moving away from older
+              everyday 256-bit encryption. Two reasons: attackers are already recording encrypted
+              traffic today to unlock it later (<strong>&ldquo;Harvest Now, Decrypt Later&rdquo;</strong>
+              ), and frontier AI labs recently disclosed new cryptographic research.{' '}
+              <strong>Don&apos;t panic:</strong> everyday websites are not broken right now — this is
+              an urgent, orderly upgrade window starting with your websites, APIs, VPNs, and vendors.
+            </>
+          ) : (
+            <>
+              Published <strong>December 2, 2026</strong> alongside the ONCD/NSA/CISA joint statement on
+              frontier AI cryptanalysis disclosures and UK NCSC migration guidance,{' '}
+              <span className="mono">PP-26-4956</span> directs owners, operators, and vendors to
+              accelerate transition to <strong>ML-KEM (FIPS 203)</strong> and{' '}
+              <strong>ML-DSA (FIPS 204)</strong> — explicitly permitting{' '}
+              <span className="mono">IETF RFC 10024</span> hybrid TLS 1.3 key exchange (
+              <span className="mono">X25519MLKEM768</span>) for immediate HNDL mitigation while calling
+              out <strong>256-bit elliptic curves</strong> (P-256, X25519, Ed25519), DSA, weak DH, and
+              pairing-based curves for inventory and replacement.
+            </>
+          )}
+        </p>
+
+        <div className="nsa-quick-try">
+          <span className="nsa-quick-label">
+            {isSimple ? 'More live sites to inspect right now:' : 'Additional live empirical checks:'}
+          </span>
+          <div className="nsa-quick-pills">
+            {[
+              { domain: 'incometax.gov.in', hint: 'India Gov · Hybrid' },
+              { domain: 'uidai.gov.in', hint: 'India Gov · Classical' },
+              { domain: 'flipkart.com', hint: 'Apex vs www Gap' },
+              { domain: 'www.quantafeed.com', hint: 'Self-Check · Hybrid' },
+            ].map((item) => (
+              <button
+                key={item.domain}
+                type="button"
+                className="nsa-try-btn"
+                onClick={() => onScanExample(item.domain)}
+              >
+                <span className="mono">{item.domain}</span>
+                <span className="nsa-try-hint">{item.hint}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* 2. THE OFFICIAL ALGORITHM CHEAT SHEET (PP-26-4956 APPENDIX TABLES I & II) */}
+      <section className="home-section" aria-label="NSA PP-26-4956 Algorithm Classification">
+        <div className="home-section-head">
+          <div>
+            <div className="home-section-kicker">
+              {isSimple ? 'ENCRYPTION CHEAT SHEET' : 'PP-26-4956 APPENDIX · TABLES I & II'}
+            </div>
+            <h2 className="home-section-title">
+              {isSimple
+                ? 'Which encryption locks are outdated vs. quantum-safe?'
+                : 'Flagged Classical vs. CNSA 1.0 Interim vs. Quantum-Ready Algorithms'}
+            </h2>
+          </div>
+          <span className="meta-pill">VERIFIED AGAINST NSA PDF</span>
+        </div>
+
+        <div className="algo-matrix">
+          {/* Column 1: Flagged / Replace */}
+          <div className="algo-col algo-exposed">
+            <div className="algo-col-head">
+              <ShieldAlert size={15} strokeWidth={1.8} />
+              <span>{isSimple ? 'Older Locks — Plan Upgrade' : 'Flagged / Non-CNSA (PP-26-4956)'}</span>
+            </div>
+            <p className="algo-col-sub">
+              {isSimple
+                ? 'Everyday older encryption that governments now flag for replacement.'
+                : 'Explicitly called out in PP-26-4956 Action 1 & Action 2 for inventory and removal.'}
+            </p>
+            <ul className="algo-list">
+              <li>
+                <strong>256-bit Elliptic Curves:</strong>{' '}
+                <span className="mono">P-256 (secp256r1)</span>, <span className="mono">X25519</span>,{' '}
+                <span className="mono">Ed25519 / EdDSA</span>
+              </li>
+              <li>
+                <strong>Smaller RSA &amp; Legacy DH:</strong>{' '}
+                <span className="mono">RSA &lt; 3072</span> (<span className="mono">RSA-2048</span>{' '}
+                legacy-only footnote), <span className="mono">DSA</span>, <span className="mono">DH &lt; 3072</span>,{' '}
+                <span className="mono">IKE groups 22–24</span>
+              </li>
+              <li>
+                <strong>Pairing-Based Crypto:</strong>{' '}
+                <span className="mono">BLS12-381</span>, <span className="mono">BN254</span>
+              </li>
+              <li>
+                <strong>Legacy Protocols &amp; Tokens:</strong>{' '}
+                <span className="mono">TLS 1.2 / 1.1</span> without TLS 1.3 PQC, JWT{' '}
+                <span className="mono">ES256 / EdDSA</span>, WireGuard without{' '}
+                <span className="mono">PresharedKey</span>
+              </li>
+            </ul>
+          </div>
+
+          {/* Column 2: Interim Stopgap */}
+          <div className="algo-col algo-interim">
+            <div className="algo-col-head">
+              <Wrench size={15} strokeWidth={1.8} />
+              <span>{isSimple ? 'Temporary Bridge (Stopgap)' : 'Interim Stopgap (CNSA 1.0)'}</span>
+            </div>
+            <p className="algo-col-sub">
+              {isSimple
+                ? 'Stronger traditional encryption approved only while full quantum upgrades roll out.'
+                : 'CNSS Policy 15 (Oct 2016) interim floor for systems that cannot yet deploy ML-KEM / ML-DSA.'}
+            </p>
+            <ul className="algo-list">
+              <li>
+                <strong>Elliptic Curves (384-bit+):</strong>{' '}
+                <span className="mono">ECDH / ECDSA P-384</span> (and <span className="mono">P-521</span>)
+              </li>
+              <li>
+                <strong>Larger RSA &amp; DH:</strong>{' '}
+                <span className="mono">RSA &gt;= 3072-bit</span>, <span className="mono">DH &gt;= 3072-bit</span>{' '}
+                (RFC 3526)
+              </li>
+              <li>
+                <strong>Symmetric &amp; Hashing:</strong>{' '}
+                <span className="mono">AES-256</span>, <span className="mono">SHA-384</span>
+              </li>
+              <li>
+                <strong>Interim SSH / JWT:</strong>{' '}
+                OpenSSH <span className="mono">sntrup761x25519</span>, JWT <span className="mono">ES384</span>,
+                DNSSEC <span className="mono">Alg 14 (P-384)</span>
+              </li>
+            </ul>
+          </div>
+
+          {/* Column 3: Quantum-Ready Target */}
+          <div className="algo-col algo-ready">
+            <div className="algo-col-head">
+              <ShieldCheck size={15} strokeWidth={1.8} />
+              <span>{isSimple ? 'Quantum-Safe Target' : 'Quantum-Ready (RFC 10024 & CNSA 2.0)'}</span>
+            </div>
+            <p className="algo-col-sub">
+              {isSimple
+                ? 'Next-generation encryption designed to stay safe even against future quantum computers.'
+                : 'NIST FIPS 203/204/205 & IETF RFC 10024 hybrid/pure post-quantum standards.'}
+            </p>
+            <ul className="algo-list">
+              <li>
+                <strong>TLS 1.3 Key Exchange:</strong>{' '}
+                <span className="mono">ML-KEM-1024 (0x0202)</span> (CNSA 2.0),{' '}
+                <span className="mono">SecP384r1MLKEM1024 (0x11ed)</span>,{' '}
+                <span className="mono">X25519MLKEM768 (0x11ec)</span> (RFC 10024 Web Hybrid)
+              </li>
+              <li>
+                <strong>Digital Signatures:</strong>{' '}
+                <span className="mono">ML-DSA-87</span> (FIPS 204 CNSA 2.0),{' '}
+                <span className="mono">LMS / XMSS</span> (NIST SP 800-208 firmware signing)
+              </li>
+              <li>
+                <strong>Symmetric &amp; Hashing:</strong>{' '}
+                <span className="mono">AES-256</span> (FIPS 197), <span className="mono">SHA-384 / SHA-512</span>
+              </li>
+              <li>
+                <strong>Modern SSH &amp; VPN:</strong>{' '}
+                OpenSSH 10.0+ <span className="mono">mlkem768x25519-sha256</span>, OpenSSH 10.6{' '}
+                <span className="mono">ssh-mldsa44-ed25519</span>, WireGuard + 256-bit PSK
+              </li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      {/* 3. NSA'S 6 IMMEDIATE ACTIONS CHECKLIST */}
+      <section className="home-section" aria-label="NSA Six Immediate Actions">
+        <div className="home-section-head">
+          <div>
+            <div className="home-section-kicker">NSA PP-26-4956 ROADMAP</div>
+            <h2 className="home-section-title">
+              {isSimple
+                ? 'The 6 steps the NSA recommends — ordered for fastest protection'
+                : '6 Immediate Actions Ordered for Broadest Risk Reduction First'}
+            </h2>
+          </div>
+          <button type="button" className="btn btn-sm" onClick={onOpenDemo}>
+            <span>See Full-Stack Sample Report</span>
+            <ArrowRight size={13} strokeWidth={1.8} />
+          </button>
+        </div>
+
+        <div className="actions-grid">
+          {SIX_ACTIONS.map((a) => (
+            <article key={a.num} className="action-card">
+              <div className="action-card-top">
+                <span className="action-num mono">{a.num}</span>
+                <span className="action-tag mono">{a.tag}</span>
+              </div>
+              <h3 className="action-title">{isSimple ? a.simpleTitle : a.techTitle}</h3>
+              <p className="action-body">{isSimple ? a.simpleBody : a.techBody}</p>
+            </article>
+          ))}
+        </div>
+      </section>
+
+      {/* 4. OFFICIAL MIGRATION DEADLINES TIMELINE */}
+      <section className="home-section" aria-label="Post-Quantum Migration Deadlines">
+        <div className="home-section-head">
+          <div>
+            <div className="home-section-kicker">MANDATES &amp; MILESTONES</div>
+            <h2 className="home-section-title">
+              {isSimple
+                ? 'Key post-quantum deadlines (2026 – 2035)'
+                : 'CNSA 2.0, Executive Order 14412, NIST IR 8547 & UK NCSC Timelines'}
+            </h2>
+          </div>
+        </div>
+
+        <div className="timeline-strip">
+          {TIMELINE.map((t) => (
+            <div key={t.date} className={`timeline-step${t.active ? ' active' : ''}`}>
+              <div className="timeline-date mono">{t.date}</div>
+              <div className="timeline-label">{t.label}</div>
+              <p className="timeline-desc">{t.desc}</p>
+            </div>
+          ))}
+        </div>
+
+        {/* Official Primary Sources */}
+        <div className="sources-strip">
+          <span className="sources-label mono">OFFICIAL SOURCES:</span>
+          <div className="sources-links">
+            {OFFICIAL_SOURCES.map((s) => (
+              <a
+                key={s.url}
+                href={s.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="source-link"
+              >
+                <span>{s.label}</span>
+                <ExternalLink size={11} strokeWidth={1.7} />
+              </a>
+            ))}
+          </div>
+        </div>
+      </section>
+    </div>
+  );
+}

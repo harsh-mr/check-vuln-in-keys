@@ -127,22 +127,23 @@ export function computeCdnIllusion(
     ? `${apex.cdnProvider} Edge (${edgeGroupName})`
     : `Apex (${edgeGroupName})`;
 
+  // A company's own surface verdict reflects ITS OWN infrastructure (apex + subdomains).
+  // Third-party SaaS vendors are surfaced clearly alongside it, never misbranding a company
+  // like google.com (6/6 MLKEM1024) as "Exposed" solely over a DocuSign TXT verification record.
   const surfaceVerdict = worstVerdict([
     apex.verdict,
     ...subdomains.map((s) => s.verdict),
-    ...saasVendors.map((v) => v.verdict),
   ]);
 
-  const hasIllusion =
-    isPqcProtectedVerdict(edgeVerdict) && (exposedSubdomains > 0 || exposedVendors > 0);
+  const hasIllusion = isPqcProtectedVerdict(edgeVerdict) && exposedSubdomains > 0;
 
   let surfaceLabel: string;
   if (exposedSubdomains > 0 && exposedVendors > 0) {
     surfaceLabel = `${exposedSubdomains}/${subdomains.length} Subdomains & ${exposedVendors}/${totalVendors} SaaS Exposed`;
   } else if (exposedSubdomains > 0) {
     surfaceLabel = `${exposedSubdomains}/${subdomains.length} Subdomains Exposed`;
-  } else if (exposedVendors > 0) {
-    surfaceLabel = `${exposedVendors}/${totalVendors} SaaS Vendors Exposed`;
+  } else if (isPqcProtectedVerdict(surfaceVerdict) && exposedVendors > 0) {
+    surfaceLabel = `${pqcEndpoints}/${totalEndpoints} Own Endpoints PQC · ${exposedVendors} Vendor Note`;
   } else if (isPqcProtectedVerdict(surfaceVerdict)) {
     surfaceLabel = `${pqcEndpoints}/${totalEndpoints} Endpoints PQC Ready`;
   } else {
@@ -151,16 +152,19 @@ export function computeCdnIllusion(
 
   let headline: string;
   if (hasIllusion) {
-    const gapParts: string[] = [];
-    if (exposedSubdomains > 0) {
-      gapParts.push(`${exposedSubdomains} of ${subdomains.length} subdomains`);
-    }
+    const gapParts: string[] = [
+      `${exposedSubdomains} of ${subdomains.length} subdomains`,
+    ];
     if (exposedVendors > 0) {
       gapParts.push(`${exposedVendors} of ${totalVendors} SaaS vendors`);
     }
     headline = `CDN Illusion Detected: ${edgeActor} negotiates ${edgeGroupName}, but ${gapParts.join(' and ')} remain on quantum-vulnerable classical cryptography.`;
   } else if (isPqcProtectedVerdict(edgeVerdict)) {
-    headline = `Consistent Post-Quantum Posture: ${edgeActor} (${edgeGroupName}) and all ${totalEndpoints} scanned endpoint(s) show no classical ECC fallback gap.`;
+    const vendorSuffix =
+      exposedVendors > 0
+        ? ` Note: ${exposedVendors} of ${totalVendors} connected third-party SaaS vendor(s) still use classical cryptography on their own servers.`
+        : '';
+    headline = `Consistent Post-Quantum Posture: ${edgeActor} (${edgeGroupName}) and all ${pqcEndpoints} live scanned endpoint(s) are quantum-protected.${vendorSuffix}`;
   } else if (edgeVerdict === 'PP_26_4956_EXPOSED') {
     headline = `Full-Surface Classical Exposure: ${edgeActor} negotiates ${edgeGroupName} and ${exposedEndpoints} of ${totalEndpoints} scanned endpoints lack post-quantum key exchange.`;
   } else if (edgeVerdict === 'CNSA_1_INTERIM') {
@@ -638,8 +642,6 @@ export async function* streamDomainScan(
   const overallVerdict = worstVerdict([
     finalApex.verdict,
     ...subdomainResults.map((s) => s.verdict),
-    finalEmailDns.verdict,
-    ...saasResults.map((v) => v.verdict),
   ]);
   const priorityRemediations = aggregatePriorityRemediations(
     finalApex,

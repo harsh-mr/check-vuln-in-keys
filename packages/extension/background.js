@@ -9,8 +9,8 @@
 
 const DEFAULT_SETTINGS = {
   autoCheck: true,
-  apiBase: 'http://localhost:3001',
-  webBase: 'http://localhost:5173',
+  apiBase: 'https://www.quantafeed.com',
+  webBase: 'https://www.quantafeed.com',
 };
 
 const CACHE_TTL_MS = 10 * 60 * 1000;

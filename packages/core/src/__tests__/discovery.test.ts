@@ -235,6 +235,15 @@ describe('Demo fixtures, CDN Illusion calculation & streaming demo mode', () => 
     const cfComputed = computeCdnIllusion(cf.apex, cf.subdomains, cf.saasVendors);
     expect(cfComputed.hasIllusion).toBe(false);
     expect(cfComputed.headline).toContain('Consistent Post-Quantum Posture');
+
+    // Third-party SaaS vendor on classical crypto must NOT misbrand PQC-ready own infrastructure
+    const cnsa = getDemoReport('gov-cnsa');
+    const exposedVendor = acme.saasVendors.find((v) => v.verdict === 'PP_26_4956_EXPOSED')!;
+    const vendorOnlyComputed = computeCdnIllusion(cnsa.apex, cnsa.subdomains, [exposedVendor]);
+    expect(vendorOnlyComputed.hasIllusion).toBe(false);
+    expect(vendorOnlyComputed.surfaceVerdict).toBe('CNSA_2_READY');
+    expect(vendorOnlyComputed.exposedVendors).toBe(1);
+    expect(vendorOnlyComputed.headline).toContain('third-party SaaS vendor');
   });
 
   it('streams demo events in order and returns the full ExposureReport', async () => {

@@ -67,7 +67,7 @@ const els = {
 };
 
 let currentApexDomain = '';
-let currentWebBase = 'http://localhost:5173';
+let currentWebBase = 'https://www.quantafeed.com';
 
 function hideAllSections() {
   els.unsupportedState.classList.add('hidden');
@@ -83,9 +83,9 @@ function applySettingsToForm(settings) {
   els.autoCheckHint.textContent = settings.autoCheck
     ? 'Toolbar badge updates automatically on each site'
     : 'Check on click only — zero background probes';
-  els.apiBaseInput.value = settings.apiBase || 'http://localhost:3001';
-  els.webBaseInput.value = settings.webBase || 'http://localhost:5173';
-  currentWebBase = (settings.webBase || 'http://localhost:5173').replace(/\/+$/, '');
+  els.apiBaseInput.value = settings.apiBase || 'https://www.quantafeed.com';
+  els.webBaseInput.value = settings.webBase || 'https://www.quantafeed.com';
+  currentWebBase = (settings.webBase || 'https://www.quantafeed.com').replace(/\/+$/, '');
 }
 
 function renderPrimary(host, result) {

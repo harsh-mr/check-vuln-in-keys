@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react';
 import {
-  ArrowRight,
   FolderGit2,
   ShieldCheck,
   Terminal,
@@ -33,6 +32,7 @@ import { GithubUserView } from './components/GithubUserView';
 import { LeaderboardView } from './components/LeaderboardView';
 import { LocalRepoPanel } from './components/LocalRepoPanel';
 import { Masthead, type NavView } from './components/Masthead';
+import { NsaAdvisoryGuide } from './components/NsaAdvisoryGuide';
 import { OmniInput, type OmniIntent } from './components/OmniInput';
 import { PasteResultView } from './components/PasteResultView';
 
@@ -324,6 +324,25 @@ export function App() {
       setPasteResult(res);
       setView('paste');
       updateUrlQuery({ domain: null, demo: null, repo: null, user: null, compare: null });
+    },
+    [stopActiveStream, updateUrlQuery],
+  );
+
+  const openCompare = useCallback(
+    (left: string, right: string) => {
+      stopActiveStream();
+      setImportError(null);
+      const cleanLeft = normalizeHostDisplay(left) || 'flipkart.com';
+      const cleanRight = normalizeHostDisplay(right) || 'google.com';
+      setCompareSeed({ left: cleanLeft, right: cleanRight, autoRun: true });
+      setView('compare');
+      updateUrlQuery({
+        compare: `${cleanLeft},${cleanRight}`,
+        domain: null,
+        demo: null,
+        repo: null,
+        user: null,
+      });
     },
     [stopActiveStream, updateUrlQuery],
   );
@@ -620,36 +639,12 @@ export function App() {
               </div>
             )}
 
-            <div className="landing-advisory-note">
-              <p className="landing-advisory-text">
-                {isSimple ? (
-                  <>
-                    <strong>Why everyone is checking right now (Dec 2026):</strong> Security
-                    agencies just urged organizations to upgrade away from older everyday
-                    encryption so private data recorded today cannot be unlocked by future quantum
-                    computers or new attacks. It&apos;s not a breach — it&apos;s an upgrade window (
-                    <strong className="mono">{daysRemaining} days</strong> to the Jan 1, 2027
-                    federal procurement milestone).
-                  </>
-                ) : (
-                  <>
-                    <strong>NSA Advisory PP-26-4956 (Dec 2, 2026):</strong> Flags 256-bit ECC
-                    (P-256, X25519, Ed25519) for immediate migration toward ML-KEM / ML-DSA with
-                    CNSA 1.0 (P-384 / RSA-3072+) as interim stopgap.{' '}
-                    <strong className="mono">{daysRemaining} days</strong> remain until the Jan 1,
-                    2027 CNSA 2.0 transition milestone.
-                  </>
-                )}
-              </p>
-              <button
-                type="button"
-                className="btn btn-sm"
-                onClick={() => void loadDemoAcme()}
-              >
-                <span>View Offline Sample Report</span>
-                <ArrowRight size={13} strokeWidth={1.8} />
-              </button>
-            </div>
+            <NsaAdvisoryGuide
+              daysRemaining={daysRemaining}
+              onScanExample={(domain) => startDomainScan(domain, false)}
+              onCompareDomains={(a, b) => openCompare(a, b)}
+              onOpenDemo={() => void loadDemoAcme()}
+            />
           </section>
         )}
 
@@ -661,6 +656,7 @@ export function App() {
             onAttachLocalAudit={(audit) => setLocalAudit(audit)}
             onTriggerFileImport={() => fileInputRef.current?.click()}
             onRescanLive={(domain) => startDomainScan(domain, false)}
+            onCompareWith={(a, b) => openCompare(a, b)}
           />
         )}
 
@@ -751,12 +747,24 @@ export function App() {
             initialRight={compareSeed.right}
             autoRun={compareSeed.autoRun}
             onOpenDomain={(d) => startDomainScan(d, false)}
+            onSyncUrl={(a, b) =>
+              updateUrlQuery({
+                compare: `${a},${b}`,
+                domain: null,
+                demo: null,
+                repo: null,
+                user: null,
+              })
+            }
           />
         )}
 
         {/* TOP TECH & AI CDN ILLUSION LEADERBOARD */}
         {view === 'leaderboard' && (
-          <LeaderboardView onLiveRescan={(domain) => startDomainScan(domain, false)} />
+          <LeaderboardView
+            onLiveRescan={(domain) => startDomainScan(domain, false)}
+            onCompareDomain={(a, b) => openCompare(a, b)}
+          />
         )}
       </main>
 

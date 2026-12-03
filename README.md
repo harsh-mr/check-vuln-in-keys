@@ -1,8 +1,12 @@
-# quantafeed
+# QuantaFeed (`quantafeed`)
+
+[![QuantaFeed Live PQC Status](https://www.quantafeed.com/badge/www.quantafeed.com.svg)](https://www.quantafeed.com/?domain=quantafeed.com)
 
 > **Your CDN is quantum-ready. Your company isn't.**
+>
+> **Live App:** [https://www.quantafeed.com](https://www.quantafeed.com)
 
-`quantafeed` is an open-source, full-stack **Post-Quantum Cryptography (PQC)** and **NSA PP-26-4956** exposure scanner. It pairs a zero-install Web App, a Manifest V3 browser extension, and an offline-first CLI (`npx quantafeed`) backed by a pure TypeScript, zero-native-dependency scanning engine.
+`quantafeed` is an open-source, full-stack **Post-Quantum Cryptography (PQC)** and **NSA PP-26-4956** exposure scanner with both **Simple (plain English)** and **Technical** modes. It pairs a zero-install Web App, a Manifest V3 browser extension, and an offline-first CLI (`npx quantafeed`) backed by a pure TypeScript, zero-native-dependency scanning engine.
 
 ---
 
