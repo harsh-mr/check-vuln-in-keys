@@ -199,6 +199,67 @@ describe('SEO and AI agent discoverability', () => {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it('injects route-specific SSR SEO HTML inside #root and noindexes *.onrender.com', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'quantafeed-ssr-'));
+    try {
+      fs.writeFileSync(
+        path.join(tmpDir, 'index.html'),
+        `<!doctype html><html><head>
+          <title>Default</title>
+          <meta
+            name="description"
+            content="Default desc"
+          />
+          <link rel="canonical" href="https://www.quantafeed.com/" />
+          <meta property="og:url" content="https://www.quantafeed.com/" />
+          <meta property="og:title" content="Default" />
+          <meta property="og:description" content="Default desc" />
+          <meta name="twitter:title" content="Default" />
+          <meta name="twitter:description" content="Default desc" />
+        </head><body><div id="root"></div></body></html>`,
+      );
+      fs.writeFileSync(path.join(tmpDir, 'robots.txt'), 'User-agent: *\nAllow: /\n');
+
+      const app = createApp({ disableRateLimit: true, staticWebDir: tmpDir });
+
+      // Home route gets visible crawlable HTML inside #root
+      const homeHtml = await (await app.request('/')).text();
+      expect(homeHtml).toContain('<h1>Your homepage looks quantum-safe.');
+      expect(homeHtml).toContain('https://www.quantafeed.com/');
+
+      // Guide route gets guide-specific title, canonical, and NSA PP-26-4956 content
+      const guideHtml = await (await app.request('/?view=guide')).text();
+      expect(guideHtml).toContain('<title>Why Post-Quantum Encryption Matters — NSA PP-26-4956 Guide — QuantaFeed</title>');
+      expect(guideHtml).toContain('<link rel="canonical" href="https://www.quantafeed.com/?view=guide" />');
+      expect(guideHtml).toContain('NSA Advisory PP-26-4956');
+
+      // Domain route gets domain-specific title & canonical
+      const domainHtml = await (await app.request('/?domain=google.com')).text();
+      expect(domainHtml).toContain('<title>google.com Quantum Safety Report &amp; Fix Playbook — QuantaFeed</title>');
+      expect(domainHtml).toContain('<link rel="canonical" href="https://www.quantafeed.com/?domain=google.com" />');
+
+      // Malicious domain query param is rejected safely (zero XSS)
+      const xssHtml = await (await app.request('/?domain=%3Cscript%3Ealert(1)%3C/script%3E')).text();
+      expect(xssHtml).not.toContain('<script>alert(1)');
+      expect(xssHtml).toContain('<link rel="canonical" href="https://www.quantafeed.com/" />');
+
+      // Duplicate Render origin gets X-Robots-Tag: noindex, nofollow and Disallow: / robots.txt
+      const renderHome = await app.request('https://quantafeed.onrender.com/', {
+        headers: { Host: 'quantafeed.onrender.com' },
+      });
+      expect(renderHome.headers.get('x-robots-tag')).toBe('noindex, nofollow');
+
+      const renderRobots = await app.request('https://quantafeed.onrender.com/robots.txt', {
+        headers: { Host: 'quantafeed.onrender.com' },
+      });
+      expect(renderRobots.headers.get('x-robots-tag')).toBe('noindex, nofollow');
+      expect(await renderRobots.text()).toContain('Disallow: /');
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 });
+
 
 
