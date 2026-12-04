@@ -4312,3 +4312,12 @@ button {
     display: none;
   }
 }
+
+/* Fix Playbook recipes: land below the sticky header + tab bar when opened from a step */
+.stack-recipe-panel {
+  scroll-margin-top: 170px;
+}
+
+.stack-recipe-panel.collapsed .stack-recipe-head {
+  align-items: center;
+}
