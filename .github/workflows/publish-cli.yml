@@ -27,11 +27,10 @@ jobs:
         with:
           version: 9
 
-      - name: Setup Node.js 22
+      - name: Setup Node.js 24 (includes npm >= 11.5.1 for OIDC Trusted Publishing)
         uses: actions/setup-node@v4
         with:
-          node-version: 22
-          registry-url: 'https://registry.npmjs.org'
+          node-version: 24
           cache: 'pnpm'
 
       - name: Install dependencies
@@ -41,21 +40,27 @@ jobs:
         run: pnpm typecheck && pnpm build && pnpm test
 
       - name: Pack & smoke-test standalone CLI tarball outside workspace
+        id: pack
         run: |
           cd packages/cli
           TARBALL=$(pnpm pack | tail -n 1)
+          echo "tarball=$GITHUB_WORKSPACE/packages/cli/$TARBALL" >> "$GITHUB_OUTPUT"
           TMPDIR=$(mktemp -d)
           cd "$TMPDIR"
           npm init -y >/dev/null
-          npm install "$GITHUB_WORKSPACE/packages/cli/$TARBALL"
+          npm install --no-audit --no-fund "$GITHUB_WORKSPACE/packages/cli/$TARBALL"
           ./node_modules/.bin/quantafeed --version
           ./node_modules/.bin/quantafeed --demo --json | head -c 200
           rm -rf "$TMPDIR"
-          rm -f "$GITHUB_WORKSPACE/packages/cli/$TARBALL"
 
-      - name: Publish quantafeed to npm
+      - name: Publish quantafeed to npm (Trusted Publishing OIDC)
         if: ${{ github.event_name == 'release' || inputs.dry_run != true }}
-        working-directory: packages/cli
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: pnpm publish --access public --no-git-checks --provenance
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          # Supports npm OIDC Trusted Publishing (zero secrets needed) automatically,
+          # and falls back to NPM_TOKEN only if explicitly configured as a repo secret.
+          if [ -n "$NPM_TOKEN" ]; then
+            npm config set //registry.npmjs.org/:_authToken "$NPM_TOKEN"
+          fi
+          npm publish --access public --provenance "${{ steps.pack.outputs.tarball }}"
