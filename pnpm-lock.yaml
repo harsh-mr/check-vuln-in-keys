@@ -87,11 +87,10 @@ importers:
         version: 6.4.6(@types/node@22.20.7)(tsx@4.23.15)
 
   packages/cli:
-    dependencies:
+    devDependencies:
       '@quantafeed/core':
         specifier: workspace:*
         version: link:../core
-    devDependencies:
       '@types/node':
         specifier: ^22.10.0
         version: 22.20.7

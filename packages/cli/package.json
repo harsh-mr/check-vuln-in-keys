@@ -1,24 +1,57 @@
 {
   "name": "quantafeed",
   "version": "0.1.0",
-  "description": "Post-Quantum Cryptography & NSA PP-26-4956 full-stack exposure scanner CLI",
+  "description": "Post-Quantum Cryptography (RFC 10024 ML-KEM) & NSA PP-26-4956 exposure scanner CLI — audit domains, subdomains, SSH, local tools, and repos with CycloneDX 1.6 CBOM export",
+  "license": "MIT",
+  "homepage": "https://www.quantafeed.com",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/harsh-mr/check-vuln-in-keys.git",
+    "directory": "packages/cli"
+  },
+  "bugs": {
+    "url": "https://github.com/harsh-mr/check-vuln-in-keys/issues"
+  },
+  "keywords": [
+    "post-quantum",
+    "pqc",
+    "ml-kem",
+    "x25519mlkem768",
+    "cnsa-2",
+    "nsa-pp-26-4956",
+    "tls",
+    "cryptography",
+    "security",
+    "cbom",
+    "cyclonedx",
+    "ssh",
+    "cli"
+  ],
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "type": "module",
   "bin": {
     "quantafeed": "./dist/index.js"
   },
   "files": [
-    "dist"
+    "dist",
+    "web-dist",
+    "README.md",
+    "LICENSE"
   ],
   "scripts": {
     "dev": "tsx --conditions=development src/index.ts",
     "build": "tsup",
+    "prepack": "pnpm build && node ./scripts/prepare-publish.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run --passWithNoTests"
   },
-  "dependencies": {
-    "@quantafeed/core": "workspace:*"
-  },
   "devDependencies": {
+    "@quantafeed/core": "workspace:*",
     "@types/node": "^22.10.0",
     "tsup": "^8.4.0",
     "tsx": "^4.19.3",

@@ -25,7 +25,7 @@ export interface ParsedCliArgs {
   errors: string[];
 }
 
-const DEFAULT_SERVER_URL = 'http://localhost:3001';
+const DEFAULT_SERVER_URL = 'https://www.quantafeed.com';
 
 export function parseCliArgs(rawArgv: string[]): ParsedCliArgs {
   const argv = rawArgv[0] === '--' ? rawArgv.slice(1) : rawArgv;
@@ -228,7 +228,7 @@ export function renderHelpText(version: string): string {
     '  --allow-inconclusive                Do not fail CI when the scan could not reach a verdict',
     '  --demo                              Run instant offline demo (no network required)',
     '  --sync <code>                       Push local metadata to browser session (prompts with privacy manifest)',
-    '  --server <url>                      Sync bridge server URL (default: http://localhost:3001)',
+    '  --server <url>                      Sync bridge server URL (default: https://www.quantafeed.com)',
     '  --yes, -y                           Auto-confirm sync privacy manifest (non-interactive)',
     '  --ui [--port 3001]                  Launch local Web UI on 127.0.0.1:<port> pre-loaded with local scan',
     '  --port, -p <port>                   Port for `ssh` (default 22) or `--ui` (default 3001)',

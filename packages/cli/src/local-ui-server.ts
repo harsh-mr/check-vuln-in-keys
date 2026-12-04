@@ -81,6 +81,7 @@ function resolveWebDistDir(explicitDir?: string): string | null {
 
   const currentDir = path.dirname(fileURLToPath(import.meta.url));
   candidates.push(
+    path.resolve(currentDir, '../web-dist'),
     path.resolve(currentDir, '../../../apps/web/dist'),
     path.resolve(currentDir, '../../apps/web/dist'),
     path.resolve(process.cwd(), 'apps/web/dist'),
