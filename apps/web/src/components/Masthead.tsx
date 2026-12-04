@@ -42,7 +42,7 @@ export function Masthead({
   onTriggerImportJson,
   onToggleTheme,
 }: MastheadProps) {
-  const { mode, setMode } = useAudience();
+  const { mode, isSimple, setMode } = useAudience();
   const [menuOpen, setMenuOpen] = useState(false);
 
   useEffect(() => {
@@ -72,58 +72,35 @@ export function Masthead({
             <span className="brand-mark" aria-hidden="true">
               <svg width="24" height="24" viewBox="0 0 32 32" fill="none">
                 <rect
-                  width="32"
-                  height="32"
-                  rx="7"
-                  fill={theme === 'dark' ? '#151B26' : '#0F131A'}
-                  stroke={theme === 'dark' ? 'rgba(56,189,248,0.35)' : 'rgba(15,19,26,0.9)'}
+                  x="0.75"
+                  y="0.75"
+                  width="30.5"
+                  height="30.5"
+                  rx="6.25"
+                  fill={theme === 'dark' ? '#1D1E21' : '#0A0D12'}
+                  stroke={theme === 'dark' ? '#3A3B44' : '#0A0D12'}
                   strokeWidth="1.5"
                 />
                 <path
                   d="M9.5 11.75L16 8L22.5 11.75V20.25L16 24L9.5 20.25V11.75Z"
-                  stroke="#F3F5F8"
+                  stroke="#F4F4F6"
                   strokeWidth="1.8"
                   strokeLinejoin="round"
                 />
                 <path
                   d="M16 8V24M9.5 11.75L22.5 20.25M22.5 11.75L9.5 20.25"
-                  stroke="#38BDF8"
-                  strokeWidth="1.35"
+                  stroke="#787886"
+                  strokeWidth="1.2"
                 />
-                <circle cx="16" cy="16" r="2.2" fill="#F3F5F8" />
+                <circle cx="16" cy="16" r="2.2" fill="#10B981" />
               </svg>
             </span>
             <span className="brand-wordmark">quantafeed</span>
           </button>
-          <span className="advisory-tag">
-            {mode === 'simple' ? 'PQC SAFETY' : 'NSA PP-26-4956'}
-          </span>
+          {!isSimple && <span className="advisory-tag">NSA PP-26-4956</span>}
         </div>
 
         <nav className="masthead-nav" aria-label="Primary navigation">
-          <div className="mode-toggle" role="group" aria-label="Explanation detail level">
-            <button
-              type="button"
-              className={`mode-toggle-btn${mode === 'simple' ? ' active' : ''}`}
-              aria-pressed={mode === 'simple'}
-              onClick={() => setMode('simple')}
-              title="Plain English explanations for everyone"
-            >
-              Simple
-            </button>
-            <button
-              type="button"
-              className={`mode-toggle-btn${mode === 'technical' ? ' active' : ''}`}
-              aria-pressed={mode === 'technical'}
-              onClick={() => setMode('technical')}
-              title="Full cryptography, hex groups & NSA PP-26-4956 details"
-            >
-              Technical
-            </button>
-          </div>
-
-          <span className="nav-divider desktop-only" aria-hidden="true" />
-
           <div className="desktop-nav-links">
             <button
               type="button"
@@ -131,16 +108,7 @@ export function Masthead({
               onClick={() => onSelectView('leaderboard')}
             >
               <BarChart3 size={14} strokeWidth={1.65} />
-              <span className="nav-label">Leaderboard</span>
-            </button>
-
-            <button
-              type="button"
-              className={`nav-btn${activeView === 'guide' ? ' active' : ''}`}
-              onClick={() => onSelectView('guide')}
-            >
-              <BookOpen size={14} strokeWidth={1.65} />
-              <span className="nav-label">Why it matters</span>
+              <span className="nav-label">{isSimple ? 'Top Sites' : 'Leaderboard'}</span>
             </button>
 
             <button
@@ -150,6 +118,15 @@ export function Masthead({
             >
               <Columns2 size={14} strokeWidth={1.65} />
               <span className="nav-label">Compare</span>
+            </button>
+
+            <button
+              type="button"
+              className={`nav-btn${activeView === 'guide' ? ' active' : ''}`}
+              onClick={() => onSelectView('guide')}
+            >
+              <BookOpen size={14} strokeWidth={1.65} />
+              <span className="nav-label">Why it matters</span>
             </button>
 
             <button
@@ -165,21 +142,46 @@ export function Masthead({
               type="button"
               className="nav-btn"
               onClick={onTriggerImportJson}
-              title="Import quantafeed-report.json locally in your browser"
+              title={
+                isSimple
+                  ? 'Open a saved report file privately in your browser'
+                  : 'Import quantafeed-report.json locally in your browser'
+              }
             >
               <Upload size={14} strokeWidth={1.65} />
-              <span className="nav-label">Import JSON</span>
+              <span className="nav-label">{isSimple ? 'Open File' : 'Import JSON'}</span>
             </button>
           </div>
 
           <span className="nav-divider desktop-only" aria-hidden="true" />
 
+          <div className="mode-toggle" role="group" aria-label="Explanation detail level">
+            <button
+              type="button"
+              className={`mode-toggle-btn${mode === 'simple' ? ' active' : ''}`}
+              aria-pressed={mode === 'simple'}
+              onClick={() => setMode('simple')}
+              title="Plain English with zero technical jargon"
+            >
+              Simple
+            </button>
+            <button
+              type="button"
+              className={`mode-toggle-btn${mode === 'technical' ? ' active' : ''}`}
+              aria-pressed={mode === 'technical'}
+              onClick={() => setMode('technical')}
+              title="Full cryptography, hex groups & NSA PP-26-4956 details"
+            >
+              Technical
+            </button>
+          </div>
+
           <button
             type="button"
             className="nav-btn nav-btn-icon"
             onClick={onToggleTheme}
-            aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-            title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Precision Dark'}
+            aria-label={theme === 'dark' ? 'Switch to daylight theme' : 'Switch to carbon dark theme'}
+            title={theme === 'dark' ? 'Switch to Daylight' : 'Switch to Matte Carbon'}
           >
             {theme === 'dark' ? (
               <Sun size={15} strokeWidth={1.7} />
@@ -209,16 +211,7 @@ export function Masthead({
             onClick={() => handleMobileAction(() => onSelectView('leaderboard'))}
           >
             <BarChart3 size={16} strokeWidth={1.7} />
-            <span>Leaderboard</span>
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            className={`mobile-nav-item${activeView === 'guide' ? ' active' : ''}`}
-            onClick={() => handleMobileAction(() => onSelectView('guide'))}
-          >
-            <BookOpen size={16} strokeWidth={1.7} />
-            <span>Why it matters</span>
+            <span>{isSimple ? 'Top Sites' : 'Leaderboard'}</span>
           </button>
           <button
             type="button"
@@ -232,11 +225,20 @@ export function Masthead({
           <button
             type="button"
             role="menuitem"
+            className={`mobile-nav-item${activeView === 'guide' ? ' active' : ''}`}
+            onClick={() => handleMobileAction(() => onSelectView('guide'))}
+          >
+            <BookOpen size={16} strokeWidth={1.7} />
+            <span>Why it matters</span>
+          </button>
+          <button
+            type="button"
+            role="menuitem"
             className="mobile-nav-item"
             onClick={() => handleMobileAction(onOpenExtensionModal)}
           >
             <Puzzle size={16} strokeWidth={1.7} />
-            <span>Browser Extension &amp; Badge</span>
+            <span>{isSimple ? 'Chrome Extension' : 'Browser Extension & Badge'}</span>
           </button>
           <button
             type="button"
@@ -245,7 +247,7 @@ export function Masthead({
             onClick={() => handleMobileAction(onTriggerImportJson)}
           >
             <Upload size={16} strokeWidth={1.7} />
-            <span>Import JSON Report</span>
+            <span>{isSimple ? 'Open Saved Report' : 'Import JSON Report'}</span>
           </button>
         </div>
       )}

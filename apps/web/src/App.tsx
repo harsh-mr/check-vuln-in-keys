@@ -116,7 +116,7 @@ export function App() {
     document.documentElement.setAttribute('data-theme', theme);
     const metaTheme = document.querySelector('meta[name="theme-color"]');
     if (metaTheme) {
-      metaTheme.setAttribute('content', theme === 'dark' ? '#090B0F' : '#F5F7FA');
+      metaTheme.setAttribute('content', theme === 'dark' ? '#141416' : '#FFFFFF');
     }
     try {
       localStorage.setItem('quantafeed-theme', theme);
@@ -658,13 +658,13 @@ export function App() {
         onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
       />
 
-      <main className="main-container">
-        {/* Universal Omni-Input: Full Hero on home, crisp compact bar on result views (hidden on Compare so inputs don't compete) */}
-        {view !== 'compare' && (
+      <main className={`main-container${view === 'home' ? ' is-home' : ''}`}>
+        {/* Compact search bar on result/guide/leaderboard views (hidden on Home where it lives inside the split hero, and on Compare) */}
+        {view !== 'home' && view !== 'compare' && (
           <OmniInput
-            key={view === 'home' ? 'hero' : `compact-${omniSeed}`}
-            compact={view !== 'home'}
-            initialValue={view === 'home' ? '' : omniSeed}
+            key={`compact-${omniSeed}`}
+            compact
+            initialValue={omniSeed}
             busy={Boolean(liveScan?.streaming || ghUser.loading || ghRepoState.loading)}
             onSubmitInput={handleOmniSubmit}
             onSelectPreset={handleSelectPreset}
@@ -680,24 +680,40 @@ export function App() {
           </div>
         )}
 
-        {/* HOME LANDING OVERVIEW */}
+        {/* HOME LANDING: Matte Carbon Architectural Split + Live Exposure Instrument */}
         {view === 'home' && (
-          <section className="landing-overview" aria-label="Audit coverage overview">
-            <HomeDoorExample />
+          <div className="home-stage">
+            <div className="home-instrument-hero">
+              <div className="home-hero-left">
+                <OmniInput
+                  key="hero"
+                  embedded
+                  initialValue=""
+                  busy={Boolean(liveScan?.streaming || ghUser.loading || ghRepoState.loading)}
+                  onSubmitInput={handleOmniSubmit}
+                  onSelectPreset={handleSelectPreset}
+                />
+              </div>
+              <div className="home-hero-right">
+                <HomeDoorExample onOpenDemo={() => void loadDemoAcme()} />
+              </div>
+            </div>
 
-            <NsaAdvisoryGuide
-              variant="home"
-              daysRemaining={daysRemaining}
-              onScanExample={(domain) => startDomainScan(domain, false)}
-              onCompareDomains={(a, b) => openCompare(a, b)}
-              onOpenDemo={() => void loadDemoAcme()}
-              onOpenGuide={() => {
-                setView('guide');
-                updateUrlQuery({ domain: null, demo: null, repo: null, user: null, compare: null, view: 'guide' });
-                window.scrollTo({ top: 0 });
-              }}
-            />
-          </section>
+            <section className="landing-overview" aria-label="Benchmarks and upgrade timeline">
+              <NsaAdvisoryGuide
+                variant="home"
+                daysRemaining={daysRemaining}
+                onScanExample={(domain) => startDomainScan(domain, false)}
+                onCompareDomains={(a, b) => openCompare(a, b)}
+                onOpenDemo={() => void loadDemoAcme()}
+                onOpenGuide={() => {
+                  setView('guide');
+                  updateUrlQuery({ domain: null, demo: null, repo: null, user: null, compare: null, view: 'guide' });
+                  window.scrollTo({ top: 0 });
+                }}
+              />
+            </section>
+          </div>
         )}
 
         {/* WHY IT MATTERS: the full advisory explainer, moved off the home page */}
@@ -790,12 +806,16 @@ export function App() {
             <div className="report-meta-bar">
               <div className="report-domain-heading">
                 <Terminal size={20} strokeWidth={1.6} />
-                <h2 style={{ fontSize: 20 }}>Local Machine &amp; Repository Audit (Layer 2)</h2>
+                <h2 style={{ fontSize: 20 }}>
+                  {isSimple ? 'Local Computer & Code Check' : 'Local Machine & Repository Audit (Layer 2)'}
+                </h2>
                 <span className="meta-pill">PRE-LOADED FROM CLI</span>
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <span style={{ fontSize: 12.5, color: 'var(--ink-secondary)' }}>
-                  Enter your company domain above to pair Layer 1 + Layer 2
+                  {isSimple
+                    ? 'Enter your company website above to view both reports together'
+                    : 'Enter your company domain above to pair Layer 1 + Layer 2'}
                 </span>
               </div>
             </div>
@@ -842,13 +862,15 @@ export function App() {
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <ShieldCheck size={14} strokeWidth={1.6} />
             <span>
-              <strong>quantafeed</strong> · RFC 10024 TLS 1.3 ML-KEM &amp; NSA PP-26-4956 Exposure
-              Metrology
+              <strong>quantafeed</strong> ·{' '}
+              {isSimple
+                ? 'Free Quantum Safety Checker'
+                : 'RFC 10024 TLS 1.3 ML-KEM & NSA PP-26-4956 Exposure Metrology'}
             </span>
           </div>
           <nav className="app-footer-links mono" aria-label="Developer and AI agent resources">
             <a href="/llms.txt" target="_blank" rel="noreferrer">
-              AI Agents · llms.txt
+              {isSimple ? 'AI Docs' : 'AI Agents · llms.txt'}
             </a>
             <span aria-hidden="true">·</span>
             <a href="/openapi.json" target="_blank" rel="noreferrer">
@@ -868,7 +890,9 @@ export function App() {
             </a>
           </nav>
           <div className="mono" style={{ fontSize: 11.5 }}>
-            Private keys never leave your device · Open-source CLI &amp; MV3 Extension
+            {isSimple
+              ? 'Private keys never leave your computer · Free & open-source'
+              : 'Private keys never leave your device · Open-source CLI & MV3 Extension'}
           </div>
         </div>
       </footer>

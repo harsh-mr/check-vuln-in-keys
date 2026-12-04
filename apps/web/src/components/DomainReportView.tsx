@@ -282,9 +282,13 @@ export function DomainReportView({
   };
 
   const emailStatusLabel = emailDns
-    ? emailDns.dnssec.enabled
-      ? 'Signed'
-      : 'Unsigned'
+    ? isSimple
+      ? emailDns.remediations.length === 0
+        ? 'OK'
+        : String(emailDns.remediations.length)
+      : emailDns.dnssec.enabled
+        ? 'Signed'
+        : 'Unsigned'
     : '…';
   const exportReport = buildReportForExport();
 
@@ -614,7 +618,9 @@ export function DomainReportView({
               live.streaming && (
                 <div className="panel">
                   <div className="empty-state">
-                    Analyzing TLS 1.3 handshakes, DNSSEC, and SaaS vendors for priority fixes…
+                    {isSimple
+                      ? 'Checking your website, hidden pages, email, and apps for priority fixes…'
+                      : 'Analyzing TLS 1.3 handshakes, DNSSEC, and SaaS vendors for priority fixes…'}
                   </div>
                 </div>
               )

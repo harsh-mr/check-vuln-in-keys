@@ -301,7 +301,7 @@ export function FixPlaybookPanel({
     steps.push({
       num: String(steps.length + 1).padStart(2, '0'),
       title: isSimple
-        ? `Turn on quantum-safe TLS 1.3 on ${report.domain}`
+        ? `Turn on modern encryption on ${report.domain}`
         : `Enable RFC 10024 X25519MLKEM768 on ${report.domain}:443`,
       detail: isSimple
         ? 'Single highest-impact step — protects visitor traffic immediately without breaking older browsers.'
@@ -322,7 +322,7 @@ export function FixPlaybookPanel({
         ? `Upgrade ${exposedSubs.length} other web address${exposedSubs.length === 1 ? '' : 'es'} (${sampleHosts}${exposedSubs.length > 3 ? '…' : ''})`
         : `Close origin gap on ${exposedSubs.length} classical subdomain${exposedSubs.length === 1 ? '' : 's'}`,
       detail: isSimple
-        ? 'Route these through your PQC-enabled CDN/load balancer or apply the server config below.'
+        ? 'Turn on modern encryption in your cloud or hosting settings for these pages.'
         : `Exposed hosts: ${sampleHosts}${exposedSubs.length > 3 ? ` (+${exposedSubs.length - 3} more)` : ''}.`,
       effort: '~25 min',
       impact: `+${Math.max(8, 35 - (score.factors[1]?.points ?? 0))} pts`,
@@ -336,10 +336,10 @@ export function FixPlaybookPanel({
     steps.push({
       num: String(steps.length + 1).padStart(2, '0'),
       title: isSimple
-        ? `Harden email & domain records (${missing.join(' + ')})`
+        ? 'Protect company email & domain settings'
         : `Enable ${missing.join(' & ')} for ${report.domain}`,
       detail: isSimple
-        ? 'Quick DNS update at your domain registrar — start MTA-STS in testing mode first.'
+        ? 'Quick update at your domain provider so incoming emails stay private.'
         : 'Prevents DNS spoofing and SMTP STARTTLS downgrade attacks on incoming mail.',
       effort: '~15 min',
       impact: `+${Math.max(3, 8 - Math.min(8, score.factors[3]?.points ?? 0))} pts`,
@@ -356,9 +356,9 @@ export function FixPlaybookPanel({
       title: isSimple
         ? `Ask ${exposedVendors.length} third-party app${exposedVendors.length === 1 ? '' : 's'} for their upgrade date`
         : `Send PQC inquiry to ${exposedVendors.length} classical SaaS vendor${exposedVendors.length === 1 ? '' : 's'}`,
-      detail: `You cannot patch ${vendorNames} yourself — use the 1-click "Draft Vendor Email" button in the Connected Apps tab.`,
+      detail: `You cannot patch ${vendorNames} yourself — use the 1-click "Draft Vendor Email" button in the Apps tab.`,
       effort: '~2 min',
-      impact: 'Vendor tracking',
+      impact: 'Vendor check',
     });
   }
 
@@ -406,41 +406,19 @@ export function FixPlaybookPanel({
               </ol>
             </div>
           ) : (
-          <div className="agent-card-copy">
-            <div className="agent-kicker mono">
-              <Bot size={14} strokeWidth={1.8} />
-              <span>
+            <div className="agent-card-copy">
+              <h3 className="agent-title">
                 {needsUpgrade
-                  ? 'FIX WITH YOUR AI CODING AGENT · ZERO-DOWNTIME PLAYBOOK'
-                  : 'ALREADY STRONG · OPTIONAL HARDENING & CI GUARD'}
-              </span>
-            </div>
-            <h3 className="agent-title">
-              {needsUpgrade
-                ? isSimple
-                  ? `Hand ${report.domain}'s exact fix plan to Claude Code, Cursor, Codex, or Antigravity`
-                  : `Copy tailored AI agent remediation brief for ${report.domain}`
-                : isSimple
-                  ? `${report.domain} already has strong quantum protection — keep it locked in`
+                  ? `Copy tailored AI agent remediation brief for ${report.domain}`
                   : `Hardening & CI regression brief for ${report.domain}`}
-            </h3>
-            <p className="agent-desc">
-              {isSimple ? (
-                <>
-                  No panic and no guesswork — this prompt gives your developer or AI coding agent
-                  only the real gaps found on <strong>{report.domain}</strong>, safe upgrade rules
-                  that won&apos;t break older browsers, and the exact command to prove the fix worked.
-                </>
-              ) : (
-                <>
-                  Includes live negotiated groups, exposed subdomains, DNSSEC/MTA-STS status,
-                  safe <span className="mono">X25519MLKEM768</span> fallback rules, private-key
-                  guardrails, and post-deploy <span className="mono">openssl s_client</span>{' '}
-                  verification commands.
-                </>
-              )}
-            </p>
-          </div>
+              </h3>
+              <p className="agent-desc">
+                Includes live negotiated groups, exposed subdomains, DNSSEC/MTA-STS status,
+                safe <span className="mono">X25519MLKEM768</span> fallback rules, private-key
+                guardrails, and post-deploy <span className="mono">openssl s_client</span>{' '}
+                verification commands.
+              </p>
+            </div>
           )}
 
           <div className="agent-actions no-print">
@@ -450,7 +428,7 @@ export function FixPlaybookPanel({
               onClick={() => void handleCopyAgentPrompt()}
             >
               {agentCopied ? <Check size={13} strokeWidth={2} /> : <Copy size={13} strokeWidth={1.7} />}
-              <span>{agentCopied ? 'Copied Agent Prompt!' : 'Copy Prompt for AI Agent'}</span>
+              <span>{agentCopied ? 'Copied!' : 'Copy Prompt for AI Agent'}</span>
             </button>
             <button
               type="button"
@@ -460,7 +438,7 @@ export function FixPlaybookPanel({
               }
             >
               <Download size={12} strokeWidth={1.7} />
-              <span>Download FIX_QUANTUM.md</span>
+              <span>{isSimple ? 'Download Fix Plan' : 'Download FIX_QUANTUM.md'}</span>
             </button>
             <button
               type="button"
@@ -477,7 +455,7 @@ export function FixPlaybookPanel({
           <pre className="agent-prompt-pre">{agentPrompt}</pre>
         )}
 
-        {/* 2. QUICKEST SCORE-GAIN STEPS (Dynamic per domain) */}
+        {/* 2. QUICKEST SCORE-GAIN STEPS (Dynamic per domain — hairline-divided columns, zero nested cards) */}
         {steps.length > 0 ? (
           <div className="quick-wins-grid">
             {steps.map((step) => (
@@ -498,7 +476,7 @@ export function FixPlaybookPanel({
                   </div>
                 )}
                 <div className="quick-win-top mono">
-                  <span className="quick-win-num">STEP {step.num}</span>
+                  <span className="quick-win-num">Step {step.num}</span>
                   <div className="quick-win-badges">
                     <span className="quick-win-effort">{step.effort}</span>
                     <span className="quick-win-impact">{step.impact}</span>
@@ -509,10 +487,12 @@ export function FixPlaybookPanel({
                 {step.targetStack && (
                   <button
                     type="button"
-                    className="quick-win-jump mono"
+                    className={`quick-win-jump${isSimple ? '' : ' mono'}`}
                     onClick={() => openRecipe(step.targetStack!)}
                   >
-                    Show {STACK_RECIPES.find((r) => r.id === step.targetStack)?.label} config ↓
+                    {isSimple
+                      ? 'Show setup steps ↓'
+                      : `Show ${STACK_RECIPES.find((r) => r.id === step.targetStack)?.label} config ↓`}
                   </button>
                 )}
               </div>
@@ -522,10 +502,19 @@ export function FixPlaybookPanel({
           <div className="playbook-clean-row">
             <CheckCircle2 size={15} strokeWidth={1.8} />
             <span>
-              All checked web endpoints on <strong>{report.domain}</strong> already negotiate
-              post-quantum TLS 1.3. Add{' '}
-              <code className="mono">npx quantafeed-pqc-scan domain {report.domain} --ci</code> to CI/CD to
-              catch regressions automatically.
+              {isSimple ? (
+                <>
+                  All checked web addresses on <strong>{report.domain}</strong> already use modern
+                  quantum-safe encryption.
+                </>
+              ) : (
+                <>
+                  All checked web endpoints on <strong>{report.domain}</strong> already negotiate
+                  post-quantum TLS 1.3. Add{' '}
+                  <code className="mono">npx quantafeed-pqc-scan domain {report.domain} --ci</code> to CI/CD to
+                  catch regressions automatically.
+                </>
+              )}
             </span>
           </div>
         )}
@@ -535,16 +524,18 @@ export function FixPlaybookPanel({
       <div className={`stack-recipe-panel${showRecipes ? '' : ' collapsed'}`} ref={recipePanelRef}>
         <div className="stack-recipe-head">
           <div>
-            <div className="stack-recipe-kicker mono">
-              <Wrench size={12} strokeWidth={1.7} />
+            <h4 className="stack-recipe-title">
+              <Wrench size={14} strokeWidth={1.7} aria-hidden="true" />
               <span>
-                {isSimple
-                  ? 'DO IT YOURSELF · SETUP INSTRUCTIONS FOR YOUR SERVER OR CLOUD'
-                  : 'SELF-SERVE FIX RECIPES · PICK YOUR SERVER OR CLOUD'}
+                {isSimple ? 'Developer setup steps' : 'Self-serve server & cloud fix recipes'}
               </span>
-            </div>
+            </h4>
             <div className="stack-recipe-sub">
-              {isSimple ? activeRecipe.simpleSummary : activeRecipe.techSummary}
+              {isSimple
+                ? showRecipes
+                  ? activeRecipe.simpleSummary
+                  : 'Ready-made server and cloud settings you can forward to your developer.'
+                : activeRecipe.techSummary}
             </div>
           </div>
           {showRecipes ? (
@@ -558,7 +549,7 @@ export function FixPlaybookPanel({
               onClick={() => setRecipesOpen(!showRecipes)}
             >
               {showRecipes ? <ChevronUp size={12} strokeWidth={1.8} /> : <ChevronDown size={12} strokeWidth={1.8} />}
-              <span>{showRecipes ? 'Hide instructions' : `Show ${activeRecipe.label} instructions`}</span>
+              <span>{showRecipes ? 'Hide setup steps' : 'Show developer steps'}</span>
             </button>
           )}
         </div>

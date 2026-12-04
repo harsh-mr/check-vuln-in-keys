@@ -286,11 +286,8 @@ export function CompareView({
             </div>
 
             <div className="compare-delta-center">
-              <div className="compare-delta-kicker mono">
-                {scoreDiff === 0 ? 'SCORE TIE' : 'SCORE GAP'}
-              </div>
               <div className="compare-delta-num mono">
-                {scoreDiff === 0 ? '±0 pts' : `+${Math.abs(scoreDiff)} pts`}
+                {scoreDiff === 0 ? 'Tie' : `+${Math.abs(scoreDiff)} pts`}
               </div>
               <div className="compare-delta-winner">
                 {scoreDiff === 0
@@ -433,10 +430,18 @@ export function CompareView({
             </div>
 
             {/* CDN Illusion Gap */}
-            <div className="compare-cell label-cell">CDN Illusion Gap</div>
+            <div className="compare-cell label-cell">
+              {isSimple ? 'Homepage vs. Rest' : 'CDN Illusion Gap'}
+            </div>
             <div className="compare-cell">
               <span className="meta-pill">
-                {result.left.cdnIllusion.hasIllusion ? 'GAP DETECTED' : 'ALIGNED'}
+                {result.left.cdnIllusion.hasIllusion
+                  ? isSimple
+                    ? 'Gap found'
+                    : 'GAP DETECTED'
+                  : isSimple
+                    ? 'Consistent'
+                    : 'ALIGNED'}
               </span>
               <div style={{ fontSize: 12, color: 'var(--ink-secondary)', marginTop: 4 }}>
                 {result.left.cdnIllusion.headline}
@@ -444,7 +449,13 @@ export function CompareView({
             </div>
             <div className="compare-cell">
               <span className="meta-pill">
-                {result.right.cdnIllusion.hasIllusion ? 'GAP DETECTED' : 'ALIGNED'}
+                {result.right.cdnIllusion.hasIllusion
+                  ? isSimple
+                    ? 'Gap found'
+                    : 'GAP DETECTED'
+                  : isSimple
+                    ? 'Consistent'
+                    : 'ALIGNED'}
               </span>
               <div style={{ fontSize: 12, color: 'var(--ink-secondary)', marginTop: 4 }}>
                 {result.right.cdnIllusion.headline}
@@ -469,19 +480,23 @@ export function CompareView({
             </div>
 
             {/* Email & DNSSEC */}
-            <div className="compare-cell label-cell">Email &amp; DNSSEC</div>
+            <div className="compare-cell label-cell">
+              {isSimple ? 'Email & Domain' : 'Email & DNSSEC'}
+            </div>
             <div className="compare-cell">
               <VerdictBadge verdict={result.left.emailDns.verdict} />
               <div className="mono" style={{ fontSize: 11.5, color: 'var(--ink-muted)', marginTop: 4 }}>
-                DNSSEC {result.left.emailDns.dnssec.enabled ? 'signed' : 'unsigned'} · MTA-STS{' '}
-                {result.left.emailDns.mtaSts.mode ?? 'missing'}
+                {isSimple
+                  ? `Domain lock ${result.left.emailDns.dnssec.enabled ? 'on' : 'off'} · Private mail ${result.left.emailDns.mtaSts.mode ?? 'off'}`
+                  : `DNSSEC ${result.left.emailDns.dnssec.enabled ? 'signed' : 'unsigned'} · MTA-STS ${result.left.emailDns.mtaSts.mode ?? 'missing'}`}
               </div>
             </div>
             <div className="compare-cell">
               <VerdictBadge verdict={result.right.emailDns.verdict} />
               <div className="mono" style={{ fontSize: 11.5, color: 'var(--ink-muted)', marginTop: 4 }}>
-                DNSSEC {result.right.emailDns.dnssec.enabled ? 'signed' : 'unsigned'} · MTA-STS{' '}
-                {result.right.emailDns.mtaSts.mode ?? 'missing'}
+                {isSimple
+                  ? `Domain lock ${result.right.emailDns.dnssec.enabled ? 'on' : 'off'} · Private mail ${result.right.emailDns.mtaSts.mode ?? 'off'}`
+                  : `DNSSEC ${result.right.emailDns.dnssec.enabled ? 'signed' : 'unsigned'} · MTA-STS ${result.right.emailDns.mtaSts.mode ?? 'missing'}`}
               </div>
             </div>
 

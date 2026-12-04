@@ -113,8 +113,8 @@ function buildRouteSeo(c: Context): RouteSeoSpec {
       description:
         'Plain-English and technical breakdown of NSA Advisory PP-26-4956 (Dec 2, 2026): flagged 256-bit ECC algorithms, six immediate upgrade actions, and 2027–2035 CNSA 2.0 deadlines.',
       canonical: `${CANONICAL_ORIGIN}/?view=guide`,
-      bodyHtml: `<main style="max-width:960px;margin:0 auto;padding:32px 20px;background:#090B0F;color:#F3F5F8;font-family:'IBM Plex Sans',system-ui,sans-serif;line-height:1.6;">
-  <header style="margin-bottom:24px;"><a href="/" style="color:#38BDF8;text-decoration:none;font-weight:700;">QuantaFeed</a> · NSA PP-26-4956 Guide</header>
+      bodyHtml: `<main style="max-width:960px;margin:0 auto;padding:32px 20px;background:#141416;color:#F4F4F6;font-family:'Hanken Grotesk',system-ui,sans-serif;line-height:1.6;">
+  <header style="margin-bottom:24px;"><a href="/" style="color:#E4E4EA;text-decoration:none;font-weight:700;">QuantaFeed</a> · NSA PP-26-4956 Guide</header>
   <h1>Why Post-Quantum Encryption Matters Now (NSA Advisory PP-26-4956)</h1>
   <p>Published December 2, 2026 alongside ONCD, CISA, and UK NCSC migration guidance, NSA Advisory PP-26-4956 urges organizations to accelerate migration from 256-bit elliptic-curve cryptography (P-256, X25519, Ed25519) and RSA under 3072 bits to IETF RFC 10024 hybrid ML-KEM (X25519MLKEM768) and CNSA 2.0 (ML-KEM-1024, ML-DSA-87, AES-256, SHA-384/512).</p>
   <h2>Algorithm Classification</h2>
@@ -133,7 +133,7 @@ function buildRouteSeo(c: Context): RouteSeoSpec {
     <li>Triage legacy hardware with CNSA 1.0 stopgaps and continuous monitoring.</li>
   </ol>
   <p>Key dates: Dec 2, 2026 (NSA PP-26-4956), Jan 1, 2027 (CNSA 2.0 new US NSS acquisitions), Dec 31, 2030 (EO 14412 PQ key exchange), Dec 31, 2031 (full CNSA 2.0), and 2035 (NIST IR 8547 classical disallowance).</p>
-  <p><a href="/" style="color:#38BDF8;">Scan a website now</a> · <a href="/?view=leaderboard" style="color:#38BDF8;">Top sites benchmark</a> · <a href="/llms.txt" style="color:#38BDF8;">AI Agent docs</a></p>
+  <p><a href="/" style="color:#E4E4EA;">Scan a website now</a> · <a href="/?view=leaderboard" style="color:#E4E4EA;">Top sites benchmark</a> · <a href="/llms.txt" style="color:#E4E4EA;">AI Agent docs</a></p>
 </main>`,
     };
   }
@@ -144,18 +144,18 @@ function buildRouteSeo(c: Context): RouteSeoSpec {
       description:
         'Benchmark how major global sites (Google, Cloudflare, RBI, Stripe, GitHub) score 0–100 on RFC 10024 TLS 1.3 ML-KEM across their homepage, subdomains, and email.',
       canonical: `${CANONICAL_ORIGIN}/?view=leaderboard`,
-      bodyHtml: `<main style="max-width:960px;margin:0 auto;padding:32px 20px;background:#090B0F;color:#F3F5F8;font-family:'IBM Plex Sans',system-ui,sans-serif;line-height:1.6;">
-  <header style="margin-bottom:24px;"><a href="/" style="color:#38BDF8;text-decoration:none;font-weight:700;">QuantaFeed</a> · Top Sites Benchmarks</header>
+      bodyHtml: `<main style="max-width:960px;margin:0 auto;padding:32px 20px;background:#141416;color:#F4F4F6;font-family:'Hanken Grotesk',system-ui,sans-serif;line-height:1.6;">
+  <header style="margin-bottom:24px;"><a href="/" style="color:#E4E4EA;text-decoration:none;font-weight:700;">QuantaFeed</a> · Top Sites Benchmarks</header>
   <h1>Top Sites Post-Quantum &amp; CDN Illusion Benchmarks</h1>
   <p>Compare how major global websites score on QuantaFeed's transparent 0–100 Quantum Safety Score across front-door TLS 1.3 ML-KEM, subdomains, transport hardening, and email/DNSSEC.</p>
   <ul>
-    <li><a href="/?domain=google.com" style="color:#38BDF8;">google.com</a> — Grade A+ (92/100) · MLKEM1024 (Pure CNSA 2.0 across web &amp; APIs)</li>
-    <li><a href="/?domain=cloudflare.com" style="color:#38BDF8;">cloudflare.com</a> — Grade A (89/100) · X25519MLKEM768 + DNSSEC</li>
-    <li><a href="/?domain=rbi.org.in" style="color:#38BDF8;">rbi.org.in</a> — Grade A (86/100) · Hybrid PQC edge &amp; services</li>
-    <li><a href="/?domain=stripe.com" style="color:#38BDF8;">stripe.com</a> — Grade D (38/100) · Classical X25519 apex &amp; API</li>
-    <li><a href="/?domain=github.com" style="color:#38BDF8;">github.com</a> — Grade F (31/100) · Classical 256-bit ECC</li>
+    <li><a href="/?domain=google.com" style="color:#E4E4EA;">google.com</a> — Grade A+ (92/100) · MLKEM1024 (Pure CNSA 2.0 across web &amp; APIs)</li>
+    <li><a href="/?domain=cloudflare.com" style="color:#E4E4EA;">cloudflare.com</a> — Grade A (89/100) · X25519MLKEM768 + DNSSEC</li>
+    <li><a href="/?domain=rbi.org.in" style="color:#E4E4EA;">rbi.org.in</a> — Grade A (86/100) · Hybrid PQC edge &amp; services</li>
+    <li><a href="/?domain=stripe.com" style="color:#E4E4EA;">stripe.com</a> — Grade D (38/100) · Classical X25519 apex &amp; API</li>
+    <li><a href="/?domain=github.com" style="color:#E4E4EA;">github.com</a> — Grade F (31/100) · Classical 256-bit ECC</li>
   </ul>
-  <p><a href="/" style="color:#38BDF8;">Check your own website</a> · <a href="/?view=guide" style="color:#38BDF8;">NSA PP-26-4956 Guide</a></p>
+  <p><a href="/" style="color:#E4E4EA;">Check your own website</a> · <a href="/?view=guide" style="color:#E4E4EA;">NSA PP-26-4956 Guide</a></p>
 </main>`,
     };
   }
@@ -167,12 +167,12 @@ function buildRouteSeo(c: Context): RouteSeoSpec {
       title: `${domain} Quantum Safety Report & Fix Playbook — QuantaFeed`,
       description: `Live Post-Quantum Cryptography (RFC 10024 TLS 1.3 ML-KEM) & NSA PP-26-4956 audit for ${domain}: apex, hidden subdomains, email, SaaS vendors, 0–100 score, and zero-downtime fixes.`,
       canonical: `${CANONICAL_ORIGIN}/?domain=${enc}`,
-      bodyHtml: `<main style="max-width:960px;margin:0 auto;padding:32px 20px;background:#090B0F;color:#F3F5F8;font-family:'IBM Plex Sans',system-ui,sans-serif;line-height:1.6;">
-  <header style="margin-bottom:24px;"><a href="/" style="color:#38BDF8;text-decoration:none;font-weight:700;">QuantaFeed</a> · Live Post-Quantum Audit</header>
+      bodyHtml: `<main style="max-width:960px;margin:0 auto;padding:32px 20px;background:#141416;color:#F4F4F6;font-family:'Hanken Grotesk',system-ui,sans-serif;line-height:1.6;">
+  <header style="margin-bottom:24px;"><a href="/" style="color:#E4E4EA;text-decoration:none;font-weight:700;">QuantaFeed</a> · Live Post-Quantum Audit</header>
   <h1>${safe} — Quantum Safety Report &amp; Post-Quantum Fix Playbook</h1>
   <p>Auditing ${safe} for live RFC 10024 TLS 1.3 ML-KEM key exchange (X25519MLKEM768, SecP384r1MLKEM1024, MLKEM1024), hidden Certificate Transparency subdomains, DNSSEC, MTA-STS, DKIM, and third-party SaaS endpoints against NSA Advisory PP-26-4956.</p>
-  <p>Machine-readable JSON report: <a href="/api/scan/domain?domain=${enc}&amp;format=json" style="color:#38BDF8;">/api/scan/domain?domain=${safe}&amp;format=json</a> · CLI: <code>npx quantafeed-pqc-scan domain ${safe}</code></p>
-  <p><a href="/" style="color:#38BDF8;">Scan another domain</a> · <a href="/?view=guide" style="color:#38BDF8;">Why post-quantum encryption matters</a></p>
+  <p>Machine-readable JSON report: <a href="/api/scan/domain?domain=${enc}&amp;format=json" style="color:#E4E4EA;">/api/scan/domain?domain=${safe}&amp;format=json</a> · CLI: <code>npx quantafeed-pqc-scan domain ${safe}</code></p>
+  <p><a href="/" style="color:#E4E4EA;">Scan another domain</a> · <a href="/?view=guide" style="color:#E4E4EA;">Why post-quantum encryption matters</a></p>
 </main>`,
     };
   }
@@ -188,11 +188,11 @@ function buildRouteSeo(c: Context): RouteSeoSpec {
       title: `Compare ${a} vs ${b} Quantum Safety — QuantaFeed`,
       description: `Side-by-side Post-Quantum Cryptography (TLS 1.3 ML-KEM) & NSA PP-26-4956 comparison between ${a} and ${b}.`,
       canonical: `${CANONICAL_ORIGIN}/?compare=${encCmp}`,
-      bodyHtml: `<main style="max-width:960px;margin:0 auto;padding:32px 20px;background:#090B0F;color:#F3F5F8;font-family:'IBM Plex Sans',system-ui,sans-serif;line-height:1.6;">
-  <header style="margin-bottom:24px;"><a href="/" style="color:#38BDF8;text-decoration:none;font-weight:700;">QuantaFeed</a> · Compare</header>
+      bodyHtml: `<main style="max-width:960px;margin:0 auto;padding:32px 20px;background:#141416;color:#F4F4F6;font-family:'Hanken Grotesk',system-ui,sans-serif;line-height:1.6;">
+  <header style="margin-bottom:24px;"><a href="/" style="color:#E4E4EA;text-decoration:none;font-weight:700;">QuantaFeed</a> · Compare</header>
   <h1>Compare ${safeA} vs ${safeB} — Post-Quantum Cryptography Readiness</h1>
   <p>Side-by-side RFC 10024 TLS 1.3 ML-KEM, hidden subdomain, DNSSEC, MTA-STS, and 0–100 Quantum Safety Score comparison between ${safeA} and ${safeB}.</p>
-  <p><a href="/?domain=${encodeURIComponent(a)}" style="color:#38BDF8;">Full report for ${safeA}</a> · <a href="/?domain=${encodeURIComponent(b)}" style="color:#38BDF8;">Full report for ${safeB}</a></p>
+  <p><a href="/?domain=${encodeURIComponent(a)}" style="color:#E4E4EA;">Full report for ${safeA}</a> · <a href="/?domain=${encodeURIComponent(b)}" style="color:#E4E4EA;">Full report for ${safeB}</a></p>
 </main>`,
     };
   }
@@ -202,24 +202,24 @@ function buildRouteSeo(c: Context): RouteSeoSpec {
     description:
       'Free Post-Quantum Cryptography (PQC) & NSA PP-26-4956 scanner with a 0–100 Quantum Safety Score, top-site benchmarks, copy-paste server fixes, and 1-click AI coding agent remediation prompts.',
     canonical: `${CANONICAL_ORIGIN}/`,
-    bodyHtml: `<main style="max-width:960px;margin:0 auto;padding:40px 20px;background:#090B0F;color:#F3F5F8;font-family:'IBM Plex Sans',system-ui,sans-serif;line-height:1.6;">
+    bodyHtml: `<main style="max-width:960px;margin:0 auto;padding:40px 20px;background:#141416;color:#F4F4F6;font-family:'Hanken Grotesk',system-ui,sans-serif;line-height:1.6;">
   <header style="margin-bottom:24px;"><strong>QuantaFeed</strong> · Post-Quantum Cryptography &amp; NSA PP-26-4956 Exposure Checker</header>
   <h1>Your homepage looks quantum-safe. Your company isn&#39;t.</h1>
   <p>Check any website in 30 seconds to see whether its front door, hidden subdomains (api, auth, vpn, mail), email (DNSSEC, MTA-STS, DKIM), third-party SaaS apps, GitHub keys, and local codebases use quantum-safe TLS 1.3 ML-KEM encryption — with a transparent 0–100 Quantum Safety Score, copy-paste fixes for Cloudflare, Nginx, AWS ALB, Caddy, Envoy, HAProxy, and Go, and 1-click AI coding agent remediation prompts.</p>
   <h2>How Top Websites Score Right Now</h2>
   <ul>
-    <li><a href="/?domain=google.com" style="color:#38BDF8;">Google (google.com)</a> — A+ (92/100) · MLKEM1024</li>
-    <li><a href="/?domain=cloudflare.com" style="color:#38BDF8;">Cloudflare (cloudflare.com)</a> — A (89/100) · X25519MLKEM768</li>
-    <li><a href="/?domain=rbi.org.in" style="color:#38BDF8;">RBI India (rbi.org.in)</a> — A (86/100) · Hybrid PQC</li>
-    <li><a href="/?domain=stripe.com" style="color:#38BDF8;">Stripe (stripe.com)</a> — D (38/100) · Classical X25519</li>
-    <li><a href="/?domain=github.com" style="color:#38BDF8;">GitHub (github.com)</a> — F (31/100) · Classical 256-bit ECC</li>
+    <li><a href="/?domain=google.com" style="color:#E4E4EA;">Google (google.com)</a> — A+ (92/100) · MLKEM1024</li>
+    <li><a href="/?domain=cloudflare.com" style="color:#E4E4EA;">Cloudflare (cloudflare.com)</a> — A (89/100) · X25519MLKEM768</li>
+    <li><a href="/?domain=rbi.org.in" style="color:#E4E4EA;">RBI India (rbi.org.in)</a> — A (86/100) · Hybrid PQC</li>
+    <li><a href="/?domain=stripe.com" style="color:#E4E4EA;">Stripe (stripe.com)</a> — D (38/100) · Classical X25519</li>
+    <li><a href="/?domain=github.com" style="color:#E4E4EA;">GitHub (github.com)</a> — F (31/100) · Classical 256-bit ECC</li>
   </ul>
   <nav aria-label="QuantaFeed sections" style="margin-top:20px;">
-    <a href="/?view=guide" style="color:#38BDF8;">NSA PP-26-4956 Guide</a> ·
-    <a href="/?view=leaderboard" style="color:#38BDF8;">Leaderboard</a> ·
-    <a href="/?compare=google.com,stripe.com" style="color:#38BDF8;">Compare Google vs Stripe</a> ·
-    <a href="/llms.txt" style="color:#38BDF8;">AI Agents (llms.txt)</a> ·
-    <a href="/openapi.json" style="color:#38BDF8;">OpenAPI 3.1</a>
+    <a href="/?view=guide" style="color:#E4E4EA;">NSA PP-26-4956 Guide</a> ·
+    <a href="/?view=leaderboard" style="color:#E4E4EA;">Leaderboard</a> ·
+    <a href="/?compare=google.com,stripe.com" style="color:#E4E4EA;">Compare Google vs Stripe</a> ·
+    <a href="/llms.txt" style="color:#E4E4EA;">AI Agents (llms.txt)</a> ·
+    <a href="/openapi.json" style="color:#E4E4EA;">OpenAPI 3.1</a>
   </nav>
 </main>`,
   };

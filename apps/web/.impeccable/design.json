@@ -1,0 +1,234 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-04T14:54:00.000Z",
+  "title": "Design System: QuantaFeed",
+  "extensions": {
+    "colorMeta": {
+      "primary-action": {
+        "role": "primary",
+        "displayName": "Pure White Action",
+        "canonical": "#FFFFFF",
+        "tonalRamp": ["#1C1D20", "#383A40", "#5A5D66", "#7D808C", "#A4A7B2", "#C9CBD4", "#E6E6EB", "#FFFFFF"]
+      },
+      "carbon-ground": {
+        "role": "neutral",
+        "displayName": "Matte Carbon Ground",
+        "canonical": "#141416",
+        "tonalRamp": ["#09090B", "#111214", "#141416", "#18191C", "#1D1E21", "#232428", "#2B2C32", "#3A3B44"]
+      },
+      "carbon-chassis": {
+        "role": "neutral",
+        "displayName": "Instrument Chassis",
+        "canonical": "#1D1E21",
+        "tonalRamp": ["#111214", "#141416", "#18191C", "#1D1E21", "#232428", "#27282D", "#32333B", "#454752"]
+      },
+      "obsidian-bar": {
+        "role": "neutral",
+        "displayName": "Obsidian CTA Bar",
+        "canonical": "#000000",
+        "tonalRamp": ["#000000", "#0B0B0D", "#141416", "#1D1E21", "#2B2C32", "#4A4C56", "#848594", "#F4F4F6"]
+      },
+      "ink-primary": {
+        "role": "neutral",
+        "displayName": "Luminous Ink",
+        "canonical": "#F4F4F6",
+        "tonalRamp": ["#1D1E21", "#3A3B44", "#5F6170", "#848594", "#A6A7B2", "#CACBD4", "#E4E4EA", "#F4F4F6"]
+      },
+      "signal-safe": {
+        "role": "semantic",
+        "displayName": "Quantum-Safe Emerald",
+        "canonical": "#10B981",
+        "tonalRamp": ["#062B20", "#084D38", "#0B7A4B", "#0E9F6E", "#10B981", "#34D399", "#6EE7B7", "#D1FAE5"]
+      },
+      "signal-interim": {
+        "role": "semantic",
+        "displayName": "Interim Amber",
+        "canonical": "#F59E0B",
+        "tonalRamp": ["#331D04", "#5C3506", "#8A4F08", "#B46909", "#D97706", "#F59E0B", "#FBBF24", "#FEF3C7"]
+      },
+      "signal-exposed": {
+        "role": "semantic",
+        "displayName": "Needs-Upgrade Crimson",
+        "canonical": "#EF4444",
+        "tonalRamp": ["#360B0D", "#661418", "#991B1B", "#C42029", "#DC2626", "#EF4444", "#F87171", "#FEE2E2"]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "Two-line landing hero headline locked to immediate comprehension."
+      },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Section titles across benchmarks, domain reports, and advisory guide."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Card headings, playbook titles, and fix row headlines."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Plain-English descriptions, inline row explanations, and table content."
+      },
+      "label": {
+        "displayName": "Mono Telemetry",
+        "purpose": "Benchmark chips, negotiated TLS groups, CLI commands, and code diffs."
+      }
+    },
+    "shadows": [
+      {
+        "name": "instrument",
+        "value": "0 24px 48px -12px rgba(0, 0, 0, 0.62), 0 4px 12px rgba(0, 0, 0, 0.38)",
+        "purpose": "Anchors the primary live exposure instrument card above the matte carbon ground."
+      },
+      {
+        "name": "card",
+        "value": "0 2px 6px rgba(0, 0, 0, 0.32)",
+        "purpose": "Subtle physical grounding on benchmark tables, report panels, and fix cards."
+      },
+      {
+        "name": "subtle",
+        "value": "0 1px 2px rgba(0, 0, 0, 0.28)",
+        "purpose": "Tactile separation on active workspace tabs and segmented toggles."
+      },
+      {
+        "name": "popover",
+        "value": "0 18px 40px -8px rgba(0, 0, 0, 0.68)",
+        "purpose": "Floating export menus, mobile drawer, and extension modal sheet."
+      }
+    ],
+    "motion": [
+      {
+        "name": "ring-sweep",
+        "value": "0.85s cubic-bezier(0.22, 1, 0.36, 1)",
+        "purpose": "Initial arc sweep on the hero SVG score ring; disabled under prefers-reduced-motion."
+      },
+      {
+        "name": "control-transition",
+        "value": "0.14s ease",
+        "purpose": "Crisp color, border, and surface transitions on buttons, chips, and nav items."
+      },
+      {
+        "name": "meter-fill",
+        "value": "0.45s cubic-bezier(0.22, 1, 0.36, 1)",
+        "purpose": "Smooth horizontal width progression on score bars and benchmark rulers."
+      }
+    ],
+    "breakpoints": [
+      { "name": "desktop-tight", "value": "1060px" },
+      { "name": "tablet-stack", "value": "960px" },
+      { "name": "mobile-nav", "value": "780px" },
+      { "name": "mobile-compact", "value": "600px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Action Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "High-contrast solid white primary submit button on Matte Carbon ground.",
+      "html": "<button type=\"button\" class=\"ds-btn-primary\"><span>Check free</span><svg width=\"13\" height=\"13\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M5 12h14\"/><path d=\"m12 5 7 7-7 7\"/></svg></button>",
+      "css": ".ds-btn-primary { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 36px; padding: 0 16px; border-radius: 6px; border: 1px solid var(--cta-bg, #FFFFFF); background: var(--cta-bg, #FFFFFF); color: var(--cta-fg, #141416); font-family: var(--font-sans, 'Hanken Grotesk', sans-serif); font-size: 13px; font-weight: 600; cursor: pointer; transition: background-color 0.14s ease, border-color 0.14s ease; } .ds-btn-primary:hover { background: var(--cta-hover, #E6E6EB); border-color: var(--cta-hover, #E6E6EB); } .ds-btn-primary:focus-visible { outline: 2px solid var(--border-focus, #E4E4EA); outline-offset: 2px; }"
+    },
+    {
+      "name": "Secondary Instrument Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Elevated charcoal secondary control with 1px hairline border.",
+      "html": "<button type=\"button\" class=\"ds-btn-secondary\">Test live</button>",
+      "css": ".ds-btn-secondary { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 6px; border: 1px solid var(--border-hairline, #2B2C32); background: var(--bg-elevated, #232428); color: var(--ink-primary, #F4F4F6); font-family: var(--font-sans, 'Hanken Grotesk', sans-serif); font-size: 12.5px; font-weight: 500; cursor: pointer; transition: background-color 0.14s ease, border-color 0.14s ease; } .ds-btn-secondary:hover { background: var(--bg-hover, #27282D); border-color: var(--border-strong, #3A3B44); } .ds-btn-secondary:focus-visible { outline: 2px solid var(--border-focus, #E4E4EA); outline-offset: 2px; }"
+    },
+    {
+      "name": "Command Domain Input",
+      "kind": "input",
+      "refersTo": "input-command",
+      "description": "Integrated domain scan command bar with / shortcut hint and inline submit button.",
+      "html": "<div class=\"ds-omni-box\"><svg class=\"ds-omni-icon\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\"><circle cx=\"11\" cy=\"11\" r=\"8\"/><path d=\"m21 21-4.3-4.3\"/></svg><input class=\"ds-omni-input\" type=\"text\" placeholder=\"yourcompany.com\" aria-label=\"Website domain\" /><kbd class=\"ds-kbd\">/</kbd><button type=\"button\" class=\"ds-omni-submit\">Check free</button></div>",
+      "css": ".ds-omni-box { display: flex; align-items: center; gap: 10px; background: var(--bg-surface, #1D1E21); border: 1px solid var(--border-strong, #3A3B44); border-radius: 8px; padding: 6px 6px 6px 14px; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.32); transition: border-color 0.16s ease, box-shadow 0.16s ease; } .ds-omni-box:focus-within { border-color: var(--border-focus, #E4E4EA); box-shadow: 0 0 0 2px rgba(244, 244, 246, 0.08); } .ds-omni-icon { color: var(--ink-muted, #848594); flex-shrink: 0; } .ds-omni-input { flex: 1; min-width: 0; border: none; background: transparent; color: var(--ink-primary, #F4F4F6); font-family: var(--font-mono, 'Red Hat Mono', monospace); font-size: 14px; outline: none; } .ds-omni-input::placeholder { color: var(--ink-muted, #848594); } .ds-kbd { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 4px; border: 1px solid var(--border-hairline, #2B2C32); background: var(--bg-subtle, #18191C); color: var(--ink-muted, #848594); font-family: var(--font-mono, 'Red Hat Mono', monospace); font-size: 12px; } .ds-omni-submit { height: 36px; padding: 0 16px; border-radius: 6px; border: none; background: var(--cta-bg, #FFFFFF); color: var(--cta-fg, #141416); font-family: var(--font-sans, 'Hanken Grotesk', sans-serif); font-size: 13px; font-weight: 600; cursor: pointer; } .ds-omni-submit:hover { background: var(--cta-hover, #E6E6EB); }"
+    },
+    {
+      "name": "Benchmark Score Chip",
+      "kind": "chip",
+      "refersTo": "chip-benchmark",
+      "description": "Single-row clickable benchmark chip pairing domain text with flat semantic score pill.",
+      "html": "<div class=\"ds-chip-row\"><button type=\"button\" class=\"ds-preset-chip\"><span>google.com</span><span class=\"ds-preset-score ds-tone-good\">92</span></button><button type=\"button\" class=\"ds-preset-chip\"><span>stripe.com</span><span class=\"ds-preset-score ds-tone-bad\">38</span></button></div>",
+      "css": ".ds-chip-row { display: flex; flex-wrap: wrap; gap: 6px; } .ds-preset-chip { display: inline-flex; align-items: center; gap: 6px; height: 29px; padding: 0 9px; border-radius: 6px; border: 1px solid var(--border-hairline, #2B2C32); background: var(--bg-surface, #1D1E21); color: var(--ink-secondary, #A6A7B2); font-family: var(--font-mono, 'Red Hat Mono', monospace); font-size: 11.5px; cursor: pointer; transition: border-color 0.14s ease, background-color 0.14s ease, color 0.14s ease; } .ds-preset-chip:hover { border-color: var(--border-strong, #3A3B44); background: var(--bg-hover, #27282D); color: var(--ink-primary, #F4F4F6); } .ds-preset-chip:focus-visible { outline: 2px solid var(--border-focus, #E4E4EA); outline-offset: 2px; } .ds-preset-score { font-weight: 600; font-size: 11px; padding: 1px 5px; border-radius: 3px; } .ds-tone-good { color: #10B981; background: rgba(16, 185, 129, 0.12); } .ds-tone-bad { color: #EF4444; background: rgba(239, 68, 68, 0.12); }"
+    },
+    {
+      "name": "Audience Mode Segmented Control",
+      "kind": "nav",
+      "refersTo": "button-secondary",
+      "description": "Masthead toggle switching between jargon-free Simple mode and wire-level Technical mode.",
+      "html": "<div class=\"ds-mode-toggle\" role=\"group\" aria-label=\"Detail level\"><button type=\"button\" class=\"ds-mode-btn ds-active\" aria-pressed=\"true\">Simple</button><button type=\"button\" class=\"ds-mode-btn\" aria-pressed=\"false\">Technical</button></div>",
+      "css": ".ds-mode-toggle { display: inline-flex; align-items: center; padding: 2px; border-radius: 6px; border: 1px solid var(--border-hairline, #2B2C32); background: var(--bg-surface, #1D1E21); gap: 2px; } .ds-mode-btn { height: 26px; padding: 0 10px; border-radius: 4px; border: none; background: transparent; color: var(--ink-muted, #848594); font-family: var(--font-sans, 'Hanken Grotesk', sans-serif); font-size: 12px; font-weight: 500; cursor: pointer; transition: background-color 0.14s ease, color 0.14s ease; } .ds-mode-btn:hover { color: var(--ink-primary, #F4F4F6); } .ds-mode-btn.ds-active { background: var(--bg-hover, #27282D); color: var(--ink-primary, #F4F4F6); font-weight: 600; } .ds-mode-btn:focus-visible { outline: 2px solid var(--border-focus, #E4E4EA); outline-offset: 1px; }"
+    },
+    {
+      "name": "Live Exposure Instrument Card",
+      "kind": "custom",
+      "refersTo": "card-instrument",
+      "description": "Signature Matte Carbon instrument chassis pairing SVG score ring, bold 16px proportional bar, expandable host strength rows, and edge-to-edge pure-black CTA bar.",
+      "html": "<section class=\"ds-figure-card\"><div class=\"ds-figure-head\"><div class=\"ds-ring\"><svg width=\"76\" height=\"76\" viewBox=\"0 0 98 98\"><circle cx=\"49\" cy=\"49\" r=\"40\" fill=\"none\" stroke=\"#3A3B44\" stroke-width=\"7\"/><circle cx=\"49\" cy=\"49\" r=\"40\" fill=\"none\" stroke=\"#F4F4F6\" stroke-width=\"7\" stroke-dasharray=\"138.2 251.3\" transform=\"rotate(-90 49 49)\"/></svg><div class=\"ds-ring-txt\"><span class=\"ds-score\">55</span><span class=\"ds-max\">/ 100</span></div></div><div class=\"ds-head-meta\"><div class=\"ds-head-top\"><span class=\"ds-domain\">acme.example</span><span class=\"ds-tag\">Sample</span></div><div class=\"ds-bar\"><span class=\"ds-seg-g\" style=\"width:33.4%\"></span><span class=\"ds-seg-r\" style=\"width:66.6%\"></span></div><div class=\"ds-counts\"><span class=\"ds-c-g\">2 safe</span><span class=\"ds-c-r\">4 need upgrade</span></div></div></div><div class=\"ds-row\"><span class=\"ds-host\">acme.example</span><span class=\"ds-row-r\"><span class=\"ds-dot ds-dot-g\"></span><span class=\"ds-segs\"><i class=\"ds-f-g\"></i><i class=\"ds-f-g\"></i><i class=\"ds-f-g\"></i><i class=\"ds-f-g\"></i><i class=\"ds-f-g\"></i></span><span class=\"ds-pill\">Homepage</span></span></div><div class=\"ds-row\"><span class=\"ds-host\">api</span><span class=\"ds-row-r\"><span class=\"ds-dot ds-dot-r\"></span><span class=\"ds-segs\"><i class=\"ds-f-r\"></i><i class=\"ds-f-r\"></i><i></i><i></i><i></i></span><span class=\"ds-pill\">App &amp; data</span></span></div><button type=\"button\" class=\"ds-cta-bar\">Copy AI Fix Prompt</button></section>",
+      "css": ".ds-figure-card { background: var(--bg-surface, #1D1E21); border: 1px solid var(--border-strong, #3A3B44); border-radius: 10px; overflow: hidden; box-shadow: 0 24px 48px -12px rgba(0,0,0,0.62), 0 4px 12px rgba(0,0,0,0.38); font-family: var(--font-sans, 'Hanken Grotesk', sans-serif); color: #F4F4F6; } .ds-figure-head { display: flex; align-items: center; gap: 16px; padding: 16px 18px; border-bottom: 1px solid #2B2C32; } .ds-ring { position: relative; width: 76px; height: 76px; flex-shrink: 0; } .ds-ring-txt { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.05; } .ds-score { font-size: 24px; font-weight: 500; font-variant-numeric: tabular-nums; } .ds-max { font-size: 10.5px; color: #848594; } .ds-head-meta { flex: 1; display: flex; flex-direction: column; gap: 8px; } .ds-head-top { display: flex; align-items: center; gap: 8px; } .ds-domain { font-size: 14px; font-weight: 600; } .ds-tag { font-size: 11px; color: #848594; padding: 1px 6px; border: 1px solid #2B2C32; background: #18191C; border-radius: 4px; } .ds-bar { display: flex; height: 14px; gap: 3px; border-radius: 4px; overflow: hidden; } .ds-seg-g { background: #10B981; } .ds-seg-r { background: #EF4444; } .ds-counts { display: flex; justify-content: space-between; font-size: 11.5px; font-weight: 500; } .ds-c-g { color: #10B981; } .ds-c-r { color: #EF4444; } .ds-row { display: flex; align-items: center; justify-content: space-between; padding: 10px 18px; border-bottom: 1px solid #2B2C32; font-size: 13px; } .ds-row:hover { background: #27282D; } .ds-row-r { display: inline-flex; align-items: center; gap: 10px; } .ds-dot { width: 8px; height: 8px; border-radius: 50%; } .ds-dot-g { background: #10B981; } .ds-dot-r { background: #EF4444; } .ds-segs { display: inline-flex; gap: 3px; } .ds-segs i { display: block; width: 12px; height: 4px; border-radius: 1px; background: #3A3B44; } .ds-segs i.ds-f-g { background: #10B981; } .ds-segs i.ds-f-r { background: #EF4444; } .ds-pill { font-size: 11px; color: #A6A7B2; padding: 2px 7px; border: 1px solid #2B2C32; background: #18191C; border-radius: 4px; } .ds-cta-bar { width: 100%; height: 44px; border: none; background: #000000; color: #F4F4F6; font-size: 13px; font-weight: 600; cursor: pointer; transition: background-color 0.14s ease; } .ds-cta-bar:hover { background: #0B0B0D; color: #FFFFFF; }"
+    },
+    {
+      "name": "Classification Lock Panel",
+      "kind": "card",
+      "refersTo": "card-instrument",
+      "description": "Matte carbon guide panel with flat 2px semantic top rule and hairline chip tags.",
+      "html": "<article class=\"ds-lock-card\"><div class=\"ds-lock-head\"><span class=\"ds-lock-icon\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.9\"><path d=\"M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z\"/><path d=\"m9 12 2 2 4-4\"/></svg></span><div><div class=\"ds-lock-title\">Future-Proof</div><div class=\"ds-lock-sub\">Quantum-resistant target</div></div></div><div class=\"ds-lock-tags\"><span>Hybrid quantum web locks</span><span>Ready for 2027–2035 rules</span></div></article>",
+      "css": ".ds-lock-card { background: var(--bg-surface, #1D1E21); border: 1px solid var(--border-hairline, #2B2C32); border-top: 2px solid #10B981; border-radius: 8px; padding: 16px; font-family: var(--font-sans, 'Hanken Grotesk', sans-serif); color: #F4F4F6; } .ds-lock-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; } .ds-lock-icon { width: 34px; height: 34px; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center; background: rgba(16, 185, 129, 0.12); border: 1px solid rgba(16, 185, 129, 0.28); color: #10B981; } .ds-lock-title { font-size: 15px; font-weight: 600; } .ds-lock-sub { font-size: 12px; color: #A6A7B2; } .ds-lock-tags { display: flex; flex-wrap: wrap; gap: 6px; } .ds-lock-tags span { font-size: 12px; padding: 4px 9px; border-radius: 4px; background: #18191C; border: 1px solid #2B2C32; color: #F4F4F6; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Matte Carbon Precision Instrument",
+    "overview": "QuantaFeed is built as a calm, high-precision measurement instrument rather than a cybersecurity fear dashboard. Its visual world sits beside modern developer and data tools like Stripe, Cloudflare Radar, Raycast, and Vercel: tactile matte neutral carbon surfaces, genuine 1px architectural container boundaries, disciplined proportional typography, and flat surgical status signals that carry meaning without theatrical neon glow. Every visual decision serves immediate comprehension — letting a non-technical founder read a company's quantum-readiness gap in one second from data figures alone, while keeping wire-level cryptographic evidence one click away in Technical mode.\n\nThe default Matte Carbon theme pairs a matte neutral charcoal ground with a stepped instrument chassis and an edge-to-edge pure-black action bar, balanced by an alternate Daylight Precision Grid light theme for bright offices and executive print briefs. Both themes reject decorative wallpaper, purple or cyan atmospheric casts, glassmorphic haze, and literal cartoon metaphors in favor of real data hierarchy and calm authority.",
+    "keyCharacteristics": [
+      "Tactile matte neutral carbon default theme paired with an equally crisp Daylight Precision Grid light theme.",
+      "Figure-first comprehension: live SVG score rings, bold proportional distribution bars, and five-segment row strength meters carry the argument before prose.",
+      "Zero-jargon Simple mode by default for founders and executives, paired with a one-click Technical mode exposing raw protocol proof.",
+      "Flat surgical semantic signals reserved exclusively for real cryptographic status — never used as brand wallpaper or glow halos.",
+      "Real 1px structural container dividers framing the hero split and horizon rail instead of decorative tiled background grids."
+    ],
+    "rules": [
+      {
+        "name": "The Zero-Glow Signal Rule",
+        "body": "Semantic green, amber, and red appear only on flat geometric data elements (dots, proportional bars, strength segments, verdict pills, and 2px top panel rules). Never apply colored radial gradients, neon shadows, or ambient background washes.",
+        "section": "colors"
+      },
+      {
+        "name": "The Monochrome Chrome Rule",
+        "body": "Navigation, focus rings, icons, and primary CTAs remain strictly neutral white/ink and charcoal so that when emerald or crimson appears on a host row, the eye reads it as a measured measurement rather than decoration.",
+        "section": "colors"
+      },
+      {
+        "name": "The Proportional-Default Rule",
+        "body": "Host names, role pills, distribution counts, and action labels inside the primary instrument card stay in proportional Hanken Grotesk; reserve Red Hat Mono strictly for benchmark chips, code diffs, CLI commands, and Technical-mode wire telemetry.",
+        "section": "typography"
+      },
+      {
+        "name": "The Zero-Eyebrow Rule",
+        "body": "Never stack small all-caps tracked kicker labels above section or card titles. Let the heading and data figure open each container directly.",
+        "section": "typography"
+      },
+      {
+        "name": "The No-Nested-Card Rule",
+        "body": "Multi-column content inside a panel (such as the Fix Playbook's quick-win steps) separates columns with 1px hairline dividers on transparent ground rather than placing bordered mini-cards inside a bordered parent card.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do keep Simple mode 100% free of cryptographic, protocol, and infrastructure jargon (no X25519MLKEM768, TLS 1.3, CNSA 2.0, MTA-STS, DKIM, P-256, APIs, VPNs, Nginx, Terraform) while keeping exact wire telemetry and diffs one click away in Show fix or Technical mode.",
+      "Do keep every figure on the landing page reconciled 100% with the live or offline report data (acme.example = 55 / 100, 2 safe, 4 need upgrade).",
+      "Do structure major page splits with real 1px CSS borders on layout containers (#2B2C32) rather than decorative tiled background images.",
+      "Do keep visual strength indicators visible on narrow mobile viewports (390px) by scaling segment width (8px) rather than hiding data columns.",
+      "Do preserve both Matte Carbon (dark) and Daylight Precision (light) token parity, plus the print-ready executive brief stylesheet."
+    ],
+    "donts": [
+      "Don't add radial cyan/purple background glows, neon text shadows, glassmorphic backdrop blurs, or tiled CSS linear-gradient grid wallpaper.",
+      "Don't stack uppercase tracked eyebrow kickers above section or card headings.",
+      "Don't nest bordered cards inside bordered cards; use hairline-divided borderless columns instead.",
+      "Don't use literal cartoon metaphors (physical doors, clouds, trains, or shields-with-lightning) in place of clean data figures.",
+      "Don't surface terminal commands ($ npx quantafeed-pqc-scan) on the Simple-mode landing hero; reserve CLI commands for Technical mode, local-repo panels, and copyable developer prompts."
+    ]
+  }
+}

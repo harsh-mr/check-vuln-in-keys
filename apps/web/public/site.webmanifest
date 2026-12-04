@@ -4,8 +4,8 @@
   "description": "Check any website, subdomains, email, SaaS vendors, GitHub keys, and local repos for Post-Quantum Cryptography (RFC 10024 ML-KEM) & NSA PP-26-4956 readiness.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#090B0F",
-  "theme_color": "#090B0F",
+  "background_color": "#141416",
+  "theme_color": "#141416",
   "icons": [
     {
       "src": "/favicon.svg",

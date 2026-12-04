@@ -198,12 +198,19 @@ export function ReportOverview({
 
       <p className="door-legend" aria-hidden="true">
         {(
-          [
-            ['good', 'quantum-safe'],
-            ['warn', 'stopgap'],
-            ['bad', 'outdated'],
-            ['unknown', 'not checked'],
-          ] as const
+          isSimple
+            ? ([
+                ['good', 'future-proof'],
+                ['warn', 'halfway'],
+                ['bad', 'needs upgrade'],
+                ['unknown', 'not checked'],
+              ] as const)
+            : ([
+                ['good', 'quantum-safe'],
+                ['warn', 'stopgap'],
+                ['bad', 'outdated'],
+                ['unknown', 'not checked'],
+              ] as const)
         ).map(([tone, text]) => (
           <span key={tone} className="legend-item">
             <span className="legend-swatch" data-tone={tone} />

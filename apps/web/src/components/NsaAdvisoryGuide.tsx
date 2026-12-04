@@ -41,14 +41,14 @@ const SIX_ACTIONS = [
     simpleTitle: 'Find everywhere encryption is used',
     techTitle: 'Inventory where cryptography is used',
     simpleBody:
-      'List all public websites, login servers, VPNs, email servers, certificates, and software signing tools — especially systems holding sensitive long-term data.',
+      'List all public websites, login pages, remote access tools, email servers, certificates, and software signing tools — especially systems holding sensitive long-term data.',
     techBody:
       'Enumerate internet-facing & internal TLS, IPsec, SSH, PKI/X.509, code signing, Wi-Fi, and identity credentials; flag non-CNSA 1.0/2.0 algorithms (P-256, X25519, EdDSA, DSA, weak DH, pairing crypto).',
     tag: 'Automated by QuantaFeed',
   },
   {
     num: '02',
-    simpleTitle: 'Upgrade websites & APIs to quantum-safe TLS 1.3',
+    simpleTitle: 'Upgrade websites & app servers to quantum-safe locks',
     techTitle: 'Move TLS services to TLS 1.3 with approved profiles',
     simpleBody:
       'Turn on modern hybrid quantum encryption on load balancers and web servers — this delivers the biggest immediate protection without redesigning your app.',
@@ -58,10 +58,10 @@ const SIX_ACTIONS = [
   },
   {
     num: '03',
-    simpleTitle: 'Prepare modern certificate authorities',
+    simpleTitle: 'Prepare modern certificate providers',
     techTitle: 'Stand up PQC Certificate Authorities & roots of trust',
     simpleBody:
-      'Ask your cloud or certificate provider about their post-quantum certificate roadmap, and ensure root certificates use at least 3072-bit RSA or P-384.',
+      'Ask your cloud or certificate provider about their quantum-safe certificate plan, and ensure core trust certificates use strong modern key sizes.',
     techBody:
       'Engage PKI/CA providers on ML-DSA readiness; verify RSA-3072+ or ECDSA P-384 base sizes for roots (RSA-2048 noted as legacy-only exception).',
     tag: 'Checked in Chain',
@@ -71,27 +71,27 @@ const SIX_ACTIONS = [
     simpleTitle: 'Rotate old certificates, keys & software signing',
     techTitle: 'Replace certificates, PKI & code signing',
     simpleBody:
-      'Replace outdated certificates, login token signers, SSH keys, and app update signatures so trust chains do not rely on deprecated 256-bit curves.',
+      'Replace outdated certificates, login token signers, developer keys, and app update signatures so nothing relies on older locks.',
     techBody:
       'Audit X.509 chains, JWT ES256/EdDSA signers, SSH user/host keys, and software/firmware signing; move firmware signing to LMS/XMSS (NIST SP 800-208) and general signing toward ML-DSA-87.',
     tag: 'CLI + Repo Audit',
   },
   {
     num: '05',
-    simpleTitle: 'Update core tools & software versions',
+    simpleTitle: 'Update core server software & turn on defaults',
     techTitle: 'Update software & firmware to enable PQC',
     simpleBody:
-      'Many fixes only need a standard version update (OpenSSL, OpenSSH, Go, Nginx, Node) — and remember to turn off older default settings after upgrading.',
+      'Many fixes only need a standard software version update on your servers — and remember to turn off older default settings afterward.',
     techBody:
       'Upgrade to OpenSSL >= 3.5, OpenSSH >= 10.0 (10.6 for ssh-mldsa44-ed25519), Go >= 1.24, Nginx >= 1.27.3, Caddy >= 2.10, Envoy >= 1.33; explicitly disable non-PQC defaults.',
     tag: 'npx quantafeed-pqc-scan',
   },
   {
     num: '06',
-    simpleTitle: 'Isolate old gear & monitor continuously',
+    simpleTitle: 'Isolate old gear & keep checking',
     techTitle: 'Triage non-upgradable systems & detect weak crypto',
     simpleBody:
-      'For older systems that cannot upgrade today, use stronger classical settings as a temporary bridge, isolate network access, and watch for regressions.',
+      'For older systems that cannot upgrade today, use stronger temporary settings, limit network access, and watch for regressions.',
     techBody:
       'Document POA&M mitigations, step up to CNSA 1.0 interim algorithms (P-384 / RSA-3072+), segment legacy hosts, and monitor live traffic for residual weak algorithms.',
     tag: 'Continuous Check',
@@ -144,37 +144,50 @@ const LOCK_LADDER = [
     tone: 'bad' as const,
     icon: LockOpen,
     title: 'Replace',
-    note: 'Flagged for upgrade now',
+    note: 'Older locks flagged for upgrade',
+    simpleChips: ['2000s-era website locks', 'Older login & app keys', 'Legacy remote access'],
     chips: ['P-256', 'X25519', 'Ed25519', 'RSA-2048', 'TLS 1.2'],
   },
   {
     key: 'bridge',
     tone: 'warn' as const,
     icon: Lock,
-    title: 'Stopgap',
-    note: 'OK while you upgrade',
+    title: 'Halfway',
+    note: 'Stronger temporary step',
+    simpleChips: ['Heavier classic keys', 'Short-term compliance bridge', 'Safe while planning rollout'],
     chips: ['P-384', 'RSA-3072', 'AES-256', 'SHA-384'],
   },
   {
     key: 'target',
     tone: 'good' as const,
     icon: ShieldCheck,
-    title: 'Quantum-safe',
-    note: 'Where to end up',
+    title: 'Future-Proof',
+    note: 'Quantum-resistant target',
+    simpleChips: ['Hybrid quantum web locks', 'Zero-downtime modern protection', 'Ready for 2027–2035 rules'],
     chips: ['X25519MLKEM768', 'ML-KEM-1024', 'ML-DSA-87', 'OpenSSH 10 ML-KEM'],
   },
 ];
 
+const SIMPLE_BENCH_NOTES: Record<string, string> = {
+  'google.com': 'Future-proof across website & apps',
+  'cloudflare.com': 'Future-proof across site & email',
+  'rbi.org.in': 'Future-proof across main services',
+  'stripe.com': 'Main site & app services still on older locks',
+  'github.com': 'Website still on older locks',
+};
+
 function LockLadder() {
+  const { isSimple } = useAudience();
   return (
-    <ol className="lock-ladder" aria-label="Encryption from outdated to quantum-safe">
+    <ol className="lock-ladder" aria-label="Encryption from outdated to future-proof">
       {LOCK_LADDER.map((rung, i) => {
         const Icon = rung.icon;
+        const items = isSimple ? rung.simpleChips : rung.chips;
         return (
           <li key={rung.key} className="lock-rung" data-tone={rung.tone}>
             <div className="lock-rung-head">
               <span className="lock-rung-icon" aria-hidden="true">
-                <Icon size={20} strokeWidth={1.9} />
+                <Icon size={18} strokeWidth={1.9} />
               </span>
               <span>
                 <span className="lock-rung-title">{rung.title}</span>
@@ -182,14 +195,14 @@ function LockLadder() {
               </span>
             </div>
             <ul className="lock-chips">
-              {rung.chips.map((chip) => (
+              {items.map((chip) => (
                 <li key={chip} className="lock-chip">
                   {chip}
                 </li>
               ))}
             </ul>
             {i < LOCK_LADDER.length - 1 && (
-              <ChevronRight className="lock-rung-arrow" size={22} strokeWidth={1.8} aria-hidden="true" />
+              <ChevronRight className="lock-rung-arrow" size={20} strokeWidth={1.7} aria-hidden="true" />
             )}
           </li>
         );
@@ -200,18 +213,22 @@ function LockLadder() {
 
 const OFFICIAL_SOURCES = [
   {
+    simpleLabel: 'US government encryption advisory (Dec 2026 PDF)',
     label: 'NSA Advisory PP-26-4956 (Dec 2026 PDF)',
     url: 'https://media.defense.gov/2026/Dec/01/2004039413/-1/-1/0/CSA_Immediate_Actions_Push_Toward_PQC.PDF',
   },
   {
+    simpleLabel: 'Modern web encryption standard (IETF)',
     label: 'IETF RFC 10024 (Hybrid TLS 1.3 ML-KEM)',
     url: 'https://datatracker.ietf.org/doc/rfc10024/',
   },
   {
+    simpleLabel: '2027–2035 upgrade timeline FAQ (PDF)',
     label: 'NSA CNSA 2.0 FAQ (v2.2, Oct 2026)',
     url: 'https://media.defense.gov/2022/Sep/07/2003071836/-1/-1/0/CSI_CNSA_2.0_FAQ_.PDF',
   },
   {
+    simpleLabel: 'Questions to ask your software vendors',
     label: 'ASD / CISA / NSA Vendor PQC Questions',
     url: 'https://www.cyber.gov.au/publication/post-quantum-questions-to-ask-your-vendors',
   },
@@ -237,29 +254,29 @@ export function NsaAdvisoryGuide({
   if (variant === 'home') {
     return (
       <div className="home-guide">
-        {renderBenchmark()}
-        <section className="why-now-card" aria-label="Why this matters now">
-          <div className="why-now-text">
-            <div className="why-now-kicker">
-              <Calendar size={13} strokeWidth={1.7} />
-              <span>
-                {daysRemaining} days until the Jan 1, 2027 CNSA 2.0 deadline
-              </span>
-            </div>
-            <h2 className="why-now-title">Why this matters now</h2>
-            <p className="why-now-body">
-              On Dec 2, 2026 the NSA and partner agencies told organizations to speed up the move to
-              quantum-safe encryption, because attackers can record traffic today and decrypt it
-              later. Nothing is broken today; this is a planned upgrade window.
-            </p>
+        {/* Restrained architectural 2027 · 2030 · 2035 timeline strip */}
+        <div className="home-rail-strip" aria-label="Global upgrade timeline">
+          <div className="home-rail-dates mono">
+            <span className="rail-stop active">2027</span>
+            <span className="rail-line" aria-hidden="true" />
+            <span className="rail-stop">2030</span>
+            <span className="rail-line" aria-hidden="true" />
+            <span className="rail-stop">2035</span>
           </div>
+          <p className="home-rail-note">
+            {isSimple
+              ? `Nothing is broken today — the first government milestone starts Jan 1, 2027 (${daysRemaining} days away), with full transition through 2035.`
+              : `${daysRemaining} days to Jan 1, 2027 CNSA 2.0 acquisitions milestone (2027–2035 transition · NSA PP-26-4956).`}
+          </p>
           {onOpenGuide && (
-            <button type="button" className="btn btn-sm" onClick={onOpenGuide}>
-              <span>Read the guide</span>
-              <ArrowRight size={13} strokeWidth={1.8} />
+            <button type="button" className="btn btn-xs" onClick={onOpenGuide}>
+              <span>{isSimple ? 'Why now' : 'Read guide'}</span>
+              <ArrowRight size={12} strokeWidth={1.8} />
             </button>
           )}
-        </section>
+        </div>
+
+        {renderBenchmark()}
       </div>
     );
   }
@@ -272,73 +289,79 @@ export function NsaAdvisoryGuide({
 
   function renderBenchmark() {
     return (
-      <section className="home-section" aria-label="Top Sites Quantum Score Benchmark">
+      <section className="home-section" aria-label="How major websites score right now">
         <div className="home-section-head">
           <h2 className="home-section-title">
             {isSimple
-              ? 'How top websites score right now'
+              ? 'How major companies score right now'
               : 'Live Wire Benchmarks — Pure ML-KEM-1024 vs. Hybrid vs. Classical ECC'}
           </h2>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+          <div className="home-section-actions">
             <button
               type="button"
               className="btn btn-xs"
-              onClick={() => onCompareDomains('flipkart.com', 'google.com')}
+              onClick={() => onCompareDomains('google.com', 'stripe.com')}
             >
               <Columns2 size={12} strokeWidth={1.7} />
-              <span>flipkart.com vs google.com</span>
+              <span>google.com vs stripe.com</span>
             </button>
             <button
               type="button"
               className="btn btn-xs"
-              onClick={() => onCompareDomains('rbi.org.in', 'uidai.gov.in')}
+              onClick={() => onCompareDomains('cloudflare.com', 'github.com')}
             >
               <Columns2 size={12} strokeWidth={1.7} />
-              <span>rbi.org.in vs uidai.gov.in</span>
+              <span>cloudflare.com vs github.com</span>
             </button>
           </div>
         </div>
 
-        <div className="home-bench-grid">
+        <div className="bench-table" role="list">
           {TOP_BENCHMARKS.map((site) => {
             const toneKey = gradeToneKey(site.grade);
             const peer = site.domain === 'google.com' ? 'stripe.com' : 'google.com';
             return (
-              <div key={site.domain} className="home-bench-card" data-tone={toneKey}>
-                <div className="home-bench-top">
-                  <div>
-                    <div className="home-bench-name">{site.label}</div>
-                    <div className="home-bench-domain mono">{site.domain}</div>
-                  </div>
-                  <div className="home-bench-grade mono">
-                    <span>{site.grade}</span>
-                    <small>{site.score}/100</small>
+              <div key={site.domain} className="bench-row" data-tone={toneKey} role="listitem">
+                <div className="bench-site">
+                  <span className="bench-dot" aria-hidden="true" />
+                  <div className="bench-site-text">
+                    <span className="bench-name">{site.label}</span>
+                    <span className="bench-domain mono">{site.domain}</span>
                   </div>
                 </div>
-                <div className="score-bar-track score-bar-lg">
-                  <div
-                    className="score-bar-fill"
-                    style={{ width: `${site.score}%`, background: 'var(--score-fg)' }}
-                  />
+
+                <div className="bench-bar-cell">
+                  <div className="bench-bar-track" aria-hidden="true">
+                    <div
+                      className="bench-bar-fill"
+                      style={{ width: `${site.score}%` }}
+                    />
+                  </div>
+                  <span className="bench-note">
+                    {isSimple
+                      ? SIMPLE_BENCH_NOTES[site.domain] ?? site.shortNote
+                      : `${site.group} · ${site.shortNote}`}
+                  </span>
                 </div>
-                <div className="home-bench-meta">
-                  <span className="mono">{site.group}</span>
-                  <span>{site.shortNote}</span>
+
+                <div className="bench-score-cell mono tabular">
+                  <span className="bench-score-num">{site.score}</span>
+                  <span className="bench-score-grade">{site.grade}</span>
                 </div>
-                <div className="home-bench-actions">
+
+                <div className="bench-actions">
                   <button
                     type="button"
                     className="btn btn-xs"
                     onClick={() => onScanExample(site.domain)}
                   >
-                    <span>Live Scan</span>
+                    <span>{isSimple ? 'Test live' : 'Scan'}</span>
                   </button>
                   <button
                     type="button"
-                    className="btn btn-xs"
+                    className="btn btn-xs btn-ghost"
                     onClick={() => onCompareDomains(site.domain, peer)}
                   >
-                    <Columns2 size={11} strokeWidth={1.7} />
                     <span>vs {peer === 'google.com' ? 'Google' : 'Stripe'}</span>
                   </button>
                 </div>
@@ -364,9 +387,13 @@ export function NsaAdvisoryGuide({
                 : 'NSA PP-26-4956: Immediate Actions Toward Post-Quantum (Dec 2, 2026)'}
             </span>
           </h2>
-          <span className="nsa-countdown-chip mono">
+          <span className={`nsa-countdown-chip${isSimple ? '' : ' mono'}`}>
             <Calendar size={12} strokeWidth={1.7} />
-            <span>{daysRemaining} DAYS TO JAN 1, 2027 CNSA 2.0</span>
+            <span>
+              {isSimple
+                ? `${daysRemaining} days to Jan 1, 2027 milestone`
+                : `${daysRemaining} days to Jan 1, 2027 CNSA 2.0`}
+            </span>
           </span>
         </div>
 
@@ -386,8 +413,8 @@ export function NsaAdvisoryGuide({
                 <Zap size={18} strokeWidth={1.8} />
               </span>
               <span>
-                <strong>The timeline just got shorter.</strong> New research from AI labs moved the
-                NSA, CISA and the UK NCSC to say &ldquo;start now&rdquo; on Dec 2, 2026.
+                <strong>The timeline just got shorter.</strong> New research moved US and UK
+                security agencies to say &ldquo;start now&rdquo; on Dec 2, 2026.
               </span>
             </li>
             <li>
@@ -396,7 +423,7 @@ export function NsaAdvisoryGuide({
               </span>
               <span>
                 <strong>Nothing is broken today.</strong> This is a planned upgrade, starting with
-                websites, APIs, VPNs and vendors.
+                websites, apps, remote access, and vendors.
               </span>
             </li>
           </ul>
@@ -422,10 +449,10 @@ export function NsaAdvisoryGuide({
           </span>
           <div className="nsa-quick-pills">
             {[
-              { domain: 'incometax.gov.in', hint: 'India Gov · Hybrid' },
-              { domain: 'uidai.gov.in', hint: 'India Gov · Classical' },
-              { domain: 'flipkart.com', hint: 'Apex vs www Gap' },
-              { domain: 'www.quantafeed.com', hint: 'Self-Check · Hybrid' },
+              { domain: 'incometax.gov.in', simpleHint: 'Protected', techHint: 'India Gov · Hybrid' },
+              { domain: 'uidai.gov.in', simpleHint: 'Needs upgrade', techHint: 'India Gov · Classical' },
+              { domain: 'flipkart.com', simpleHint: 'Homepage gap', techHint: 'Apex vs www Gap' },
+              { domain: 'www.quantafeed.com', simpleHint: 'Protected', techHint: 'Self-Check · Hybrid' },
             ].map((item) => (
               <button
                 key={item.domain}
@@ -434,7 +461,7 @@ export function NsaAdvisoryGuide({
                 onClick={() => onScanExample(item.domain)}
               >
                 <span className="mono">{item.domain}</span>
-                <span className="nsa-try-hint">{item.hint}</span>
+                <span className="nsa-try-hint">{isSimple ? item.simpleHint : item.techHint}</span>
               </button>
             ))}
           </div>
@@ -449,7 +476,7 @@ export function NsaAdvisoryGuide({
               ? 'Which encryption locks are outdated vs. quantum-safe?'
               : 'Flagged Classical vs. CNSA 1.0 Interim vs. Quantum-Ready Algorithms'}
           </h2>
-          <span className="meta-pill">PP-26-4956 TABLES I &amp; II</span>
+          {!isSimple && <span className="meta-pill">PP-26-4956 TABLES I &amp; II</span>}
         </div>
 
         {isSimple ? (
@@ -460,12 +487,10 @@ export function NsaAdvisoryGuide({
           <div className="algo-col algo-exposed">
             <div className="algo-col-head">
               <ShieldAlert size={15} strokeWidth={1.8} />
-              <span>{isSimple ? 'Older Locks — Plan Upgrade' : 'Flagged / Non-CNSA (PP-26-4956)'}</span>
+              <span>Flagged / Non-CNSA (PP-26-4956)</span>
             </div>
             <p className="algo-col-sub">
-              {isSimple
-                ? 'Everyday older encryption that governments now flag for replacement.'
-                : 'Explicitly called out in PP-26-4956 Action 1 & Action 2 for inventory and removal.'}
+              Explicitly called out in PP-26-4956 Action 1 &amp; Action 2 for inventory and removal.
             </p>
             <ul className="algo-list">
               <li>
@@ -496,12 +521,10 @@ export function NsaAdvisoryGuide({
           <div className="algo-col algo-interim">
             <div className="algo-col-head">
               <Wrench size={15} strokeWidth={1.8} />
-              <span>{isSimple ? 'Temporary Bridge (Stopgap)' : 'Interim Stopgap (CNSA 1.0)'}</span>
+              <span>Interim Stopgap (CNSA 1.0)</span>
             </div>
             <p className="algo-col-sub">
-              {isSimple
-                ? 'Stronger traditional encryption approved only while full quantum upgrades roll out.'
-                : 'CNSS Policy 15 (Oct 2016) interim floor for systems that cannot yet deploy ML-KEM / ML-DSA.'}
+              CNSS Policy 15 (Oct 2016) interim floor for systems that cannot yet deploy ML-KEM / ML-DSA.
             </p>
             <ul className="algo-list">
               <li>
@@ -529,12 +552,10 @@ export function NsaAdvisoryGuide({
           <div className="algo-col algo-ready">
             <div className="algo-col-head">
               <ShieldCheck size={15} strokeWidth={1.8} />
-              <span>{isSimple ? 'Quantum-Safe Target' : 'Quantum-Ready (RFC 10024 & CNSA 2.0)'}</span>
+              <span>Quantum-Ready (RFC 10024 &amp; CNSA 2.0)</span>
             </div>
             <p className="algo-col-sub">
-              {isSimple
-                ? 'Next-generation encryption designed to stay safe even against future quantum computers.'
-                : 'NIST FIPS 203/204/205 & IETF RFC 10024 hybrid/pure post-quantum standards.'}
+              NIST FIPS 203/204/205 &amp; IETF RFC 10024 hybrid/pure post-quantum standards.
             </p>
             <ul className="algo-list">
               <li>
@@ -568,11 +589,11 @@ export function NsaAdvisoryGuide({
         <div className="home-section-head">
           <h2 className="home-section-title">
             {isSimple
-              ? 'The 6 steps the NSA recommends — ordered for fastest protection'
+              ? 'The 6 recommended upgrade steps — ordered for fastest protection'
               : 'NSA PP-26-4956: 6 Immediate Actions Ordered for Broadest Risk Reduction'}
           </h2>
           <button type="button" className="btn btn-sm" onClick={onOpenDemo}>
-            <span>See Full-Stack Sample Report</span>
+            <span>{isSimple ? 'See Sample Report' : 'See Full-Stack Sample Report'}</span>
             <ArrowRight size={13} strokeWidth={1.8} />
           </button>
         </div>
@@ -601,8 +622,8 @@ export function NsaAdvisoryGuide({
                 <span className="action-num mono">{a.num}</span>
                 <span className="action-tag mono">{a.tag}</span>
               </div>
-              <h3 className="action-title">{isSimple ? a.simpleTitle : a.techTitle}</h3>
-              <p className="action-body">{isSimple ? a.simpleBody : a.techBody}</p>
+              <h3 className="action-title">{a.techTitle}</h3>
+              <p className="action-body">{a.techBody}</p>
             </article>
           ))}
         </div>
@@ -614,7 +635,7 @@ export function NsaAdvisoryGuide({
         <div className="home-section-head">
           <h2 className="home-section-title">
             {isSimple
-              ? 'Key post-quantum deadlines (2026 – 2035)'
+              ? 'Key upgrade milestones (2026 – 2035)'
               : 'CNSA 2.0, Executive Order 14412, NIST IR 8547 & UK NCSC Timelines'}
           </h2>
         </div>
@@ -649,7 +670,7 @@ export function NsaAdvisoryGuide({
 
         {/* Official Primary Sources */}
         <div className="sources-strip">
-          <span className="sources-label mono">OFFICIAL SOURCES:</span>
+          <span className="sources-label">Primary references</span>
           <div className="sources-links">
             {OFFICIAL_SOURCES.map((s) => (
               <a
@@ -659,7 +680,7 @@ export function NsaAdvisoryGuide({
                 rel="noopener noreferrer"
                 className="source-link"
               >
-                <span>{s.label}</span>
+                <span>{isSimple ? s.simpleLabel : s.label}</span>
                 <ExternalLink size={11} strokeWidth={1.7} />
               </a>
             ))}

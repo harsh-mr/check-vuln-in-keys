@@ -9,3 +9,5 @@ coverage/
 web-dist/
 packages/cli/LICENSE
 *.tgz
+**/.impeccable/build/
+**/.impeccable/reference/

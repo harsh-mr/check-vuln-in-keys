@@ -339,18 +339,26 @@ export function buildReportSummary(input: ReportSummaryInput): ReportSummary {
     const seg: StripSegment[] = [
       {
         key: 'dnssec',
-        short: 'DNSSEC',
+        short: isSimple ? 'Domain lock' : 'DNSSEC',
         title: emailDns.dnssec.enabled
-          ? `Domain signing (DNSSEC): on, ${statusWord(toneForVerdict(emailDns.dnssec.verdict))}`
-          : 'Domain signing (DNSSEC): off',
+          ? isSimple
+            ? `Domain lookup protection: on (${statusWord(toneForVerdict(emailDns.dnssec.verdict))})`
+            : `Domain signing (DNSSEC): on, ${statusWord(toneForVerdict(emailDns.dnssec.verdict))}`
+          : isSimple
+            ? 'Domain lookup protection: off'
+            : 'Domain signing (DNSSEC): off',
         tone: emailDns.dnssec.enabled ? toneForVerdict(emailDns.dnssec.verdict) : 'bad',
       },
       {
         key: 'mta-sts',
-        short: 'MTA-STS',
+        short: isSimple ? 'Mail delivery' : 'MTA-STS',
         title: emailDns.mtaSts.hasRecord
-          ? `Secure mail delivery (MTA-STS): ${emailDns.mtaSts.mode ?? 'set up'}, ${statusWord(toneForVerdict(emailDns.mtaSts.verdict))}`
-          : 'Secure mail delivery (MTA-STS): not set up',
+          ? isSimple
+            ? `Private mail delivery: ${emailDns.mtaSts.mode ?? 'set up'} (${statusWord(toneForVerdict(emailDns.mtaSts.verdict))})`
+            : `Secure mail delivery (MTA-STS): ${emailDns.mtaSts.mode ?? 'set up'}, ${statusWord(toneForVerdict(emailDns.mtaSts.verdict))}`
+          : isSimple
+            ? 'Private mail delivery: not set up'
+            : 'Secure mail delivery (MTA-STS): not set up',
         tone: emailDns.mtaSts.hasRecord ? toneForVerdict(emailDns.mtaSts.verdict) : 'bad',
       },
       ...emailDns.dkim.map((d) => ({
