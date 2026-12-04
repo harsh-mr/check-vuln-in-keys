@@ -16,6 +16,12 @@ interface NsaAdvisoryGuideProps {
   onScanExample: (domain: string) => void;
   onCompareDomains: (domainA: string, domainB: string) => void;
   onOpenDemo: () => void;
+  /**
+   * 'home': the top-sites benchmark plus a short "why now" teaser.
+   * 'guide': the full advisory explainer (cheat sheet, six steps, deadlines, sources).
+   */
+  variant?: 'home' | 'guide';
+  onOpenGuide?: () => void;
 }
 
 const SIX_ACTIONS = [
@@ -145,12 +151,49 @@ export function NsaAdvisoryGuide({
   onScanExample,
   onCompareDomains,
   onOpenDemo,
+  variant = 'guide',
+  onOpenGuide,
 }: NsaAdvisoryGuideProps) {
   const { isSimple } = useAudience();
 
+  if (variant === 'home') {
+    return (
+      <div className="home-guide">
+        {renderBenchmark()}
+        <section className="why-now-card" aria-label="Why this matters now">
+          <div className="why-now-text">
+            <div className="why-now-kicker">
+              <Calendar size={13} strokeWidth={1.7} />
+              <span>
+                {daysRemaining} days until the Jan 1, 2027 CNSA 2.0 deadline
+              </span>
+            </div>
+            <h2 className="why-now-title">Why this matters now</h2>
+            <p className="why-now-body">
+              On Dec 2, 2026 the NSA and partner agencies told organizations to speed up the move to
+              quantum-safe encryption, because attackers can record traffic today and decrypt it
+              later. Nothing is broken today; this is a planned upgrade window.
+            </p>
+          </div>
+          {onOpenGuide && (
+            <button type="button" className="btn btn-sm" onClick={onOpenGuide}>
+              <span>Read the guide</span>
+              <ArrowRight size={13} strokeWidth={1.8} />
+            </button>
+          )}
+        </section>
+      </div>
+    );
+  }
+
   return (
     <div className="home-guide">
-      {/* 0. LIVE TOP-SITE QUANTUM SCORE BENCHMARK STRIP */}
+      {renderGuide()}
+    </div>
+  );
+
+  function renderBenchmark() {
+    return (
       <section className="home-section" aria-label="Top Sites Quantum Score Benchmark">
         <div className="home-section-head">
           <h2 className="home-section-title">
@@ -226,7 +269,12 @@ export function NsaAdvisoryGuide({
           })}
         </div>
       </section>
+    );
+  }
 
+  function renderGuide() {
+    return (
+      <>
       {/* 1. WHAT HAPPENED ON DEC 2, 2026 — HERO BRIEFING BANNER */}
       <section className="nsa-brief-card" aria-label="NSA December 2026 Post-Quantum Advisory Summary">
         <div className="nsa-brief-top">
@@ -480,6 +528,7 @@ export function NsaAdvisoryGuide({
           </div>
         </div>
       </section>
-    </div>
-  );
+      </>
+    );
+  }
 }

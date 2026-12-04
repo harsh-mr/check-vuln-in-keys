@@ -1,5 +1,7 @@
-import { ExternalLink, Terminal } from 'lucide-react';
+import { useState } from 'react';
+import { ChevronDown, ChevronRight, ExternalLink, Terminal } from 'lucide-react';
 import type { RemediationDiff } from '@quantafeed/core/browser';
+import { useAudience } from '../lib/audience';
 import { buildSingleFindingAgentPrompt } from '../lib/exporters';
 import { ClockBadge, CopyButton, VerdictBadge } from './VerdictBadge';
 
@@ -19,8 +21,13 @@ export function DiffBlock({
   const commandLines = item.command ? item.command.split('\n') : [];
   const hasCode = beforeLines.length > 0 || afterLines.length > 0 || commandLines.length > 0;
 
+  // Simple mode: plain title + summary + priority first; the config change is one click away.
+  const { isSimple } = useAudience();
+  const [expanded, setExpanded] = useState<boolean | null>(null);
+  const showCode = hasCode && (expanded ?? !isSimple);
+
   return (
-    <article className="remediation-card">
+    <article className={`remediation-card${isSimple ? ' simple' : ''}`}>
       <div className="remediation-head">
         <div className="remediation-head-main">
           <div className="remediation-title-row">
@@ -32,9 +39,24 @@ export function DiffBlock({
             <ClockBadge clock={item.clock} />
             <span className="remediation-meta-sep" aria-hidden="true">·</span>
             <span className="remediation-meta-text mono">{item.stack}</span>
-            <span className="remediation-meta-sep" aria-hidden="true">·</span>
-            <span className="remediation-meta-text mono">{item.nsaClause}</span>
-            {item.docsUrl && (
+            {!isSimple && (
+              <>
+                <span className="remediation-meta-sep" aria-hidden="true">·</span>
+                <span className="remediation-meta-text mono">{item.nsaClause}</span>
+              </>
+            )}
+            {hasCode && isSimple && (
+              <button
+                type="button"
+                className="remediation-toggle no-print"
+                aria-expanded={showCode}
+                onClick={() => setExpanded(!showCode)}
+              >
+                {showCode ? <ChevronDown size={13} strokeWidth={1.8} /> : <ChevronRight size={13} strokeWidth={1.8} />}
+                <span>{showCode ? 'Hide the fix' : 'Show the fix'}</span>
+              </button>
+            )}
+            {item.docsUrl && !isSimple && (
               <>
                 <span className="remediation-meta-sep" aria-hidden="true">·</span>
                 <a
@@ -58,7 +80,7 @@ export function DiffBlock({
         )}
       </div>
 
-      {hasCode && (
+      {showCode && (
         <div className="diff-frame" role="region" aria-label={`Remediation diff for ${item.title}`}>
           <div className="diff-frame-bar no-print">
             <span className="diff-frame-label mono">

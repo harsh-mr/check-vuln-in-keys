@@ -731,6 +731,24 @@ export function App() {
             )}
 
             <NsaAdvisoryGuide
+              variant="home"
+              daysRemaining={daysRemaining}
+              onScanExample={(domain) => startDomainScan(domain, false)}
+              onCompareDomains={(a, b) => openCompare(a, b)}
+              onOpenDemo={() => void loadDemoAcme()}
+              onOpenGuide={() => {
+                setView('guide');
+                window.scrollTo({ top: 0 });
+              }}
+            />
+          </section>
+        )}
+
+        {/* WHY IT MATTERS: the full advisory explainer, moved off the home page */}
+        {view === 'guide' && (
+          <section aria-label="Why post-quantum encryption matters now">
+            <NsaAdvisoryGuide
+              variant="guide"
               daysRemaining={daysRemaining}
               onScanExample={(domain) => startDomainScan(domain, false)}
               onCompareDomains={(a, b) => openCompare(a, b)}
