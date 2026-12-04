@@ -445,7 +445,7 @@ export function DomainReportView({
             <span>{isSimple ? 'Apps you use' : 'SaaS Vendors'}</span>
             <span className="tab-count">
               {isSimple
-                ? summary.apps.outdated
+                ? summary.apps.outdated + summary.apps.stopgap
                 : saasVendors.length > 0
                   ? `${pqcVendors}/${saasVendors.length}`
                   : '0'}

@@ -1,18 +1,10 @@
 import { useState } from 'react';
-import {
-  AlertCircle,
-  AlertTriangle,
-  Check,
-  CheckCircle2,
-  ChevronRight,
-  CircleDashed,
-  Copy,
-  HelpCircle,
-} from 'lucide-react';
+import { Check, ChevronRight, Copy, Laptop, LayoutGrid, Mail } from 'lucide-react';
 import { useAudience } from '../lib/audience';
 import { copyToClipboard } from '../lib/exporters';
-import type { AreaRow, AreaTab, AreaTone, ReportSummary } from '../lib/report-summary';
+import type { AreaTab, ReportSummary } from '../lib/report-summary';
 import type { QuantumScoreResult } from '../lib/verdict';
+import { DoorMap, SegmentStrip } from './DoorMap';
 import { ScorePanel } from './ScorePanel';
 
 interface ReportOverviewProps {
@@ -30,31 +22,6 @@ interface ReportOverviewProps {
   partial?: boolean;
   onOpenTab: (tab: AreaTab) => void;
   onCompareWith?: (benchmarkDomain: string) => void;
-}
-
-const TONE_ICON: Record<AreaTone, typeof CheckCircle2> = {
-  good: CheckCircle2,
-  warn: AlertCircle,
-  bad: AlertTriangle,
-  unknown: HelpCircle,
-  pending: CircleDashed,
-};
-
-function AreaRowButton({ area, onOpen }: { area: AreaRow; onOpen: () => void }) {
-  const Icon = TONE_ICON[area.tone];
-  return (
-    <button type="button" className="area-row" data-tone={area.tone} onClick={onOpen}>
-      <span className="area-icon" aria-hidden="true">
-        {area.tone === 'pending' ? <span className="spinner" /> : <Icon size={16} strokeWidth={1.9} />}
-      </span>
-      <span className="area-text">
-        <span className="area-label">{area.label}</span>
-        <span className="area-detail">{area.detail}</span>
-      </span>
-      <span className="area-status">{area.status}</span>
-      <ChevronRight size={15} strokeWidth={1.7} className="area-chevron" aria-hidden="true" />
-    </button>
-  );
 }
 
 export function ReportOverview({
@@ -138,9 +105,6 @@ export function ReportOverview({
         </div>
 
         <div className="overview-copy">
-          <div className="overview-kicker">
-            {unmeasured ? 'Quantum safety score unavailable' : 'Quantum safety score'}
-          </div>
           <h3 className="overview-headline">{summary.headline}</h3>
           {streaming && latestTelemetry ? (
             <p className="overview-sub" aria-live="polite">
@@ -158,9 +122,9 @@ export function ReportOverview({
               <p className="overview-sub">
                 {isSimple
                   ? summary.anythingOutdated
-                    ? "Nothing is broken today. Older encryption means traffic recorded now could be decrypted later, so it's worth scheduling the upgrades below."
-                    : 'Traffic to these addresses is protected against "record now, decrypt later" attacks.'
-                  : `${score.verdictLine} · ${daysRemaining} days to CNSA 2.0 (Jan 1, 2027)`}
+                    ? 'Nothing is broken today. These are upgrades to schedule.'
+                    : 'Protected against "record now, decrypt later".'
+                  : `${score.verdictLine}, ${daysRemaining} days to CNSA 2.0`}
                 {partial &&
                   (isSimple
                     ? ' Some checks ran out of time, so this result is partial.'
@@ -187,13 +151,51 @@ export function ReportOverview({
         </div>
       </div>
 
-      <div className="area-list" role="list" aria-label="Results by area">
-        {summary.areas.map((area) => (
-          <div role="listitem" key={area.key}>
-            <AreaRowButton area={area} onOpen={() => onOpenTab(area.tab)} />
-          </div>
+      <DoorMap
+        front={summary.front}
+        rooms={summary.rooms}
+        discovering={streaming && summary.rooms.length === 0}
+        emptyRooms={isSimple ? 'No other addresses found' : 'No subdomains discovered (CT + common prefixes)'}
+        onOpen={() => onOpenTab('tls')}
+      />
+
+      <ul className="strip-list" aria-label="Email, apps and code">
+        {summary.strips.map((row) => (
+          <li key={row.key}>
+            <button type="button" className="strip-row" data-tone={row.tone} onClick={() => onOpenTab(row.tab)}>
+              <span className="strip-icon" aria-hidden="true">
+                {row.key === 'email' ? (
+                  <Mail size={16} strokeWidth={1.8} />
+                ) : row.key === 'apps' ? (
+                  <LayoutGrid size={16} strokeWidth={1.8} />
+                ) : (
+                  <Laptop size={16} strokeWidth={1.8} />
+                )}
+              </span>
+              <span className="strip-label">{row.label}</span>
+              <SegmentStrip segments={row.segments} empty={row.empty} label={row.label} />
+              <span className="strip-count">{row.count}</span>
+              <ChevronRight size={15} strokeWidth={1.7} className="area-chevron" aria-hidden="true" />
+            </button>
+          </li>
         ))}
-      </div>
+      </ul>
+
+      <p className="door-legend" aria-hidden="true">
+        {(
+          [
+            ['good', 'quantum-safe'],
+            ['warn', 'stopgap'],
+            ['bad', 'outdated'],
+            ['unknown', 'not checked'],
+          ] as const
+        ).map(([tone, text]) => (
+          <span key={tone} className="legend-item">
+            <span className="legend-swatch" data-tone={tone} />
+            {text}
+          </span>
+        ))}
+      </p>
 
       {graded && (
         <details className="overview-breakdown" open={!isSimple}>

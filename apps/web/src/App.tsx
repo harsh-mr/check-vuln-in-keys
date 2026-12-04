@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react';
 import {
   FolderGit2,
-  Layers,
-  MailCheck,
   ShieldCheck,
   Terminal,
 } from 'lucide-react';
@@ -31,6 +29,7 @@ import { DomainReportView } from './components/DomainReportView';
 import { DropOverlay } from './components/DropOverlay';
 import { ExtensionModal } from './components/ExtensionModal';
 import { GithubUserView } from './components/GithubUserView';
+import { HomeDoorExample } from './components/HomeDoorExample';
 import { LeaderboardView } from './components/LeaderboardView';
 import { LocalRepoPanel } from './components/LocalRepoPanel';
 import { Masthead, type NavView } from './components/Masthead';
@@ -654,81 +653,7 @@ export function App() {
         {/* HOME LANDING OVERVIEW */}
         {view === 'home' && (
           <section className="landing-overview" aria-label="Audit coverage overview">
-            {isSimple ? (
-              <div className="landing-grid">
-                <div className="landing-column">
-                  <div className="landing-col-head">
-                    <Layers size={15} strokeWidth={1.8} className="landing-col-icon" aria-hidden="true" />
-                    <h2 className="landing-col-title">See past a green homepage</h2>
-                  </div>
-                  <p className="landing-col-desc">
-                    Sites often look safe behind a CDN like Cloudflare while login portals, APIs,
-                    and mail servers still run older 256-bit locks behind the scenes.
-                  </p>
-                </div>
-
-                <div className="landing-column">
-                  <div className="landing-col-head">
-                    <MailCheck size={15} strokeWidth={1.8} className="landing-col-icon" aria-hidden="true" />
-                    <h2 className="landing-col-title">Audit email &amp; connected apps</h2>
-                  </div>
-                  <p className="landing-col-desc">
-                    Maps your DNSSEC, email transport, and third-party vendors (Google, Microsoft,
-                    Stripe, GitHub) with 1-click vendor upgrade emails.
-                  </p>
-                </div>
-
-                <div className="landing-column">
-                  <div className="landing-col-head">
-                    <Terminal size={15} strokeWidth={1.8} className="landing-col-icon" aria-hidden="true" />
-                    <h2 className="landing-col-title">Plain English &amp; copy-paste patches</h2>
-                  </div>
-                  <p className="landing-col-desc">
-                    Clear 0–100 score for executives, plus raw TLS wire proofs and ready-to-apply
-                    Nginx, Terraform, and WireGuard patches for engineering.
-                  </p>
-                </div>
-              </div>
-            ) : (
-              <div className="landing-grid">
-                <div className="landing-column">
-                  <div className="landing-col-head">
-                    <Layers size={15} strokeWidth={1.8} className="landing-col-icon" aria-hidden="true" />
-                    <h2 className="landing-col-title">Expose the CDN Illusion</h2>
-                  </div>
-                  <p className="landing-col-desc">
-                    Raw TLS 1.3 RFC 10024 ClientHello probes inspect{' '}
-                    <span className="mono">0x11ec X25519MLKEM768</span>,{' '}
-                    <span className="mono">0x11ed</span>, and{' '}
-                    <span className="mono">0x0202 MLKEM1024</span> across apex, CT subdomains, and
-                    X.509 chains.
-                  </p>
-                </div>
-
-                <div className="landing-column">
-                  <div className="landing-col-head">
-                    <MailCheck size={15} strokeWidth={1.8} className="landing-col-icon" aria-hidden="true" />
-                    <h2 className="landing-col-title">DNSSEC, MX &amp; Vendor Stack</h2>
-                  </div>
-                  <p className="landing-col-desc">
-                    Audits DNSSEC <span className="mono">DNSKEY</span> algorithms, MTA-STS, DANE,
-                    DKIM key sizes, and passive SaaS operational endpoints with PP-26-4956 drafts.
-                  </p>
-                </div>
-
-                <div className="landing-column">
-                  <div className="landing-col-head">
-                    <Terminal size={15} strokeWidth={1.8} className="landing-col-icon" aria-hidden="true" />
-                    <h2 className="landing-col-title">CLI, Repos &amp; Local Key Shield</h2>
-                  </div>
-                  <p className="landing-col-desc">
-                    Pair <span className="mono">npx quantafeed</span> via JSON drop or{' '}
-                    <span className="mono">--sync</span> SSE, audit public GitHub repos, or inspect
-                    JWTs, SSH pubkeys, and WireGuard configs 100% locally.
-                  </p>
-                </div>
-              </div>
-            )}
+            <HomeDoorExample />
 
             <NsaAdvisoryGuide
               variant="home"

@@ -118,8 +118,38 @@ export interface ReportSummaryInput {
   localAudit: LocalAndRepoAudit | null;
 }
 
+/** One tile in the door map: the homepage (front door) or an address behind it. */
+export interface DoorTile {
+  key: string;
+  label: string;
+  /** Full sentence for tooltips and screen readers. */
+  title: string;
+  tone: AreaTone;
+}
+
+/** One segment in a strip: one thing that was checked (a DKIM key, a vendor, a finding). */
+export interface StripSegment {
+  key: string;
+  title: string;
+  tone: AreaTone;
+}
+
+export interface StripRow {
+  key: 'email' | 'apps' | 'local';
+  tab: AreaTab;
+  label: string;
+  segments: StripSegment[];
+  count: string;
+  tone: AreaTone;
+  /** Shown when there is nothing to draw yet. */
+  empty?: string;
+}
+
 export interface ReportSummary {
   headline: string;
+  front: DoorTile;
+  rooms: DoorTile[];
+  strips: StripRow[];
   areas: AreaRow[];
   addresses: CountBreakdown;
   apps: CountBreakdown;
@@ -277,39 +307,150 @@ export function buildReportSummary(input: ReportSummaryInput): ReportSummary {
     });
   }
 
+  // ---- Door map: the homepage and every address behind it ----
+  const statusWord = (tone: AreaTone) =>
+    tone === 'good'
+      ? 'quantum-safe'
+      : tone === 'warn'
+        ? 'stopgap encryption'
+        : tone === 'bad'
+          ? 'outdated encryption'
+          : tone === 'pending'
+            ? 'checking…'
+            : "couldn't be checked";
+
+  const frontTone: AreaTone = apex ? toneForVerdict(apex.verdict) : streaming ? 'pending' : 'unknown';
+  const front: DoorTile = {
+    key: 'front',
+    label: domain,
+    title: `${domain} (homepage): ${statusWord(frontTone)}`,
+    tone: frontTone,
+  };
+  const rooms: DoorTile[] = subdomains.map((s) => {
+    const tone = toneForVerdict(s.verdict);
+    return { key: s.host, label: shortHost(s.host, domain), title: `${s.host}: ${statusWord(tone)}`, tone };
+  });
+
+  // ---- Strips: one segment per thing checked ----
+  const strips: StripRow[] = [];
+  if (emailDns) {
+    const seg: StripSegment[] = [
+      {
+        key: 'dnssec',
+        title: emailDns.dnssec.enabled
+          ? `Domain signing (DNSSEC): on, ${statusWord(toneForVerdict(emailDns.dnssec.verdict))}`
+          : 'Domain signing (DNSSEC): off',
+        tone: emailDns.dnssec.enabled ? toneForVerdict(emailDns.dnssec.verdict) : 'bad',
+      },
+      {
+        key: 'mta-sts',
+        title: emailDns.mtaSts.hasRecord
+          ? `Secure mail delivery (MTA-STS): ${emailDns.mtaSts.mode ?? 'set up'}, ${statusWord(toneForVerdict(emailDns.mtaSts.verdict))}`
+          : 'Secure mail delivery (MTA-STS): not set up',
+        tone: emailDns.mtaSts.hasRecord ? toneForVerdict(emailDns.mtaSts.verdict) : 'bad',
+      },
+      ...emailDns.dkim.map((d) => ({
+        key: `dkim-${d.selector}`,
+        title: `Email signing key "${d.selector}"${d.keyBits ? ` (${d.keyBits}-bit)` : ''}: ${statusWord(toneForVerdict(d.verdict))}`,
+        tone: toneForVerdict(d.verdict),
+      })),
+    ];
+    const issues = emailDns.remediations.length;
+    strips.push({
+      key: 'email',
+      tab: 'email',
+      label: 'Email',
+      segments: seg,
+      count: issues === 0 ? 'All good' : `${issues} to fix`,
+      tone: issues === 0 ? 'good' : seg.some((x) => x.tone === 'bad') ? 'bad' : 'warn',
+    });
+  } else {
+    strips.push({
+      key: 'email',
+      tab: 'email',
+      label: 'Email',
+      segments: [],
+      count: streaming ? 'Checking…' : '—',
+      tone: streaming ? 'pending' : 'unknown',
+      empty: streaming ? 'Checking…' : 'Not checked',
+    });
+  }
+
+  strips.push({
+    key: 'apps',
+    tab: 'saas',
+    label: 'Apps you use',
+    segments: saasVendors.map((v) => {
+      const tone = toneForVerdict(v.verdict);
+      return { key: v.name, title: `${v.name} (${v.operationalHost}): ${statusWord(tone)}`, tone };
+    }),
+    count:
+      apps.total === 0
+        ? streaming
+          ? 'Checking…'
+          : 'None found'
+        : apps.outdated > 0
+          ? `${apps.outdated} of ${apps.total} lag`
+          : `${apps.safe} of ${apps.total} safe`,
+    // A vendor lagging is worth knowing, but it is their server, not yours.
+    tone: apps.outdated > 0 ? 'warn' : apps.total > 0 ? 'good' : streaming ? 'pending' : 'unknown',
+    empty: apps.total === 0 ? (streaming ? 'Looking for them…' : 'None found in your DNS') : undefined,
+  });
+
+  if (localAudit) {
+    const findings = localAudit.codeFindings;
+    strips.push({
+      key: 'local',
+      tab: 'local',
+      label: 'Laptop and code',
+      segments: findings.slice(0, 24).map((f, i) => ({
+        key: `${f.file}:${f.line}:${i}`,
+        title: `${f.algorithm} in ${f.file}:${f.line}`,
+        tone: toneForVerdict(f.verdict) === 'unknown' ? 'warn' : toneForVerdict(f.verdict),
+      })),
+      count: findings.length === 0 ? 'All good' : `${findings.length} to fix`,
+      tone: findings.length === 0 ? 'good' : 'bad',
+      empty: findings.length === 0 ? 'Nothing outdated found' : undefined,
+    });
+  }
+
   const website = areas[0]!;
   const others =
     addresses.outdated > 0
       ? `${addresses.outdated} of your ${addresses.total} other web address${addresses.total === 1 ? '' : 'es'}`
       : null;
 
+  const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
   let headline: string;
   if (!apex) {
-    headline = streaming ? `Checking ${domain}…` : `We couldn't reach ${domain}.`;
+    headline = streaming ? `Checking ${domain}…` : `Couldn't reach ${domain}.`;
   } else if (website.tone === 'good') {
-    headline = others
-      ? `Your main website is quantum-safe, but ${others} ${addresses.outdated === 1 ? "isn't" : "aren't"}.`
-      : addresses.stopgap > 0
-        ? `Your main website is quantum-safe; ${addresses.stopgap} other address${addresses.stopgap === 1 ? ' uses' : 'es use'} a temporary stopgap.`
-        : addresses.total > 0
-          ? `${domain} is quantum-safe on every web address we checked.`
-          : `${domain}'s main website is quantum-safe.`;
+    headline =
+      addresses.outdated > 0
+        ? `Homepage safe. ${addresses.outdated} ${plural(addresses.outdated, 'address', 'addresses')} behind it ${plural(addresses.outdated, "isn't", "aren't")}.`
+        : addresses.stopgap > 0
+          ? `Homepage safe. ${addresses.stopgap} ${plural(addresses.stopgap, 'address uses', 'addresses use')} a stopgap.`
+          : addresses.total > 0
+            ? 'Every address we checked is quantum-safe.'
+            : 'Homepage is quantum-safe.';
   } else if (website.tone === 'bad') {
-    headline = others
-      ? `${domain}'s main website and ${others} use encryption that isn't quantum-safe.`
-      : `${domain}'s main website uses encryption that isn't quantum-safe yet.`;
+    headline =
+      addresses.outdated > 0
+        ? `Homepage and ${addresses.outdated} more ${plural(addresses.outdated, 'address use', 'addresses use')} old encryption.`
+        : 'Homepage uses old encryption.';
   } else if (website.tone === 'warn') {
-    headline = `${domain} uses stronger classic encryption as a stopgap, but not quantum-safe encryption yet.`;
+    headline = 'Homepage uses a stopgap, not quantum-safe yet.';
   } else if (apex.errorCode === 'dns_failed' && addresses.total === 0) {
     headline = `We couldn't find ${domain}.`;
   } else {
-    headline = others
-      ? `We couldn't check ${domain}'s main website, and ${others} ${addresses.outdated === 1 ? 'is' : 'are'} outdated.`
-      : `We couldn't check ${domain}'s main website.`;
+    headline =
+      addresses.outdated > 0
+        ? `Couldn't check the homepage. ${addresses.outdated} other ${plural(addresses.outdated, 'address is', 'addresses are')} outdated.`
+        : "Couldn't check the homepage.";
   }
 
   const anythingOutdated = areas.some((a) => a.tone === 'bad' || a.tone === 'warn');
   const apexMeasured = Boolean(apex && apex.verdict !== 'INCONCLUSIVE');
   const apexProblem = apex && !apexMeasured ? explainApexProblem(apex, domain) : null;
-  return { headline, areas, addresses, apps, anythingOutdated, apexMeasured, apexProblem };
+  return { headline, front, rooms, strips, areas, addresses, apps, anythingOutdated, apexMeasured, apexProblem };
 }
