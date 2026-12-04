@@ -60,7 +60,12 @@ jobs:
           cd "$TMPDIR"
           npm init -y >/dev/null
           npm install --no-audit --no-fund "$GITHUB_WORKSPACE/packages/cli/$TARBALL"
-          ./node_modules/.bin/quantafeed --version
+          EXPECTED="quantafeed v$(node -p "require('$GITHUB_WORKSPACE/packages/cli/package.json').version")"
+          ACTUAL="$(./node_modules/.bin/quantafeed --version)"
+          if [ "$ACTUAL" != "$EXPECTED" ]; then
+            echo "::error::CLI reports '$ACTUAL' but package.json says '$EXPECTED'. Update CLI_VERSION in packages/cli/src/formatters.ts."
+            exit 1
+          fi
           ./node_modules/.bin/quantafeed --demo --json | head -c 200
           rm -rf "$TMPDIR"
 
