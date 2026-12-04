@@ -1,12 +1,23 @@
 import {
   ArrowRight,
+  Award,
   Calendar,
+  ChevronRight,
   Columns2,
   ExternalLink,
+  Eye,
   FileText,
+  Globe,
+  KeyRound,
+  Lock,
+  LockOpen,
+  Radio,
+  RefreshCw,
+  Search,
   ShieldAlert,
   ShieldCheck,
   Wrench,
+  Zap,
 } from 'lucide-react';
 import { useAudience } from '../lib/audience';
 import { TOP_BENCHMARKS } from '../lib/verdict';
@@ -90,35 +101,102 @@ const SIX_ACTIONS = [
 const TIMELINE = [
   {
     date: 'Dec 2, 2026',
+    simpleLabel: 'Governments say: start now',
     label: 'NSA PP-26-4956 & UK NCSC',
     desc: 'NSA urges immediate acceleration toward PQC alongside ONCD/CISA joint statement on frontier AI cryptanalysis disclosures.',
     active: true,
   },
   {
     date: 'Jan 1, 2027',
+    simpleLabel: 'New US government purchases must be quantum-safe',
     label: 'CNSA 2.0 New Acquisitions',
     desc: 'CNSA 2.0 required in new US NSS purchases; India DST critical-infrastructure roadmap begins (2027–2029).',
     active: true,
   },
   {
     date: 'Dec 31, 2030',
+    simpleLabel: 'US agencies switch key exchange',
     label: 'EO 14412 PQ Key Exchange',
     desc: 'US federal civilian systems deadline for post-quantum key exchange; NIST IR 8547 deprecates classical public-key crypto.',
     active: false,
   },
   {
     date: 'Dec 31, 2031',
+    simpleLabel: 'Full switch for national security systems',
     label: 'Full CNSA 2.0 & Signatures',
     desc: 'Full CNSA 2.0 compliance mandatory for NSS; EO 14412 PQ signatures deadline; UK NCSC high-priority target (Jan 1, 2031).',
     active: false,
   },
   {
     date: '2035',
+    simpleLabel: 'Old encryption no longer allowed',
     label: 'Classical Crypto Disallowed',
     desc: 'NIST IR 8547 & NSM-10 disallow quantum-vulnerable RSA, ECDH, ECDSA, and EdDSA across all key sizes.',
     active: false,
   },
 ];
+
+const STEP_ICONS = [Search, Globe, Award, KeyRound, RefreshCw, Eye];
+
+const LOCK_LADDER = [
+  {
+    key: 'old',
+    tone: 'bad' as const,
+    icon: LockOpen,
+    title: 'Replace',
+    note: 'Flagged for upgrade now',
+    chips: ['P-256', 'X25519', 'Ed25519', 'RSA-2048', 'TLS 1.2'],
+  },
+  {
+    key: 'bridge',
+    tone: 'warn' as const,
+    icon: Lock,
+    title: 'Stopgap',
+    note: 'OK while you upgrade',
+    chips: ['P-384', 'RSA-3072', 'AES-256', 'SHA-384'],
+  },
+  {
+    key: 'target',
+    tone: 'good' as const,
+    icon: ShieldCheck,
+    title: 'Quantum-safe',
+    note: 'Where to end up',
+    chips: ['X25519MLKEM768', 'ML-KEM-1024', 'ML-DSA-87', 'OpenSSH 10 ML-KEM'],
+  },
+];
+
+function LockLadder() {
+  return (
+    <ol className="lock-ladder" aria-label="Encryption from outdated to quantum-safe">
+      {LOCK_LADDER.map((rung, i) => {
+        const Icon = rung.icon;
+        return (
+          <li key={rung.key} className="lock-rung" data-tone={rung.tone}>
+            <div className="lock-rung-head">
+              <span className="lock-rung-icon" aria-hidden="true">
+                <Icon size={20} strokeWidth={1.9} />
+              </span>
+              <span>
+                <span className="lock-rung-title">{rung.title}</span>
+                <span className="lock-rung-note">{rung.note}</span>
+              </span>
+            </div>
+            <ul className="lock-chips">
+              {rung.chips.map((chip) => (
+                <li key={chip} className="lock-chip">
+                  {chip}
+                </li>
+              ))}
+            </ul>
+            {i < LOCK_LADDER.length - 1 && (
+              <ChevronRight className="lock-rung-arrow" size={22} strokeWidth={1.8} aria-hidden="true" />
+            )}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
 
 const OFFICIAL_SOURCES = [
   {
@@ -292,19 +370,39 @@ export function NsaAdvisoryGuide({
           </span>
         </div>
 
+        {isSimple ? (
+          <ul className="why-reasons">
+            <li>
+              <span className="why-icon" data-tone="bad" aria-hidden="true">
+                <Radio size={18} strokeWidth={1.8} />
+              </span>
+              <span>
+                <strong>Recorded today, unlocked later.</strong> Attackers save encrypted traffic now to
+                decrypt once quantum computers can.
+              </span>
+            </li>
+            <li>
+              <span className="why-icon" data-tone="warn" aria-hidden="true">
+                <Zap size={18} strokeWidth={1.8} />
+              </span>
+              <span>
+                <strong>The timeline just got shorter.</strong> New research from AI labs moved the
+                NSA, CISA and the UK NCSC to say &ldquo;start now&rdquo; on Dec 2, 2026.
+              </span>
+            </li>
+            <li>
+              <span className="why-icon" data-tone="good" aria-hidden="true">
+                <ShieldCheck size={18} strokeWidth={1.8} />
+              </span>
+              <span>
+                <strong>Nothing is broken today.</strong> This is a planned upgrade, starting with
+                websites, APIs, VPNs and vendors.
+              </span>
+            </li>
+          </ul>
+        ) : (
         <p className="nsa-brief-body">
-          {isSimple ? (
-            <>
-              On <strong>December 2, 2026</strong>, the US National Security Agency (NSA), CISA, White
-              House ONCD, and the UK NCSC urged organizations to speed up moving away from older
-              everyday 256-bit encryption. Two reasons: attackers are already recording encrypted
-              traffic today to unlock it later (<strong>&ldquo;Harvest Now, Decrypt Later&rdquo;</strong>
-              ), and frontier AI labs recently disclosed new cryptographic research.{' '}
-              <strong>Don&apos;t panic:</strong> everyday websites are not broken right now — this is
-              an urgent, orderly upgrade window starting with your websites, APIs, VPNs, and vendors.
-            </>
-          ) : (
-            <>
+          <>
               Published <strong>December 2, 2026</strong> alongside the ONCD/NSA/CISA joint statement on
               frontier AI cryptanalysis disclosures and UK NCSC migration guidance,{' '}
               <span className="mono">PP-26-4956</span> directs owners, operators, and vendors to
@@ -314,9 +412,9 @@ export function NsaAdvisoryGuide({
               <span className="mono">X25519MLKEM768</span>) for immediate HNDL mitigation while calling
               out <strong>256-bit elliptic curves</strong> (P-256, X25519, Ed25519), DSA, weak DH, and
               pairing-based curves for inventory and replacement.
-            </>
-          )}
+          </>
         </p>
+        )}
 
         <div className="nsa-quick-try">
           <span className="nsa-quick-label">
@@ -354,6 +452,9 @@ export function NsaAdvisoryGuide({
           <span className="meta-pill">PP-26-4956 TABLES I &amp; II</span>
         </div>
 
+        {isSimple ? (
+          <LockLadder />
+        ) : (
         <div className="algo-matrix">
           {/* Column 1: Flagged / Replace */}
           <div className="algo-col algo-exposed">
@@ -459,6 +560,7 @@ export function NsaAdvisoryGuide({
             </ul>
           </div>
         </div>
+        )}
       </section>
 
       {/* 3. NSA'S 6 IMMEDIATE ACTIONS CHECKLIST */}
@@ -475,6 +577,23 @@ export function NsaAdvisoryGuide({
           </button>
         </div>
 
+        {isSimple ? (
+          <ol className="step-flow">
+            {SIX_ACTIONS.map((a, i) => {
+              const Icon = STEP_ICONS[i] ?? Search;
+              return (
+                <li key={a.num} className="step-flow-item" title={a.simpleBody}>
+                  <span className="step-flow-icon" aria-hidden="true">
+                    <Icon size={20} strokeWidth={1.8} />
+                  </span>
+                  <span className="step-flow-num">Step {i + 1}</span>
+                  <span className="step-flow-title">{a.simpleTitle}</span>
+                  <span className="sr-only">{a.simpleBody}</span>
+                </li>
+              );
+            })}
+          </ol>
+        ) : (
         <div className="actions-grid">
           {SIX_ACTIONS.map((a) => (
             <article key={a.num} className="action-card">
@@ -487,6 +606,7 @@ export function NsaAdvisoryGuide({
             </article>
           ))}
         </div>
+        )}
       </section>
 
       {/* 4. OFFICIAL MIGRATION DEADLINES TIMELINE */}
@@ -499,6 +619,22 @@ export function NsaAdvisoryGuide({
           </h2>
         </div>
 
+        {isSimple ? (
+          <ol className="deadline-line" aria-label="Post-quantum deadlines">
+            {TIMELINE.map((t, i) => (
+              <li
+                key={t.date}
+                className={`deadline-stop${t.active ? ' due' : ''}`}
+                title={t.desc}
+              >
+                <span className="deadline-dot" aria-hidden="true" />
+                {i === 0 && <span className="deadline-today">Today</span>}
+                <span className="deadline-date">{t.date}</span>
+                <span className="deadline-label">{t.simpleLabel}</span>
+              </li>
+            ))}
+          </ol>
+        ) : (
         <div className="timeline-strip">
           {TIMELINE.map((t) => (
             <div key={t.date} className={`timeline-step${t.active ? ' active' : ''}`}>
@@ -508,6 +644,8 @@ export function NsaAdvisoryGuide({
             </div>
           ))}
         </div>
+
+        )}
 
         {/* Official Primary Sources */}
         <div className="sources-strip">
