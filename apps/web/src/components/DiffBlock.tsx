@@ -180,6 +180,16 @@ export function classifySimpleFinding(item: RemediationDiff, domain: string): Si
   }
 
   // 6. Login tokens / JWT
+  if (item.id === 'identity-jwks-secret-leak') {
+    return {
+      groupKey: 'login_secret_leak',
+      title: 'Take down the published secret login key',
+      pluralTitle: () => 'Take down the published secret login keys',
+      summary: 'The public list of login keys includes a secret one. Anyone could use it to log in as any user today.',
+      target: shortHost,
+      priority: { label: 'Fix first', tone: 'bad' },
+    };
+  }
   if (/jwt|es256|rs256|hs256|token/.test(hay)) {
     return {
       groupKey: 'jwt_signing',

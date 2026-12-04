@@ -253,6 +253,8 @@ export function App() {
                     event.data,
                   ],
                 };
+              case 'identity':
+                return { ...prev, identity: event.data };
               case 'complete':
                 return {
                   ...prev,
@@ -261,6 +263,7 @@ export function App() {
                   subdomains: event.report.subdomains,
                   emailDns: event.report.emailDns,
                   saasVendors: event.report.saasVendors,
+                  identity: event.report.identity,
                   report: event.report,
                 };
               case 'error':
@@ -309,6 +312,7 @@ export function App() {
           subdomains: report.subdomains,
           emailDns: report.emailDns,
           saasVendors: report.saasVendors,
+          identity: report.identity,
           report,
         });
       } catch {
@@ -465,6 +469,7 @@ export function App() {
             subdomains: parsed.subdomains,
             emailDns: parsed.emailDns,
             saasVendors: parsed.saasVendors,
+            identity: parsed.identity,
             report: parsed,
           });
           setScanTab('overview');
@@ -629,6 +634,7 @@ export function App() {
       subdomains: report?.subdomains ?? liveScan.subdomains,
       emailDns: report?.emailDns ?? liveScan.emailDns,
       saasVendors: report?.saasVendors ?? liveScan.saasVendors,
+      identity: report?.identity ?? liveScan.identity,
       localAudit: effectiveLocal,
     });
     return {
@@ -636,6 +642,7 @@ export function App() {
       isDemo: report?.mode === 'demo',
       websiteExposed: model.areaStats.website.exposed,
       emailIssues: model.areaStats.email.exposed,
+      loginExposed: model.areaStats.login.exposed,
       appsExposed: model.areaStats.apps.exposed,
       codeFindings: model.areaStats.code.exposed,
     };

@@ -17,6 +17,7 @@ import type {
   ExposureReport,
   ExposureReportStats,
   ExposureSeverity,
+  IdentityTokenAudit,
   LocalAndRepoAudit,
   PqcVerdict,
   QuickHostResult,
@@ -34,6 +35,7 @@ import {
 } from './policy/nsa-pp26-4956.js';
 import {
   auditEmailAndDns,
+  auditIdentityTokens,
   collectDnsSignals,
   detectCnameCdn,
   discoverAndProbeSaasStack,
@@ -199,6 +201,7 @@ export function computeReportStats(
   emailDns: EmailDnsAudit,
   saasVendors: SaasVendorFinding[],
   localAudit?: LocalAndRepoAudit,
+  identity?: IdentityTokenAudit,
 ): ExposureReportStats {
   const verdicts: PqcVerdict[] = [
     apex.verdict,
@@ -206,6 +209,8 @@ export function computeReportStats(
     emailDns.verdict,
     ...saasVendors.map((v) => v.verdict),
     ...(localAudit ? [localAudit.verdict] : []),
+    // Only count login tokens when a sign-in provider was actually found.
+    ...(identity && identity.providers.length > 0 ? [identity.verdict] : []),
   ];
 
   const stats: ExposureReportStats = {
@@ -251,11 +256,13 @@ export function aggregatePriorityRemediations(
   emailDns: EmailDnsAudit,
   saasVendors: SaasVendorFinding[],
   localAudit?: LocalAndRepoAudit,
+  identity?: IdentityTokenAudit,
 ): RemediationDiff[] {
   const raw: RemediationDiff[] = [
     ...apex.remediations,
     ...subdomains.flatMap((s) => s.remediations),
     ...emailDns.remediations,
+    ...(identity ? identity.remediations : []),
     ...saasVendors.flatMap((v) => v.tlsResult.remediations),
     ...(localAudit ? localAudit.codeFindings.map((f) => f.remediation) : []),
     ...(localAudit
@@ -429,7 +436,8 @@ function buildFallbackEmailDns(domain: string): EmailDnsAudit {
 
 /**
  * Streams real-time ScanEvents while auditing a domain's full post-quantum
- * exposure surface (Apex TLS, Subdomains, Email/DNSSEC, and SaaS Vendors).
+ * exposure surface (Apex TLS, Subdomains, Email/DNSSEC, SaaS Vendors, and
+ * login-token signing keys).
  *
  * Returns the complete `ExposureReport` as the generator return value (and emits
  * it in the final `{ type: 'complete', report }` event).
@@ -461,6 +469,10 @@ export async function* streamDomainScan(
     for (const vendor of report.saasVendors) {
       await delay(DEMO_TICK_MS);
       yield { type: 'saas_vendor', data: vendor };
+    }
+    if (report.identity) {
+      await delay(DEMO_TICK_MS);
+      yield { type: 'identity', data: report.identity };
     }
     await delay(DEMO_TICK_MS);
     yield { type: 'complete', report };
@@ -500,6 +512,9 @@ export async function* streamDomainScan(
     for (const vendor of cachedReport.saasVendors) {
       yield { type: 'saas_vendor', data: vendor };
     }
+    if (cachedReport.identity) {
+      yield { type: 'identity', data: cachedReport.identity };
+    }
     yield { type: 'complete', report: cachedReport };
     return cachedReport;
   }
@@ -518,6 +533,7 @@ export async function* streamDomainScan(
 
   let apexResult: TlsEndpointResult | undefined;
   let emailDnsResult: EmailDnsAudit | undefined;
+  let identityResult: IdentityTokenAudit | undefined;
   const subdomainResults: TlsEndpointResult[] = [];
   const saasResults: SaasVendorFinding[] = [];
   // Set once the report is finalized (budget hit, all tracks done, or the consumer
@@ -636,6 +652,24 @@ export async function* streamDomainScan(
     });
   })().catch(() => {});
 
+  // Track 5: Login token signing keys (OIDC / OAuth discovery + JWKS grading)
+  const identityTask = (async () => {
+    const audit = await auditIdentityTokens(domain, {
+      timeoutMs: Math.max(0, remainingMs() - 500),
+      isCancelled: () => cancelled,
+    });
+    if (cancelled) return;
+    identityResult = audit;
+    if (audit.providers.length > 0) {
+      channel.push({
+        type: 'telemetry',
+        message: `Found ${audit.providers.length} sign-in provider(s); graded ${audit.providers.reduce((n, p) => n + p.keys.length, 0)} login-token signing key(s)`,
+        ts: new Date().toISOString(),
+      });
+    }
+    channel.push({ type: 'identity', data: audit });
+  })().catch(() => {});
+
   // Enforce hard 14s global scan budget so no scan can ever hang
   let budgetTimer: ReturnType<typeof setTimeout> | undefined;
   const budgetPromise = new Promise<void>((resolve) => {
@@ -650,7 +684,13 @@ export async function* streamDomainScan(
     }, GLOBAL_SCAN_BUDGET_MS);
   });
 
-  const allDone = Promise.allSettled([apexTask, emailDnsTask, subdomainsTask, saasTask]).then(
+  const allDone = Promise.allSettled([
+    apexTask,
+    emailDnsTask,
+    subdomainsTask,
+    saasTask,
+    identityTask,
+  ]).then(
     () => undefined,
   );
 
@@ -675,6 +715,7 @@ export async function* streamDomainScan(
   const finalSaas = [...saasResults];
   const finalApex = apexResult ?? buildFallbackApex(domain);
   const finalEmailDns = emailDnsResult ?? buildFallbackEmailDns(domain);
+  const finalIdentity = identityResult;
   const cdnIllusion = computeCdnIllusion(finalApex, finalSubdomains, finalSaas);
   const overallVerdict = computeOverallVerdict(finalApex, finalSubdomains);
   const priorityRemediations = aggregatePriorityRemediations(
@@ -682,8 +723,17 @@ export async function* streamDomainScan(
     finalSubdomains,
     finalEmailDns,
     finalSaas,
+    undefined,
+    finalIdentity,
   );
-  const stats = computeReportStats(finalApex, finalSubdomains, finalEmailDns, finalSaas);
+  const stats = computeReportStats(
+    finalApex,
+    finalSubdomains,
+    finalEmailDns,
+    finalSaas,
+    undefined,
+    finalIdentity,
+  );
 
   const report: ExposureReport = {
     id: crypto.randomUUID(),
@@ -698,6 +748,7 @@ export async function* streamDomainScan(
     subdomains: finalSubdomains,
     emailDns: finalEmailDns,
     saasVendors: finalSaas,
+    ...(finalIdentity ? { identity: finalIdentity } : {}),
     priorityRemediations,
     stats,
     ...(budgetExceeded ? { partial: true } : {}),

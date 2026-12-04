@@ -128,6 +128,7 @@ export function buildAgentFixPrompt(
     `- **Web Endpoints:** ${allEndpoints.filter((e) => isPqcProtected(e.verdict)).length}/${allEndpoints.length} quantum-safe (${exposedEndpoints.length} needing upgrade)`,
     `- **TLS 1.2 Fallback:** ${report.apex.wire?.tls12Supported ? 'Allowed (keep only if legacy clients require it, otherwise plan phase-out)' : 'Disabled (TLS 1.3 enforced)'}`,
     `- **Email & DNS:** DNSSEC ${report.emailDns.dnssec.enabled ? (dnssecPrimaryAlg ? `signed (${dnssecPrimaryAlg.name}, Alg ${dnssecPrimaryAlg.id})` : 'signed') : 'unsigned'} · MTA-STS ${report.emailDns.mtaSts.mode ?? 'missing'} · ${report.emailDns.dkim.length} DKIM selector(s)${weakDkim.length > 0 ? ` (${weakDkim.length} needing rotation)` : ''}`,
+    ...(report.identity ? [`- **Login Tokens (OIDC/JWKS):** ${report.identity.summary}`] : []),
     '',
   );
 
@@ -169,6 +170,21 @@ export function buildAgentFixPrompt(
     if (mtaStsNeedsWork) {
       lines.push(
         `- **MTA-STS (\`_mta-sts.${report.domain}\`)** — currently \`${report.emailDns.mtaSts.mode ?? 'missing'}\`; publish \`_mta-sts.${report.domain}\` TXT + \`https://mta-sts.${report.domain}/.well-known/mta-sts.txt\` in \`mode: testing\`, verify TLS-RPT, then switch to \`mode: enforce\`.`,
+      );
+    }
+    lines.push('');
+  }
+
+  const loginIssues = (report.identity?.providers ?? []).flatMap((p) =>
+    p.keys
+      .filter((k) => k.leaksSecret || k.verdict === 'PP_26_4956_EXPOSED' || k.verdict === 'CNSA_1_INTERIM')
+      .map((k) => ({ p, k })),
+  );
+  if (loginIssues.length > 0) {
+    lines.push(`## Login Token Signing Keys (${loginIssues.length})`);
+    for (const { p, k } of loginIssues) {
+      lines.push(
+        `- \`${p.jwksUri ?? p.configUrl}\` key \`${k.kid ?? '(no kid)'}\` — ${k.algorithm}${k.alg ? ` (${k.alg})` : ''}, use=${k.use}${k.leaksSecret ? ' — **PUBLISHES SECRET KEY MATERIAL: remove from JWKS and rotate now**' : ''}${p.thirdParty ? ' (third-party issuer: vendor-managed)' : ''}`,
       );
     }
     lines.push('');
@@ -253,6 +269,28 @@ export function buildAgentFixPrompt(
     }
   }
 
+  if (loginIssues.length > 0) {
+    const leaked = loginIssues.some(({ k }) => k.leaksSecret);
+    const ownIssues = loginIssues.filter(({ p }) => !p.thirdParty);
+    instructions.push(
+      `${stepNum++}. **Rotate login-token signing keys (zero-downtime):**`,
+      ...(leaked
+        ? [
+            `   - FIRST: remove every private/secret parameter (\`d\`, \`p\`, \`q\`, \`dp\`, \`dq\`, \`qi\`, \`k\`) from the published JWKS, rotate those keys, and revoke sessions they signed.`,
+          ]
+        : []),
+      ...(ownIssues.length > 0
+        ? [
+            `   - Find where the signing keys behind ${[...new Set(ownIssues.map(({ p }) => `\`${p.jwksUri ?? p.configUrl}\``))].join(', ')} are generated or configured (identity provider settings, JWT libraries, key-rotation jobs).`,
+            `   - Publish the replacement key (ES384 / PS384 with RSA >= 3072 as the CNSA 1.0 interim; JOSE ML-DSA as the end state) in the JWKS next to the old one, switch signing after relying parties refresh their key cache, then retire the old key.`,
+          ]
+        : []),
+      ...(loginIssues.some(({ p }) => p.thirdParty)
+        ? [`   - Keys on a third-party issuer are vendor-managed: draft an ML-DSA token-signing roadmap request instead of changing code.`]
+        : []),
+    );
+  }
+
   instructions.push(
     `${stepNum++}. **Safety guardrails:** Never read, print, log, or commit private key files (\`id_*\` without \`.pub\`, \`*.key\`, \`-----BEGIN ... PRIVATE KEY-----\`). Keep diffs minimal and reviewable.`,
   );
@@ -273,6 +311,10 @@ export function buildAgentFixPrompt(
   }
   if (mtaStsNeedsWork) {
     verifyCmds.push(`curl -sS https://mta-sts.${report.domain}/.well-known/mta-sts.txt`);
+  }
+  const jwksToVerify = [...new Set(loginIssues.map(({ p }) => p.jwksUri).filter((u): u is string => Boolean(u)))];
+  for (const uri of jwksToVerify.slice(0, 2)) {
+    verifyCmds.push(`curl -sS ${uri} | jq '.keys[] | {kid, kty, crv, alg, use}'`);
   }
   verifyCmds.push(`npx quantafeed-pqc-scan domain ${report.domain}`);
   if (allWebProtected) {
@@ -438,6 +480,9 @@ export function buildSlackSummary(
     `• *Endpoints:* ${pqcSubs}/${allSubs.length} quantum-safe (${report.cdnIllusion.exposedEndpoints} exposed)`,
     `• *Email & DNSSEC:* ${VERDICT_META[report.emailDns.verdict].label} (DNSSEC ${report.emailDns.dnssec.enabled ? 'enabled' : 'disabled'}, MTA-STS ${report.emailDns.mtaSts.mode ?? 'missing'})`,
     `• *SaaS Vendors:* ${pqcVendors}/${report.saasVendors.length} quantum-safe (${report.cdnIllusion.exposedVendors} exposed)`,
+    ...(report.identity && report.identity.providers.length > 0
+      ? [`• *Login Tokens:* ${VERDICT_META[report.identity.verdict].label} — ${report.identity.summary}`]
+      : []),
   ];
 
   const mergedLocal = localAudit ?? report.localAudit;
@@ -586,6 +631,31 @@ export function buildCycloneDxCbom(
         { name: 'quantafeed:keyType', value: dk.keyType },
         { name: 'quantafeed:verdict', value: dk.verdict },
       ],
+    });
+  });
+
+  (report.identity?.providers ?? []).forEach((p, pi) => {
+    p.keys.forEach((k, ki) => {
+      components.push({
+        type: 'cryptographic-asset',
+        'bom-ref': `jwks-${pi}-${ki}`,
+        name: `JWKS ${k.kid ?? `key-${ki + 1}`} (${k.algorithm})`,
+        description: k.note,
+        cryptoProperties: {
+          assetType: 'related-crypto-material',
+          relatedCryptoMaterialProperties: {
+            type: k.leaksSecret ? 'private-key' : 'public-key',
+            state: k.leaksSecret ? 'compromised' : 'active',
+            size: k.keyBits,
+            format: 'JWK',
+          },
+        },
+        properties: [
+          { name: 'quantafeed:issuer', value: p.issuer },
+          { name: 'quantafeed:use', value: k.use },
+          { name: 'quantafeed:verdict', value: k.verdict },
+        ],
+      });
     });
   });
 

@@ -1,5 +1,6 @@
 import type {
   EmailDnsAudit,
+  IdentityTokenAudit,
   LocalAndRepoAudit,
   PqcVerdict,
   RemediationDiff,
@@ -64,7 +65,7 @@ export function friendlyHostName(host: string, domain: string): string {
 
 export interface ConstellationNode {
   id: string;
-  cluster: 'website' | 'email' | 'apps' | 'code';
+  cluster: 'website' | 'email' | 'login' | 'apps' | 'code';
   tab: ScanTab;
   label: string;
   simpleLabel: string;
@@ -211,6 +212,7 @@ export interface ScanModel {
   areaStats: {
     website: { exposed: number; total: number; pct: number };
     email: { exposed: number; total: number; pct: number };
+    login: { exposed: number; total: number; pct: number };
     apps: { exposed: number; total: number; pct: number };
     code: { exposed: number; total: number; pct: number };
   };
@@ -223,9 +225,10 @@ export function buildScanModel(params: {
   subdomains: TlsEndpointResult[];
   emailDns?: EmailDnsAudit;
   saasVendors: SaasVendorFinding[];
+  identity?: IdentityTokenAudit;
   localAudit: LocalAndRepoAudit | null;
 }): ScanModel {
-  const { domain, apex, subdomains, emailDns, saasVendors, localAudit } = params;
+  const { domain, apex, subdomains, emailDns, saasVendors, identity, localAudit } = params;
   const nodes: ConstellationNode[] = [];
 
   const endpoints = [...(apex ? [apex] : []), ...subdomains];
@@ -255,6 +258,28 @@ export function buildScanModel(params: {
       techMeta: `${row.now} · ${statusLabel(row.tone, false).toLowerCase()}`,
       simpleMeta: row.simpleNow,
       tone: row.tone,
+    });
+  }
+
+  for (const p of identity?.providers ?? []) {
+    let issuerHost = p.issuer;
+    try {
+      issuerHost = new URL(p.issuer).hostname;
+    } catch {
+      // keep the raw issuer
+    }
+    p.keys.forEach((k, i) => {
+      const tone: SummaryTone = k.leaksSecret ? 'bad' : verdictToTone(k.verdict);
+      nodes.push({
+        id: `login-${p.configUrl}-${k.kid ?? i}`,
+        cluster: 'login',
+        tab: 'login',
+        label: `${issuerHost} · ${k.kid ?? `key ${i + 1}`}`,
+        simpleLabel: p.thirdParty ? `Login key (${issuerHost})` : 'Login key',
+        techMeta: `${k.alg ?? k.algorithm} · ${k.leaksSecret ? 'secret leaked' : statusLabel(tone, false).toLowerCase()}`,
+        simpleMeta: k.leaksSecret ? 'Secret is public' : statusLabel(tone, true),
+        tone,
+      });
     });
   }
 
@@ -315,6 +340,7 @@ export function buildScanModel(params: {
 
   const webNodes = nodes.filter((n) => n.cluster === 'website');
   const emailNodes = nodes.filter((n) => n.cluster === 'email');
+  const loginNodes = nodes.filter((n) => n.cluster === 'login');
   const appNodes = nodes.filter((n) => n.cluster === 'apps');
   const codeNodes = nodes.filter((n) => n.cluster === 'code');
 
@@ -330,6 +356,7 @@ export function buildScanModel(params: {
     areaStats: {
       website: countBy(webNodes),
       email: countBy(emailNodes),
+      login: countBy(loginNodes),
       apps: countBy(appNodes),
       code: countBy(codeNodes),
     },
@@ -339,7 +366,7 @@ export function buildScanModel(params: {
 
 export interface FixChecklistItem {
   id: string;
-  area: 'Website' | 'Email' | 'Code' | 'Apps';
+  area: 'Website' | 'Email' | 'Logins' | 'Code' | 'Apps';
   areaBadge: string;
   target: string;
   simpleTitle: string;
@@ -404,6 +431,18 @@ function inferAreaAndTransition(item: RemediationDiff, domain: string): {
 } {
   const hay = `${item.title} ${item.summary} ${item.stack}`.toLowerCase();
   const host = extractCleanHost(item.title) ?? extractCleanHost(item.summary);
+  if (item.id.startsWith('identity-')) {
+    const jwksHost = item.summary.match(/`https:\/\/([^/`]+)/)?.[1] ?? domain;
+    const byId: Record<string, { now: string; changeTo: string; minutes: number }> = {
+      'identity-jwks-secret-leak': { now: 'Secret in JWKS', changeTo: 'Public keys only', minutes: 15 },
+      'identity-ecc256-signing': { now: 'ES256 / EdDSA', changeTo: 'ES384 → ML-DSA', minutes: 30 },
+      'identity-rsa-legacy-signing': { now: 'RSA-2048', changeTo: 'RSA-3072+ (PS384)', minutes: 30 },
+      'identity-classical-encryption': { now: 'RSA-OAEP / ECDH-ES', changeTo: 'P-384 → ML-KEM', minutes: 30 },
+      'identity-plan-mldsa': { now: 'P-384 / RSA-3072+', changeTo: 'ML-DSA-87', minutes: 20 },
+    };
+    const t = byId[item.id] ?? { now: 'Classical keys', changeTo: 'ML-DSA', minutes: 30 };
+    return { area: 'Logins', areaBadge: 'Logins · JWKS', target: jwksHost, ...t };
+  }
   const fileMatch = item.title.match(/([a-zA-Z0-9_./~-]+\.(?:conf|tf|ts|js|py|go|rs|cfg|yaml|yml|json|sh)(?::\d+)?)/);
   const sshMatch = item.title.match(/(~\/\.ssh\/[a-zA-Z0-9_.-]+)/);
 

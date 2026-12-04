@@ -249,6 +249,63 @@ export interface EmailDnsAudit {
 }
 
 // ---------------------------------------------------------------------------
+// Login Token Signing (OpenID Connect / OAuth JWKS)
+// ---------------------------------------------------------------------------
+
+/** What a published JWK is used for: signing login tokens, or encrypting to the server. */
+export type JwkKeyUse = 'sig' | 'enc' | 'unknown';
+
+/**
+ * One public key from an identity provider's JWKS. Never carries key material:
+ * only the algorithm, size and grading.
+ */
+export interface JwkKeyFinding {
+  kid?: string;
+  /** JWK `kty` as published (RSA, EC, OKP, AKP, oct, ...). */
+  kty: string;
+  /** JWK `alg` as published, when present (e.g. RS256, ES256, ML-DSA-65). */
+  alg?: string;
+  use: JwkKeyUse;
+  /** Human-readable key description, e.g. "RSA-2048", "ECDSA P-256", "ML-DSA-65". */
+  algorithm: string;
+  keyBits?: number;
+  curve?: string;
+  verdict: PqcVerdict;
+  severity: ExposureSeverity;
+  note: string;
+  /** True when the public JWKS leaks secret material (private RSA/EC params or a symmetric `k`). */
+  leaksSecret?: boolean;
+}
+
+/** One OpenID Connect / OAuth 2.0 authorization server discovered for the domain. */
+export interface IdentityProviderFinding {
+  /** `issuer` from the discovery document. */
+  issuer: string;
+  /** The discovery document URL that answered. */
+  configUrl: string;
+  /** True when the issuer is hosted outside the scanned domain (e.g. a managed identity provider). */
+  thirdParty: boolean;
+  jwksUri?: string;
+  /** `id_token_signing_alg_values_supported` (OIDC) or token signing algs advertised. */
+  signingAlgs: string[];
+  keys: JwkKeyFinding[];
+  verdict: PqcVerdict;
+  summary: string;
+  error?: string;
+}
+
+/** Audit of how a domain's login tokens (JWTs) are signed. */
+export interface IdentityTokenAudit {
+  domain: string;
+  /** Discovery URLs tried. */
+  urlsChecked: string[];
+  providers: IdentityProviderFinding[];
+  verdict: PqcVerdict;
+  summary: string;
+  remediations: RemediationDiff[];
+}
+
+// ---------------------------------------------------------------------------
 // SaaS Stack Discovery & CDN Illusion Analytics
 // ---------------------------------------------------------------------------
 
@@ -415,6 +472,11 @@ export interface ExposureReport {
   subdomains: TlsEndpointResult[];
   emailDns: EmailDnsAudit;
   saasVendors: SaasVendorFinding[];
+  /**
+   * How login tokens are signed (OIDC / OAuth JWKS). Optional: absent on reports
+   * produced before this check existed, or when the scan ended before it finished.
+   */
+  identity?: IdentityTokenAudit;
   localAudit?: LocalAndRepoAudit;
   priorityRemediations: RemediationDiff[];
   stats: ExposureReportStats;
@@ -447,6 +509,7 @@ export type ScanEvent =
   | { type: 'email_dns'; data: EmailDnsAudit }
   | { type: 'subdomain'; data: TlsEndpointResult }
   | { type: 'saas_vendor'; data: SaasVendorFinding }
+  | { type: 'identity'; data: IdentityTokenAudit }
   | { type: 'complete'; report: ExposureReport }
   | { type: 'error'; message: string };
 

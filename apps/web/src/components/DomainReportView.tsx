@@ -36,6 +36,7 @@ import { buildFixChecklist, buildScanModel } from '../lib/scan-model';
 import { EmailDnsTab } from './EmailDnsTab';
 import { FixPlanView } from './FixPlanView';
 import { LocalRepoPanel } from './LocalRepoPanel';
+import { LoginTokensTab } from './LoginTokensTab';
 import { ReportOverview } from './ReportOverview';
 import { SaasVendorsTab } from './SaasVendorsTab';
 import type { ScanTab } from './Sidebar';
@@ -73,6 +74,7 @@ export function collectRemediations(
     if (live.apex) live.apex.remediations.forEach(push);
     live.subdomains.forEach((s) => s.remediations.forEach(push));
     live.emailDns?.remediations.forEach(push);
+    live.identity?.remediations.forEach(push);
   }
 
   if (mergedLocal) {
@@ -146,6 +148,7 @@ export function DomainReportView({
   const subdomains = report?.subdomains ?? live.subdomains;
   const emailDns = report?.emailDns ?? live.emailDns;
   const saasVendors = report?.saasVendors ?? live.saasVendors;
+  const identity = report?.identity ?? live.identity;
 
   const remediations = useMemo(
     () => collectRemediations(live, effectiveLocal),
@@ -167,9 +170,10 @@ export function DomainReportView({
         subdomains,
         emailDns,
         saasVendors,
+        identity,
         localAudit: effectiveLocal,
       }),
-    [live.domain, live.streaming, isSimple, apex, subdomains, emailDns, saasVendors, effectiveLocal],
+    [live.domain, live.streaming, isSimple, apex, subdomains, emailDns, saasVendors, identity, effectiveLocal],
   );
 
   const scanModel = useMemo(
@@ -180,9 +184,10 @@ export function DomainReportView({
         subdomains,
         emailDns,
         saasVendors,
+        identity,
         localAudit: effectiveLocal,
       }),
-    [live.domain, apex, subdomains, emailDns, saasVendors, effectiveLocal],
+    [live.domain, apex, subdomains, emailDns, saasVendors, identity, effectiveLocal],
   );
 
   const checklist = useMemo(
@@ -221,6 +226,7 @@ export function DomainReportView({
             remediations: [],
           },
           saasVendors,
+          ...(identity ? { identity } : {}),
           localAudit: effectiveLocal ?? undefined,
           priorityRemediations: remediations,
           stats: {
@@ -275,6 +281,12 @@ export function DomainReportView({
       sub: isSimple
         ? `Email protection and domain settings for ${live.domain}.`
         : `Signing keys and mail transport for ${live.domain}.`,
+    },
+    login: {
+      title: 'Logins',
+      sub: isSimple
+        ? `The keys ${live.domain} uses to sign people in.`
+        : `Login-token signing keys published through OIDC / OAuth JWKS for ${live.domain}.`,
     },
     saas: {
       title: 'Apps you use',
@@ -520,6 +532,10 @@ export function DomainReportView({
 
       {activeTab === 'email' && (
         <EmailDnsTab emailDns={emailDns} streaming={live.streaming} />
+      )}
+
+      {activeTab === 'login' && (
+        <LoginTokensTab domain={live.domain} identity={identity} streaming={live.streaming} />
       )}
 
       {activeTab === 'saas' && (

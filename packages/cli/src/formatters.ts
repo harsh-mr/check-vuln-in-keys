@@ -442,8 +442,40 @@ export function renderDomainReport(report: ExposureReport): string {
     );
   }
 
-  // 4. Priority Fixes
-  sections.push(style.bold('4. Priority Copy-Paste Fixes'));
+  // 4. Login Token Signing (OIDC / OAuth JWKS)
+  const identity = report.identity;
+  if (identity) {
+    sections.push(style.bold(`4. Login Token Signing (${identity.providers.length} provider${identity.providers.length === 1 ? '' : 's'})`));
+    const keyRows = identity.providers.flatMap((p) =>
+      p.keys.map((k) => [
+        p.thirdParty ? `${p.issuer} (3rd party)` : p.issuer,
+        k.kid ?? style.dim('—'),
+        k.leaksSecret ? style.boldRed(`${k.algorithm} · SECRET LEAKED`) : k.algorithm,
+        k.use,
+        formatVerdict(k.verdict),
+      ]),
+    );
+    if (keyRows.length === 0) {
+      sections.push(style.dim(`  ${identity.summary}`));
+    } else {
+      sections.push(
+        renderBoxTable(
+          [
+            { header: 'Issuer', maxWidth: 30 },
+            { header: 'Key ID', maxWidth: 18 },
+            { header: 'Key', maxWidth: 24 },
+            { header: 'Use', maxWidth: 7 },
+            { header: 'Verdict', maxWidth: 18 },
+          ],
+          keyRows,
+        ),
+      );
+      sections.push(style.dim(`  ${identity.summary}`));
+    }
+  }
+
+  // 5. Priority Fixes
+  sections.push(style.bold(`${identity ? '5' : '4'}. Priority Copy-Paste Fixes`));
   sections.push(renderRemediations(report.priorityRemediations));
 
   if (report.apex.wire?.opensslReproCmd) {

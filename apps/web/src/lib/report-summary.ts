@@ -1,5 +1,6 @@
 import type {
   EmailDnsAudit,
+  IdentityTokenAudit,
   LocalAndRepoAudit,
   PqcVerdict,
   SaasVendorFinding,
@@ -12,11 +13,12 @@ import { isPqcProtected } from './verdict';
  * - "Main website" is the apex host only.
  * - "Other web addresses" are the discovered subdomains only (never the apex).
  * - "Apps you use" are third-party vendors, reported separately from your own hosts.
+ * - "Logins" are the keys that sign login tokens, found through public OIDC / OAuth metadata.
  * Every sentence and row on the report is derived from these numbers, so they can't disagree.
  */
 
-export type AreaKey = 'website' | 'addresses' | 'email' | 'apps' | 'local';
-export type AreaTab = 'tls' | 'email' | 'saas' | 'local';
+export type AreaKey = 'website' | 'addresses' | 'email' | 'login' | 'apps' | 'local';
+export type AreaTab = 'tls' | 'email' | 'login' | 'saas' | 'local';
 export type AreaTone = 'good' | 'warn' | 'bad' | 'unknown' | 'pending';
 
 export interface AreaRow {
@@ -115,6 +117,7 @@ export interface ReportSummaryInput {
   subdomains: TlsEndpointResult[];
   emailDns?: EmailDnsAudit;
   saasVendors: SaasVendorFinding[];
+  identity?: IdentityTokenAudit;
   localAudit: LocalAndRepoAudit | null;
 }
 
@@ -137,7 +140,7 @@ export interface StripSegment {
 }
 
 export interface StripRow {
-  key: 'email' | 'apps' | 'local';
+  key: 'email' | 'login' | 'apps' | 'local';
   tab: AreaTab;
   label: string;
   segments: StripSegment[];
@@ -163,7 +166,7 @@ export interface ReportSummary {
 }
 
 export function buildReportSummary(input: ReportSummaryInput): ReportSummary {
-  const { domain, streaming, isSimple, apex, subdomains, emailDns, saasVendors, localAudit } = input;
+  const { domain, streaming, isSimple, apex, subdomains, emailDns, saasVendors, identity, localAudit } = input;
   const addresses = countVerdicts(subdomains.map((s) => s.verdict));
   const apps = countVerdicts(saasVendors.map((v) => v.verdict));
   const areas: AreaRow[] = [];
@@ -263,6 +266,30 @@ export function buildReportSummary(input: ReportSummaryInput): ReportSummary {
           : 'Your domain is not signed (no DNSSEC)'
         : `DNSSEC ${emailDns.dnssec.enabled ? 'on' : 'off'} · MTA-STS ${emailDns.mtaSts.mode ?? 'none'} · ${emailDns.dkim.length} DKIM`,
       tone,
+    });
+  }
+
+  // Logins (only once a sign-in provider was found: no provider is not a problem)
+  const loginKeys = identity ? identity.providers.flatMap((p) => p.keys.map((k) => ({ p, k }))) : [];
+  const ownLoginKeys = loginKeys.filter(({ p }) => !p.thirdParty);
+  if (identity && identity.providers.length > 0) {
+    const counts = countVerdicts(loginKeys.map(({ k }) => k.verdict));
+    const leaked = loginKeys.some(({ k }) => k.leaksSecret);
+    const { status, tone } = leaked
+      ? { status: 'Secret key published', tone: 'bad' as AreaTone }
+      : counts.total === 0
+        ? { status: "Couldn't read the keys", tone: 'unknown' as AreaTone }
+        : countStatus(counts, 'keys');
+    areas.push({
+      key: 'login',
+      tab: 'login',
+      label: 'Logins',
+      status,
+      detail: isSimple
+        ? 'The keys that sign people in'
+        : `${identity.providers.length} issuer${identity.providers.length === 1 ? '' : 's'} · ${counts.total} JWKS key${counts.total === 1 ? '' : 's'}`,
+      // Keys held by a managed identity provider are their servers, not yours.
+      tone: tone === 'bad' && !leaked && ownLoginKeys.length === 0 ? 'warn' : tone,
     });
   }
 
@@ -386,6 +413,69 @@ export function buildReportSummary(input: ReportSummaryInput): ReportSummary {
       count: streaming ? 'Checking…' : '—',
       tone: streaming ? 'pending' : 'unknown',
       empty: streaming ? 'Checking…' : 'Not checked',
+    });
+  }
+
+  {
+    const outdated = loginKeys.filter(({ k }) => k.verdict === 'PP_26_4956_EXPOSED').length;
+    const leaked = loginKeys.some(({ k }) => k.leaksSecret);
+    const providers = identity?.providers.length ?? 0;
+    strips.push({
+      key: 'login',
+      tab: 'login',
+      label: 'Logins',
+      segments: loginKeys.map(({ p, k }, i) => {
+        const tone = k.leaksSecret ? 'bad' : toneForVerdict(k.verdict);
+        let host = p.issuer;
+        try {
+          host = new URL(p.issuer).hostname;
+        } catch {
+          // keep the raw issuer
+        }
+        return {
+          key: `${p.issuer}:${k.kid ?? i}`,
+          short: k.alg ?? k.algorithm,
+          title: `Login key${k.kid ? ` "${k.kid}"` : ''} on ${host} (${k.algorithm})${k.leaksSecret ? ': secret key material is public' : `: ${statusWord(tone)}`}`,
+          tone,
+        };
+      }),
+      count: !identity
+        ? streaming
+          ? 'Checking…'
+          : '—'
+        : providers === 0
+          ? 'None found'
+          : leaked
+            ? 'Secret leaked'
+            : loginKeys.length === 0
+              ? "Couldn't read"
+              : outdated > 0
+                ? `${outdated} of ${loginKeys.length} outdated`
+                : `${loginKeys.length} of ${loginKeys.length} OK`,
+      tone: !identity
+        ? streaming
+          ? 'pending'
+          : 'unknown'
+        : leaked
+          ? 'bad'
+          : outdated > 0
+            ? ownLoginKeys.some(({ k }) => k.verdict === 'PP_26_4956_EXPOSED')
+              ? 'bad'
+              : 'warn'
+            : loginKeys.some(({ k }) => k.verdict === 'CNSA_1_INTERIM')
+              ? 'warn'
+              : loginKeys.length > 0
+                ? 'good'
+                : 'unknown',
+      empty: !identity
+        ? streaming
+          ? 'Checking…'
+          : 'Not checked'
+        : providers === 0
+          ? 'No public sign-in setup found'
+          : loginKeys.length === 0
+            ? "Couldn't read the published keys"
+            : undefined,
     });
   }
 

@@ -49,12 +49,15 @@ const HUBS: Record<
   email: { x: 642, y: 102, label: 'Email', tab: 'email', startAngle: -65, sweep: 220 },
   apps: { x: 262, y: 252, label: 'Apps', tab: 'saas', startAngle: 120, sweep: 220 },
   code: { x: 636, y: 246, label: 'Code & keys', tab: 'local', startAngle: -70, sweep: 220 },
+  // Below the score: keys fan out sideways and upward so they never leave the card.
+  login: { x: 440, y: 312, label: 'Logins', tab: 'login', startAngle: 180, sweep: 180 },
 };
 
 function layoutClusterNodes(nodes: ConstellationNode[]): PositionedNode[] {
   const byCluster: Record<ConstellationNode['cluster'], ConstellationNode[]> = {
     website: [],
     email: [],
+    login: [],
     apps: [],
     code: [],
   };
@@ -159,6 +162,16 @@ export function ReportOverview({
       pct: model.areaStats.email.pct,
       tone: (model.areaStats.email.exposed > 0 ? 'bad' : 'good') as SummaryTone,
     },
+    ...(model.areaStats.login.total > 0
+      ? [
+          {
+            key: 'login',
+            label: 'Logins',
+            pct: model.areaStats.login.pct,
+            tone: (model.areaStats.login.exposed > 0 ? 'bad' : 'good') as SummaryTone,
+          },
+        ]
+      : []),
     {
       key: 'saas',
       label: 'Apps',

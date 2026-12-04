@@ -3,6 +3,7 @@ import type {
   EmailDnsAudit,
   ExposureReport,
   ExposureSeverity,
+  IdentityTokenAudit,
   LocalAndRepoAudit,
   PqcVerdict,
   SaasVendorFinding,
@@ -233,6 +234,7 @@ export interface LiveScanProgress {
   subdomains: TlsEndpointResult[];
   emailDns?: EmailDnsAudit;
   saasVendors: SaasVendorFinding[];
+  identity?: IdentityTokenAudit;
   report?: ExposureReport;
   error?: string;
 }

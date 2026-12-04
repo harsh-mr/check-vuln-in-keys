@@ -311,6 +311,16 @@ export async function runCli(argv: string[], io: CliIo = defaultIo): Promise<num
                 ),
               );
               break;
+            case 'identity':
+              io.stderr(
+                formatStreamProgressLine(
+                  'LOGIN',
+                  event.data.providers.length > 0
+                    ? `${formatVerdict(event.data.verdict)} · ${event.data.summary}`
+                    : event.data.summary,
+                ),
+              );
+              break;
           }
         }
       }
