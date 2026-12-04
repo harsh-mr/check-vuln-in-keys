@@ -53,6 +53,7 @@ export function OmniInput({
   const [value, setValue] = useState(initialValue);
   const [privateKeyBlocked, setPrivateKeyBlocked] = useState(false);
   const [copiedCmd, setCopiedCmd] = useState<string | null>(null);
+  const [showAllExamples, setShowAllExamples] = useState(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
@@ -137,6 +138,20 @@ export function OmniInput({
       window.setTimeout(() => setCopiedCmd((cur) => (cur === cmd ? null : cur)), 1600);
     }
   };
+
+  // The sample report first, then a few real sites; the rest is one click away.
+  const demoPreset = CONTRAST_PRESETS.find((p) => p.kind === 'demo_acme');
+  const primaryPresets: PresetItem[] = [
+    ...(demoPreset ? [demoPreset] : []),
+    ...CONTRAST_PRESETS.filter((p) =>
+      ['cloudflare.com', 'stripe.com', 'github.com'].includes(p.value),
+    ),
+  ];
+  const extraPresets: PresetItem[] = [
+    ...CONTRAST_PRESETS.filter((p) => !primaryPresets.includes(p)),
+    ...(isSimple ? [] : SAMPLE_PASTES),
+  ];
+  const visiblePresets = showAllExamples ? [...primaryPresets, ...extraPresets] : primaryPresets;
 
   const intentBadge =
     intent !== 'empty' && intent !== 'private_key' ? INTENT_DISPLAY[intent] : null;
@@ -264,64 +279,63 @@ export function OmniInput({
         <>
           <div className="presets-row">
             <span className="presets-label">Try:</span>
-            {CONTRAST_PRESETS.map((preset) => (
+            {visiblePresets.map((preset) => (
               <button
                 key={preset.label}
                 type="button"
-                className={`preset-chip${preset.highlighted ? ' highlighted' : ''}`}
-                title={preset.hint}
+                className={`preset-chip${preset.kind === 'demo_acme' || preset.highlighted ? ' highlighted' : ''}${
+                  preset.kind === 'paste' ? ' sample' : ''
+                }`}
+                title={
+                  preset.kind === 'paste'
+                    ? 'Runs 100% locally in your browser — zero network calls'
+                    : preset.hint
+                }
                 onClick={() => {
                   setValue(preset.value);
                   onSelectPreset(preset);
                 }}
               >
-                {preset.label}
+                {preset.kind === 'paste' && <Lock size={11} strokeWidth={1.7} />}
+                <span>{preset.kind === 'demo_acme' ? 'See a sample report' : preset.label}</span>
               </button>
             ))}
-
-            {!isSimple &&
-              SAMPLE_PASTES.map((sample) => (
-                <button
-                  key={sample.label}
-                  type="button"
-                  className="preset-chip sample"
-                  title="Runs 100% locally in your browser — zero network calls"
-                  onClick={() => {
-                    setValue(sample.value);
-                    onSelectPreset(sample);
-                  }}
-                >
-                  <Lock size={11} strokeWidth={1.7} />
-                  <span>{sample.label}</span>
-                </button>
-              ))}
+            {extraPresets.length > 0 && (
+              <button
+                type="button"
+                className="preset-more"
+                aria-expanded={showAllExamples}
+                onClick={() => setShowAllExamples((v) => !v)}
+              >
+                {showAllExamples
+                  ? 'Fewer examples'
+                  : `${extraPresets.length} more example${extraPresets.length === 1 ? '' : 's'}`}
+              </button>
+            )}
           </div>
 
-          <div className="cli-strip">
-            <div className="cli-strip-left">
-              <Terminal size={14} strokeWidth={1.7} className="cli-strip-icon" />
-              <span className="cli-strip-label">Offline CLI &amp; local repo audit:</span>
-              {(['npx quantafeed', 'npx quantafeed --ui'] as const).map((cmd) => (
-                <button
-                  key={cmd}
-                  type="button"
-                  className="cli-chip"
-                  onClick={() => handleCopyCli(cmd)}
-                  title={`Copy "${cmd}"`}
-                >
-                  <span className="prompt-char">$</span>
-                  <span>{cmd}</span>
-                  {copiedCmd === cmd ? (
-                    <Check size={12} strokeWidth={2} style={{ color: 'var(--status-cnsa2-fg)' }} />
-                  ) : (
-                    <Copy size={12} strokeWidth={1.6} style={{ color: 'var(--ink-muted)' }} />
-                  )}
-                </button>
-              ))}
-            </div>
+          <div className="cli-strip compact">
+            <Terminal size={14} strokeWidth={1.7} className="cli-strip-icon" />
+            <span className="cli-strip-label">
+              {isSimple ? 'Check your own laptop and code privately:' : 'Offline CLI & local repo audit:'}
+            </span>
+            <button
+              type="button"
+              className="cli-chip"
+              onClick={() => handleCopyCli('npx quantafeed')}
+              title='Copy "npx quantafeed" (add --ui to open the results in this app)'
+            >
+              <span className="prompt-char">$</span>
+              <span>npx quantafeed</span>
+              {copiedCmd === 'npx quantafeed' ? (
+                <Check size={12} strokeWidth={2} style={{ color: 'var(--status-cnsa2-fg)' }} />
+              ) : (
+                <Copy size={12} strokeWidth={1.6} style={{ color: 'var(--ink-muted)' }} />
+              )}
+            </button>
             <span className="drop-hint">
               <FileUp size={13} strokeWidth={1.65} />
-              <span>Drop quantafeed-report.json anywhere</span>
+              <span>or drop its JSON report here</span>
             </span>
           </div>
         </>

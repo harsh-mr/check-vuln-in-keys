@@ -16,6 +16,8 @@ interface ScorePanelProps {
   partial?: boolean;
   onCompareWith?: (benchmarkDomain: string) => void;
   onJumpToFix?: () => void;
+  /** Render only the factor breakdown and benchmark (the grade lives in ReportOverview). */
+  breakdownOnly?: boolean;
 }
 
 const GRADE_SCALE: readonly QuantumScoreResult['grade'][] = ['F', 'D', 'C', 'B', 'A', 'A+'];
@@ -32,6 +34,7 @@ export function ScorePanel({
   partial = false,
   onCompareWith,
   onJumpToFix,
+  breakdownOnly = false,
 }: ScorePanelProps) {
   const { isSimple } = useAudience();
   const [copied, setCopied] = useState(false);
@@ -76,12 +79,13 @@ export function ScorePanel({
 
   return (
     <section
-      className="score-panel"
+      className={`score-panel${breakdownOnly ? ' breakdown-only' : ''}`}
       data-tone={showScore ? score.tone : 'inconclusive'}
       aria-label={`Quantum Readiness Score for ${domain}`}
     >
       <div className="score-panel-main">
         {/* Highlighted Grade & Score Spotlight */}
+        {!breakdownOnly && (
         <div className="score-spotlight">
           <div className="score-ring-wrap">
             <svg width="116" height="116" viewBox="0 0 116 116" className="score-ring-svg">
@@ -239,6 +243,7 @@ export function ScorePanel({
             )}
           </div>
         </div>
+        )}
 
         {/* Transparent 4-Factor Breakdown */}
         <div className="score-factors-col">

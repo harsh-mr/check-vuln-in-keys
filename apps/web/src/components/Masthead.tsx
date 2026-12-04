@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
   BarChart3,
+  BookOpen,
   Columns2,
   Menu,
   Moon,
@@ -19,13 +20,14 @@ export type NavView =
   | 'github_repo'
   | 'local'
   | 'compare'
-  | 'leaderboard';
+  | 'leaderboard'
+  | 'guide';
 
 interface MastheadProps {
   activeView: NavView;
   theme: 'light' | 'dark';
   onGoHome: () => void;
-  onSelectView: (view: 'leaderboard' | 'compare') => void;
+  onSelectView: (view: 'leaderboard' | 'compare' | 'guide') => void;
   onOpenExtensionModal: () => void;
   onTriggerImportJson: () => void;
   onToggleTheme: () => void;
@@ -134,6 +136,15 @@ export function Masthead({
 
             <button
               type="button"
+              className={`nav-btn${activeView === 'guide' ? ' active' : ''}`}
+              onClick={() => onSelectView('guide')}
+            >
+              <BookOpen size={14} strokeWidth={1.65} />
+              <span className="nav-label">Why it matters</span>
+            </button>
+
+            <button
+              type="button"
               className={`nav-btn${activeView === 'compare' ? ' active' : ''}`}
               onClick={() => onSelectView('compare')}
             >
@@ -199,6 +210,15 @@ export function Masthead({
           >
             <BarChart3 size={16} strokeWidth={1.7} />
             <span>Leaderboard</span>
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className={`mobile-nav-item${activeView === 'guide' ? ' active' : ''}`}
+            onClick={() => handleMobileAction(() => onSelectView('guide'))}
+          >
+            <BookOpen size={16} strokeWidth={1.7} />
+            <span>Why it matters</span>
           </button>
           <button
             type="button"

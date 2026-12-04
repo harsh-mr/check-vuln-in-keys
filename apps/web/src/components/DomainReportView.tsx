@@ -1,19 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  AlertTriangle,
   Award,
   Bot,
   Check,
-  CheckCircle2,
   ChevronDown,
-  Clock,
   Columns2,
   Copy,
   Download,
   Printer,
   RefreshCw,
   Share2,
-  ShieldAlert,
   Square,
 } from 'lucide-react';
 import type {
@@ -31,7 +27,6 @@ import {
 } from '../lib/exporters';
 import {
   VERDICT_META,
-  buildPlainEnglishTakeaway,
   computeQuantumScore,
   deriveLiveIllusion,
   getCnsa2DaysRemaining,
@@ -39,12 +34,13 @@ import {
   type LiveScanProgress,
 } from '../lib/verdict';
 import { useAudience } from '../lib/audience';
+import { buildReportSummary } from '../lib/report-summary';
 import { DiffBlock } from './DiffBlock';
 import { EmailDnsTab } from './EmailDnsTab';
 import { FixPlaybookPanel } from './FixPlaybookPanel';
 import { LocalRepoPanel } from './LocalRepoPanel';
 import { SaasVendorsTab } from './SaasVendorsTab';
-import { ScorePanel } from './ScorePanel';
+import { ReportOverview } from './ReportOverview';
 import { TlsSubdomainsTab } from './TlsSubdomainsTab';
 import { VerdictBadge } from './VerdictBadge';
 
@@ -146,19 +142,22 @@ export function DomainReportView({
   const emailDns = report?.emailDns ?? live.emailDns;
   const saasVendors = report?.saasVendors ?? live.saasVendors;
   const quantumScore = computeQuantumScore(apex, subdomains, emailDns, saasVendors, effectiveLocal);
-  const plainTakeaway = buildPlainEnglishTakeaway(
-    live.domain,
-    illusion,
+  const summary = buildReportSummary({
+    domain: live.domain,
+    streaming: live.streaming,
+    isSimple,
     apex,
+    subdomains,
     emailDns,
     saasVendors,
-    effectiveLocal,
-  );
+    localAudit: effectiveLocal,
+  });
 
   const allEndpoints = [...(apex ? [apex] : []), ...subdomains];
   const pqcEndpoints = allEndpoints.filter((e) => isPqcProtected(e.verdict)).length;
-  const endpointPct = allEndpoints.length > 0 ? Math.round((pqcEndpoints / allEndpoints.length) * 100) : 0;
   const pqcVendors = saasVendors.filter((v) => isPqcProtected(v.verdict)).length;
+  // Simple-mode tab counts = items needing attention, matching the overview rows.
+  const outdatedEndpoints = allEndpoints.filter((e) => e.verdict === 'PP_26_4956_EXPOSED').length;
   const latestTelemetry =
     live.telemetry.length > 0 ? live.telemetry[live.telemetry.length - 1] : null;
 
@@ -210,6 +209,14 @@ export function DomainReportView({
       setAgentCopied(true);
       window.setTimeout(() => setAgentCopied(false), 1800);
     }
+  };
+
+  const actionStripRef = useRef<HTMLDivElement | null>(null);
+  const openTab = (tab: WorkspaceTab) => {
+    setActiveTab(tab);
+    window.requestAnimationFrame(() =>
+      actionStripRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
+    );
   };
 
   const handleJumpToFix = () => {
@@ -281,13 +288,7 @@ export function DomainReportView({
       <div className="report-meta-bar no-print">
         <div className="report-domain-heading">
           <h2 className="report-domain-title">{live.domain}</h2>
-          {!live.streaming && apex && quantumScore.verified && (
-            <span className="report-score-chip mono" data-tone={quantumScore.tone}>
-              <strong>{quantumScore.grade}</strong>
-              <span>{quantumScore.score}/100</span>
-            </span>
-          )}
-          {live.streaming ? (
+          {live.streaming && (
             <span className="meta-pill" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
               <span className="spinner" />
               <span>
@@ -300,13 +301,10 @@ export function DomainReportView({
                     : `SCANNING SURFACE (${subdomains.length} subs)…`}
               </span>
             </span>
-          ) : (
-            <VerdictBadge verdict={illusion.surfaceVerdict} size="lg" />
           )}
           {report?.mode === 'demo' && (
-            <span className="meta-pill accent-pill">OFFLINE SAMPLE</span>
+            <span className="meta-pill accent-pill">{isSimple ? 'Sample report' : 'OFFLINE SAMPLE'}</span>
           )}
-          {live.streaming && <span className="meta-pill accent-pill">LIVE STREAM</span>}
         </div>
         <div className="report-meta-right">
           {report && (
@@ -371,17 +369,21 @@ export function DomainReportView({
         </div>
       )}
 
-      {/* QUANTUM SAFETY SCORE (0–100 SPOTLIGHT + GRADE LADDER + 4-FACTOR BREAKDOWN + BENCHMARK) */}
-      <ScorePanel
+      {/* ONE SUMMARY: grade + one sentence + results by area (replaces the stacked score panel and split card) */}
+      <ReportOverview
         domain={live.domain}
+        summary={summary}
         score={quantumScore}
+        hasApex={Boolean(apex)}
         hasIllusion={illusion.hasIllusion}
         streaming={live.streaming}
-        hasApex={Boolean(apex)}
+        latestTelemetry={latestTelemetry ? latestTelemetry.message : null}
+        daysRemaining={daysRemaining}
         subdomainsChecked={subdomains.length}
         hasEmailDns={Boolean(emailDns)}
         vendorsChecked={saasVendors.length}
         partial={Boolean(report?.partial)}
+        onOpenTab={openTab}
         onJumpToFix={handleJumpToFix}
         onCompareWith={
           onCompareWith && report?.mode !== 'demo'
@@ -390,215 +392,8 @@ export function DomainReportView({
         }
       />
 
-      {/* UNIFIED CDN ILLUSION SPLIT CARD (Front Door vs Real Surface + Exposure Bar + Calm Takeaway) */}
-      <section className="illusion-banner" aria-label="CDN Illusion Front Door versus Full Company Surface">
-        <div className="illusion-banner-head">
-          <div
-            className={`illusion-flag ${
-              live.streaming
-                ? 'scanning'
-                : illusion.hasIllusion
-                  ? 'gap'
-                  : isPqcProtected(illusion.surfaceVerdict)
-                    ? 'aligned'
-                    : 'gap'
-            }`}
-          >
-            {live.streaming ? (
-              <>
-                <span className="spinner" />
-                <span>
-                  {isSimple
-                    ? 'CHECKING WEBSITE, SUBDOMAINS & CONNECTED APPS'
-                    : 'PROBING LIVE CRYPTOGRAPHIC SURFACE'}
-                </span>
-              </>
-            ) : illusion.hasIllusion ? (
-              <>
-                <ShieldAlert size={14} strokeWidth={1.9} />
-                <span>
-                  {isSimple
-                    ? 'THE CDN ILLUSION · HOMEPAGE SAFE, INTERNAL SYSTEMS EXPOSED'
-                    : 'THE CDN ILLUSION · EDGE-TO-SURFACE GAP DETECTED'}
-                </span>
-              </>
-            ) : isPqcProtected(illusion.surfaceVerdict) ? (
-              <>
-                <CheckCircle2 size={14} strokeWidth={1.9} />
-                <span>
-                  {isSimple
-                    ? 'PROTECTED · QUANTUM-SAFE ENCRYPTION ACTIVE'
-                    : 'SURFACE ALIGNED · POST-QUANTUM PROTECTED'}
-                </span>
-              </>
-            ) : (
-              <>
-                <AlertTriangle size={14} strokeWidth={1.9} />
-                <span>
-                  {isSimple
-                    ? 'UPGRADE RECOMMENDED · OLDER ENCRYPTION DETECTED'
-                    : 'POST-QUANTUM EXPOSURE DETECTED · NSA PP-26-4956'}
-                </span>
-              </>
-            )}
-          </div>
-
-          <div className="cnsa-countdown">
-            <Clock size={13} strokeWidth={1.7} />
-            <span>{isSimple ? '2027 Milestone:' : 'CNSA 2.0 (Jan 1, 2027):'}</span>
-            <strong className="tabular">{daysRemaining} DAYS</strong>
-          </div>
-        </div>
-
-        <div className="illusion-split">
-          {/* Left Pane: Front Door / Edge */}
-          <div className="illusion-pane">
-            <div className="illusion-pane-kicker">
-              <span>{isSimple ? 'MAIN WEBSITE (FRONT DOOR)' : 'FRONT DOOR / EDGE SURFACE'}</span>
-              {illusion.cdnDetected && (
-                <span className="meta-pill">
-                  {isSimple ? illusion.cdnDetected : `CDN: ${illusion.cdnDetected}`}
-                </span>
-              )}
-            </div>
-            <div className="illusion-pane-main">
-              {live.streaming && !apex ? (
-                <>
-                  <span className="meta-pill">CHECKING…</span>
-                  <span className="illusion-pane-label">
-                    {isSimple ? 'Testing main website lock…' : 'Negotiating TLS 1.3 handshake…'}
-                  </span>
-                </>
-              ) : (
-                <>
-                  <VerdictBadge verdict={illusion.edgeVerdict} size="lg" />
-                  <span className="illusion-pane-label">
-                    {apex?.wire?.negotiatedGroup
-                      ? apex.wire.negotiatedGroup.name
-                      : isSimple
-                        ? VERDICT_META[illusion.edgeVerdict].simpleHeadline
-                        : VERDICT_META[illusion.edgeVerdict].plain}
-                  </span>
-                  {!isSimple && apex?.wire?.negotiatedGroup && (
-                    <span className="meta-pill">{apex.wire.negotiatedGroup.hex}</span>
-                  )}
-                </>
-              )}
-            </div>
-            <p className="illusion-pane-detail">
-              {live.streaming && !apex
-                ? isSimple
-                  ? `Connecting to ${live.domain} to check quantum-safe encryption…`
-                  : `Sending raw TLS 1.3 RFC 10024 ClientHello to ${live.domain}:443…`
-                : isSimple
-                  ? VERDICT_META[illusion.edgeVerdict].simpleExplain
-                  : apex
-                    ? apex.summary
-                    : `Unable to probe ${live.domain}:443.`}
-            </p>
-          </div>
-
-          {/* Center Hairline Divider */}
-          <div className="illusion-divider" aria-hidden="true">
-            <span className="illusion-vs">VS</span>
-          </div>
-
-          {/* Right Pane: Full Company Surface */}
-          <div className="illusion-pane">
-            <div className="illusion-pane-kicker">
-              <span>{isSimple ? 'OWN WEB ADDRESSES' : 'OWN INFRASTRUCTURE SURFACE'}</span>
-              <span className="mono illusion-pane-count">
-                {live.streaming
-                  ? `SCANNING (${subdomains.length} FOUND)`
-                  : illusion.exposedEndpoints > 0
-                    ? `${illusion.exposedEndpoints} ${isSimple ? 'OLDER' : 'EXPOSED'}${
-                        illusion.exposedVendors > 0 ? ` · ${illusion.exposedVendors} 3P` : ''
-                      }`
-                    : illusion.exposedVendors > 0
-                      ? `0 OWN · ${illusion.exposedVendors} 3P NOTE`
-                      : '0 EXPOSED'}
-              </span>
-            </div>
-            <div className="illusion-pane-main">
-              {live.streaming ? (
-                <>
-                  <span className="meta-pill">DISCOVERING…</span>
-                  <span className="illusion-pane-label">
-                    {isSimple ? 'Checking subdomains & connected apps…' : 'Enumerating subdomains & SaaS stack…'}
-                  </span>
-                </>
-              ) : (
-                <>
-                  <VerdictBadge verdict={illusion.surfaceVerdict} size="lg" />
-                  <span className="illusion-pane-label">
-                    {isSimple
-                      ? VERDICT_META[illusion.surfaceVerdict].simpleHeadline
-                      : VERDICT_META[illusion.surfaceVerdict].plain}
-                  </span>
-                </>
-              )}
-            </div>
-
-            {!live.streaming && allEndpoints.length > 0 && (
-              <div className="surface-meter" aria-label={`${pqcEndpoints} of ${allEndpoints.length} checked addresses quantum-safe`}>
-                <div className="surface-meter-track">
-                  <div
-                    className="surface-meter-fill"
-                    style={{
-                      width: `${endpointPct}%`,
-                      background:
-                        endpointPct >= 85
-                          ? 'var(--status-cnsa2-fg)'
-                          : endpointPct >= 50
-                            ? 'var(--status-interim-fg)'
-                            : 'var(--status-exposed-fg)',
-                    }}
-                  />
-                </div>
-                <span className="surface-meter-label mono">
-                  {pqcEndpoints}/{allEndpoints.length} addresses PQC
-                  {saasVendors.length > 0 ? ` · ${pqcVendors}/${saasVendors.length} apps` : ''}
-                  {effectiveLocal ? ` · ${effectiveLocal.codeFindings.length} local findings` : ''}
-                </span>
-              </div>
-            )}
-
-            <p className="illusion-pane-detail">
-              {live.streaming
-                ? isSimple
-                  ? `Scanning hidden subdomains (api, auth, mail) and third-party services for ${live.domain}…`
-                  : `Running parallel CT subdomain discovery, DNSSEC/DKIM, and SaaS vendor probes for ${live.domain}…`
-                : isSimple
-                  ? plainTakeaway.headline
-                  : illusion.headline}
-            </p>
-          </div>
-        </div>
-
-        {/* Concise Reassurance Footer in Simple Mode (settled after scan finishes) */}
-        {isSimple && apex && !live.streaming && (
-          <div className="illusion-reassurance">
-            <span>{plainTakeaway.reassurance}</span>
-          </div>
-        )}
-
-        {live.streaming && (
-          <div className="telemetry-bar" aria-live="polite">
-            <div className="telemetry-left">
-              <span className="spinner" />
-              <span className="telemetry-msg">
-                {latestTelemetry
-                  ? `[${latestTelemetry.ts.slice(11, 19)}] ${latestTelemetry.message}`
-                  : `Streaming live checks for ${live.domain}…`}
-              </span>
-            </div>
-            <span className="mono">{live.telemetry.length} events</span>
-          </div>
-        )}
-      </section>
-
       {/* UNIFIED STICKY WORKSPACE TABS & COMPACT EXPORT BAR (single clean row on desktop) */}
-      <div className="action-strip no-print">
+      <div className="action-strip no-print" ref={actionStripRef}>
         <div className="tab-bar" role="tablist" aria-label="Report sections">
           <button
             type="button"
@@ -607,7 +402,7 @@ export function DomainReportView({
             className={`tab-btn${activeTab === 'fix_first' ? ' active' : ''}`}
             onClick={() => setActiveTab('fix_first')}
           >
-            <span>{isSimple ? 'What To Fix First' : 'Fix First'}</span>
+            <span>{isSimple ? 'What to fix' : 'Fix First'}</span>
             <span className={`tab-count${remediations.length > 0 ? ' warn' : ''}`}>
               {remediations.length}
             </span>
@@ -620,9 +415,13 @@ export function DomainReportView({
             className={`tab-btn${activeTab === 'tls' ? ' active' : ''}`}
             onClick={() => setActiveTab('tls')}
           >
-            <span>{isSimple ? 'Websites' : 'TLS & Subdomains'}</span>
+            <span>{isSimple ? 'Web addresses' : 'TLS & Subdomains'}</span>
             <span className="tab-count">
-              {allEndpoints.length > 0 ? `${pqcEndpoints}/${allEndpoints.length}` : '0'}
+              {isSimple
+                ? outdatedEndpoints
+                : allEndpoints.length > 0
+                  ? `${pqcEndpoints}/${allEndpoints.length}`
+                  : '0'}
             </span>
           </button>
 
@@ -633,7 +432,7 @@ export function DomainReportView({
             className={`tab-btn${activeTab === 'email' ? ' active' : ''}`}
             onClick={() => setActiveTab('email')}
           >
-            <span>{isSimple ? 'Email & DNS' : 'Email & DNSSEC'}</span>
+            <span>{isSimple ? 'Email' : 'Email & DNSSEC'}</span>
             <span className="tab-count">{emailStatusLabel}</span>
           </button>
 
@@ -644,9 +443,13 @@ export function DomainReportView({
             className={`tab-btn${activeTab === 'saas' ? ' active' : ''}`}
             onClick={() => setActiveTab('saas')}
           >
-            <span>{isSimple ? 'Connected Apps' : 'SaaS Vendors'}</span>
+            <span>{isSimple ? 'Apps you use' : 'SaaS Vendors'}</span>
             <span className="tab-count">
-              {saasVendors.length > 0 ? `${pqcVendors}/${saasVendors.length}` : '0'}
+              {isSimple
+                ? summary.apps.outdated + summary.apps.stopgap
+                : saasVendors.length > 0
+                  ? `${pqcVendors}/${saasVendors.length}`
+                  : '0'}
             </span>
           </button>
 
@@ -657,7 +460,7 @@ export function DomainReportView({
             className={`tab-btn${activeTab === 'local' ? ' active' : ''}`}
             onClick={() => setActiveTab('local')}
           >
-            <span>{isSimple ? 'Laptop & Code' : 'Local & Repo'}</span>
+            <span>{isSimple ? 'Laptop and code' : 'Local & Repo'}</span>
             <span className="tab-count">
               {effectiveLocal
                 ? effectiveLocal.codeFindings.length + effectiveLocal.sshKeys.length

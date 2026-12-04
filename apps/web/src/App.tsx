@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react';
 import {
   FolderGit2,
-  Layers,
-  MailCheck,
   ShieldCheck,
   Terminal,
 } from 'lucide-react';
@@ -31,6 +29,7 @@ import { DomainReportView } from './components/DomainReportView';
 import { DropOverlay } from './components/DropOverlay';
 import { ExtensionModal } from './components/ExtensionModal';
 import { GithubUserView } from './components/GithubUserView';
+import { HomeDoorExample } from './components/HomeDoorExample';
 import { LeaderboardView } from './components/LeaderboardView';
 import { LocalRepoPanel } from './components/LocalRepoPanel';
 import { Masthead, type NavView } from './components/Masthead';
@@ -146,6 +145,12 @@ export function App() {
       title = 'Top Sites Post-Quantum & CDN Illusion Benchmarks — QuantaFeed';
       description =
         'Benchmark how major global sites handle RFC 10024 TLS 1.3 ML-KEM across their apex homepage, subdomains, and email infrastructure.';
+      canonical = `${baseOrigin}/?view=leaderboard`;
+    } else if (view === 'guide') {
+      title = 'Why Post-Quantum Encryption Matters — NSA PP-26-4956 Guide — QuantaFeed';
+      description =
+        'Plain-English and technical breakdown of NSA Advisory PP-26-4956 (Dec 2, 2026): flagged 256-bit ECC algorithms, six immediate upgrade actions, and 2027–2035 CNSA 2.0 deadlines.';
+      canonical = `${baseOrigin}/?view=guide`;
     } else if (view === 'github_user' && ghUser.username) {
       title = `@${ghUser.username} GitHub SSH Keys Quantum Audit — QuantaFeed`;
       description = `NSA PP-26-4956 post-quantum audit of public SSH keys published by GitHub user @${ghUser.username}.`;
@@ -193,6 +198,9 @@ export function App() {
   const updateUrlQuery = useCallback((params: Record<string, string | null>) => {
     try {
       const url = new URL(window.location.href);
+      if (!('view' in params)) {
+        url.searchParams.delete('view');
+      }
       for (const [k, v] of Object.entries(params)) {
         if (v === null) url.searchParams.delete(k);
         else url.searchParams.set(k, v);
@@ -527,7 +535,7 @@ export function App() {
     };
   }, [processImportedFile]);
 
-  // Initial mount: auto-preload (`npx quantafeed --ui`) AND handle query params (`?domain=`, `?repo=`, `?user=`, `?compare=`)
+  // Initial mount: auto-preload (`npx quantafeed --ui`) AND handle query params (`?domain=`, `?repo=`, `?user=`, `?compare=`, `?view=`)
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const domainParam = params.get('domain');
@@ -535,6 +543,7 @@ export function App() {
     const repoParam = params.get('repo');
     const userParam = params.get('user');
     const compareParam = params.get('compare');
+    const viewParam = params.get('view');
 
     let handledRoute = false;
     if (domainParam) {
@@ -559,6 +568,9 @@ export function App() {
         autoRun: true,
       });
       setView('compare');
+    } else if (viewParam === 'guide' || viewParam === 'leaderboard') {
+      handledRoute = true;
+      setView(viewParam);
     }
 
     // Check /api/local-preload seamlessly (populates Layer 2 when launched via `npx quantafeed --ui`)
@@ -577,6 +589,7 @@ export function App() {
       const r = next.get('repo');
       const u = next.get('user');
       const cmp = next.get('compare');
+      const v = next.get('view');
 
       if (d) {
         if (isDemo && normalizeHostDisplay(d) === 'acme.example') void loadDemoAcme();
@@ -589,6 +602,9 @@ export function App() {
         const [a, b] = cmp.split(',');
         setCompareSeed({ left: a || 'cloudflare.com', right: b || 'github.com', autoRun: true });
         setView('compare');
+      } else if (v === 'guide' || v === 'leaderboard') {
+        stopActiveStream();
+        setView(v);
       } else {
         stopActiveStream();
         setView('home');
@@ -618,11 +634,24 @@ export function App() {
         onGoHome={() => {
           stopActiveStream();
           setView('home');
-          updateUrlQuery({ domain: null, demo: null, repo: null, user: null, compare: null });
+          updateUrlQuery({ domain: null, demo: null, repo: null, user: null, compare: null, view: null });
         }}
         onSelectView={(target) => {
           stopActiveStream();
           setView(target);
+          if (target === 'guide' || target === 'leaderboard') {
+            updateUrlQuery({ domain: null, demo: null, repo: null, user: null, compare: null, view: target });
+          } else if (target === 'compare') {
+            updateUrlQuery({
+              compare: `${compareSeed.left},${compareSeed.right}`,
+              domain: null,
+              demo: null,
+              repo: null,
+              user: null,
+              view: null,
+            });
+          }
+          window.scrollTo({ top: 0 });
         }}
         onOpenExtensionModal={() => setExtModalOpen(true)}
         onTriggerImportJson={() => fileInputRef.current?.click()}
@@ -654,83 +683,28 @@ export function App() {
         {/* HOME LANDING OVERVIEW */}
         {view === 'home' && (
           <section className="landing-overview" aria-label="Audit coverage overview">
-            {isSimple ? (
-              <div className="landing-grid">
-                <div className="landing-column">
-                  <div className="landing-col-head">
-                    <Layers size={15} strokeWidth={1.8} className="landing-col-icon" aria-hidden="true" />
-                    <h2 className="landing-col-title">See past a green homepage</h2>
-                  </div>
-                  <p className="landing-col-desc">
-                    Sites often look safe behind a CDN like Cloudflare while login portals, APIs,
-                    and mail servers still run older 256-bit locks behind the scenes.
-                  </p>
-                </div>
-
-                <div className="landing-column">
-                  <div className="landing-col-head">
-                    <MailCheck size={15} strokeWidth={1.8} className="landing-col-icon" aria-hidden="true" />
-                    <h2 className="landing-col-title">Audit email &amp; connected apps</h2>
-                  </div>
-                  <p className="landing-col-desc">
-                    Maps your DNSSEC, email transport, and third-party vendors (Google, Microsoft,
-                    Stripe, GitHub) with 1-click vendor upgrade emails.
-                  </p>
-                </div>
-
-                <div className="landing-column">
-                  <div className="landing-col-head">
-                    <Terminal size={15} strokeWidth={1.8} className="landing-col-icon" aria-hidden="true" />
-                    <h2 className="landing-col-title">Plain English &amp; copy-paste patches</h2>
-                  </div>
-                  <p className="landing-col-desc">
-                    Clear 0–100 score for executives, plus raw TLS wire proofs and ready-to-apply
-                    Nginx, Terraform, and WireGuard patches for engineering.
-                  </p>
-                </div>
-              </div>
-            ) : (
-              <div className="landing-grid">
-                <div className="landing-column">
-                  <div className="landing-col-head">
-                    <Layers size={15} strokeWidth={1.8} className="landing-col-icon" aria-hidden="true" />
-                    <h2 className="landing-col-title">Expose the CDN Illusion</h2>
-                  </div>
-                  <p className="landing-col-desc">
-                    Raw TLS 1.3 RFC 10024 ClientHello probes inspect{' '}
-                    <span className="mono">0x11ec X25519MLKEM768</span>,{' '}
-                    <span className="mono">0x11ed</span>, and{' '}
-                    <span className="mono">0x0202 MLKEM1024</span> across apex, CT subdomains, and
-                    X.509 chains.
-                  </p>
-                </div>
-
-                <div className="landing-column">
-                  <div className="landing-col-head">
-                    <MailCheck size={15} strokeWidth={1.8} className="landing-col-icon" aria-hidden="true" />
-                    <h2 className="landing-col-title">DNSSEC, MX &amp; Vendor Stack</h2>
-                  </div>
-                  <p className="landing-col-desc">
-                    Audits DNSSEC <span className="mono">DNSKEY</span> algorithms, MTA-STS, DANE,
-                    DKIM key sizes, and passive SaaS operational endpoints with PP-26-4956 drafts.
-                  </p>
-                </div>
-
-                <div className="landing-column">
-                  <div className="landing-col-head">
-                    <Terminal size={15} strokeWidth={1.8} className="landing-col-icon" aria-hidden="true" />
-                    <h2 className="landing-col-title">CLI, Repos &amp; Local Key Shield</h2>
-                  </div>
-                  <p className="landing-col-desc">
-                    Pair <span className="mono">npx quantafeed</span> via JSON drop or{' '}
-                    <span className="mono">--sync</span> SSE, audit public GitHub repos, or inspect
-                    JWTs, SSH pubkeys, and WireGuard configs 100% locally.
-                  </p>
-                </div>
-              </div>
-            )}
+            <HomeDoorExample />
 
             <NsaAdvisoryGuide
+              variant="home"
+              daysRemaining={daysRemaining}
+              onScanExample={(domain) => startDomainScan(domain, false)}
+              onCompareDomains={(a, b) => openCompare(a, b)}
+              onOpenDemo={() => void loadDemoAcme()}
+              onOpenGuide={() => {
+                setView('guide');
+                updateUrlQuery({ domain: null, demo: null, repo: null, user: null, compare: null, view: 'guide' });
+                window.scrollTo({ top: 0 });
+              }}
+            />
+          </section>
+        )}
+
+        {/* WHY IT MATTERS: the full advisory explainer, moved off the home page */}
+        {view === 'guide' && (
+          <section aria-label="Why post-quantum encryption matters now">
+            <NsaAdvisoryGuide
+              variant="guide"
               daysRemaining={daysRemaining}
               onScanExample={(domain) => startDomainScan(domain, false)}
               onCompareDomains={(a, b) => openCompare(a, b)}

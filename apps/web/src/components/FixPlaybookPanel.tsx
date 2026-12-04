@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   Bot,
   Check,
@@ -269,6 +269,18 @@ export function FixPlaybookPanel({
   );
   const [agentCopied, setAgentCopied] = useState(false);
   const [showPromptPreview, setShowPromptPreview] = useState(false);
+  // Simple mode: recipes start collapsed (they are full server configs); Technical: open.
+  const [recipesOpen, setRecipesOpen] = useState<boolean | null>(null);
+  const showRecipes = recipesOpen ?? !isSimple;
+  const recipePanelRef = useRef<HTMLDivElement | null>(null);
+
+  const openRecipe = (stack: StackId) => {
+    setSelectedStack(stack);
+    setRecipesOpen(true);
+    window.requestAnimationFrame(() =>
+      recipePanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
+    );
+  };
 
   const agentPrompt = useMemo(
     () => buildAgentFixPrompt(report, score, localAudit),
@@ -452,7 +464,7 @@ export function FixPlaybookPanel({
                   <button
                     type="button"
                     className="quick-win-jump mono"
-                    onClick={() => setSelectedStack(step.targetStack!)}
+                    onClick={() => openRecipe(step.targetStack!)}
                   >
                     Show {STACK_RECIPES.find((r) => r.id === step.targetStack)?.label} config ↓
                   </button>
@@ -474,19 +486,39 @@ export function FixPlaybookPanel({
       </div>
 
       {/* 3. INTERACTIVE COPY-PASTE STACK RECIPES */}
-      <div className="stack-recipe-panel">
+      <div className={`stack-recipe-panel${showRecipes ? '' : ' collapsed'}`} ref={recipePanelRef}>
         <div className="stack-recipe-head">
           <div>
             <div className="stack-recipe-kicker mono">
               <Wrench size={12} strokeWidth={1.7} />
-              <span>SELF-SERVE FIX RECIPES · PICK YOUR SERVER OR CLOUD</span>
+              <span>
+                {isSimple
+                  ? 'DO IT YOURSELF · SETUP INSTRUCTIONS FOR YOUR SERVER OR CLOUD'
+                  : 'SELF-SERVE FIX RECIPES · PICK YOUR SERVER OR CLOUD'}
+              </span>
             </div>
             <div className="stack-recipe-sub">
               {isSimple ? activeRecipe.simpleSummary : activeRecipe.techSummary}
             </div>
           </div>
-          <span className="meta-pill">{activeRecipe.minVersion}</span>
+          {showRecipes ? (
+            <span className="meta-pill">{activeRecipe.minVersion}</span>
+          ) : null}
+          {isSimple && (
+            <button
+              type="button"
+              className="btn btn-xs no-print"
+              aria-expanded={showRecipes}
+              onClick={() => setRecipesOpen(!showRecipes)}
+            >
+              {showRecipes ? <ChevronUp size={12} strokeWidth={1.8} /> : <ChevronDown size={12} strokeWidth={1.8} />}
+              <span>{showRecipes ? 'Hide instructions' : `Show ${activeRecipe.label} instructions`}</span>
+            </button>
+          )}
         </div>
+
+        {showRecipes && (
+        <>
 
         <div className="stack-tabs" role="tablist" aria-label="Choose infrastructure stack">
           {STACK_RECIPES.map((r) => (
@@ -531,6 +563,8 @@ export function FixPlaybookPanel({
             className="btn btn-xs"
           />
         </div>
+        </>
+        )}
       </div>
     </section>
   );
