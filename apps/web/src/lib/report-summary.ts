@@ -433,7 +433,7 @@ export function buildReportSummary(input: ReportSummaryInput): ReportSummary {
           // keep the raw issuer
         }
         return {
-          key: `${p.issuer}:${k.kid ?? i}`,
+          key: `${p.configUrl}:${i}:${k.kid ?? ""}`,
           short: k.alg ?? k.algorithm,
           title: `Login key${k.kid ? ` "${k.kid}"` : ''} on ${host} (${k.algorithm})${k.leaksSecret ? ': secret key material is public' : `: ${statusWord(tone)}`}`,
           tone,

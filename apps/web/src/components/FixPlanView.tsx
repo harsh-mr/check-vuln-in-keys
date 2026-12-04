@@ -354,6 +354,15 @@ export function FixPlanView({
                           </span>
                           <span className="fix-gain-pts mono tabular">+{item.points}</span>
                         </>
+                      ) : item.unscored ? (
+                        <span
+                          className={`fix-gain-optional is-trans-${item.tone}`}
+                          title="Login-token keys are not part of the quantum score yet, so this fix shows no points."
+                        >
+                          {item.tone === 'bad'
+                            ? isSimple ? 'Fix now' : 'Not scored · fix now'
+                            : isSimple ? 'Plan ahead' : 'Not scored'}
+                        </span>
                       ) : (
                         <span className="fix-gain-optional">
                           {isSimple ? 'Optional' : 'Hardening'}

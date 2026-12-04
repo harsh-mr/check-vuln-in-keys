@@ -92,11 +92,61 @@ export interface SimpleFixMeta {
  * Simple-mode categories that never contradict green quantum-safe hosts and
  * collapse duplicate host findings cleanly.
  */
+type LoginFixMeta = Omit<SimpleFixMeta, 'target' | 'priority'> & { priority?: SimpleFixMeta['priority'] };
+
+function classifyLoginFinding(id: string): LoginFixMeta | null {
+  switch (id) {
+    case 'identity-jwks-secret-leak':
+      return {
+        groupKey: 'login_secret_leak',
+        title: 'Take down the published secret login key',
+        pluralTitle: () => 'Take down the published secret login keys',
+        summary: 'The public list of login keys includes a secret one. Anyone could use it to log in as any user today.',
+        priority: { label: 'Fix first', tone: 'bad' },
+      };
+    case 'identity-ecc256-signing':
+    case 'identity-rsa-legacy-signing':
+      return {
+        groupKey: 'login_signing',
+        title: 'Upgrade the keys that sign logins',
+        pluralTitle: () => 'Upgrade the keys that sign logins',
+        summary: 'The keys that vouch for each login could be copied by a future quantum computer to fake logins.',
+      };
+    case 'identity-classical-encryption':
+      return {
+        groupKey: 'login_encryption',
+        title: 'Upgrade the keys that protect login tokens',
+        pluralTitle: () => 'Upgrade the keys that protect login tokens',
+        summary: 'Login tokens locked with these keys could be recorded now and opened later.',
+      };
+    case 'identity-plan-mldsa':
+      return {
+        groupKey: 'login_plan',
+        title: 'Plan quantum-safe login signing',
+        pluralTitle: () => 'Plan quantum-safe login signing',
+        summary: 'Login keys are strong for now; plan the move to quantum-safe signing.',
+      };
+    default:
+      return null;
+  }
+}
+
 export function classifySimpleFinding(item: RemediationDiff, domain: string): SimpleFixMeta {
   const hay = `${item.title} ${item.summary} ${item.stack}`.toLowerCase();
   const host = extractHost(item.title) ?? extractHost(item.summary);
   const shortHost = shortTargetLabel(host, domain);
   const basePriority = SIMPLE_PRIORITY[item.clock];
+
+  // 0. Published login-token keys (OIDC / JWKS). Matched by id so they never mix
+  // with code-scan JWT findings and always stay in the Logins area.
+  const login = classifyLoginFinding(item.id);
+  if (login) {
+    return {
+      ...login,
+      target: shortHost,
+      priority: login.priority ?? basePriority,
+    };
+  }
 
   // 1. Optional government-grade upgrade on an already-protected hybrid host
   if (item.verdict === 'RFC_10024_HYBRID' || (/already protects|strict national security|ml-kem-1024/.test(hay) && item.severity === 'info')) {
@@ -179,17 +229,7 @@ export function classifySimpleFinding(item: RemediationDiff, domain: string): Si
     };
   }
 
-  // 6. Login tokens / JWT
-  if (item.id === 'identity-jwks-secret-leak') {
-    return {
-      groupKey: 'login_secret_leak',
-      title: 'Take down the published secret login key',
-      pluralTitle: () => 'Take down the published secret login keys',
-      summary: 'The public list of login keys includes a secret one. Anyone could use it to log in as any user today.',
-      target: shortHost,
-      priority: { label: 'Fix first', tone: 'bad' },
-    };
-  }
+  // 6. Login tokens / JWT found in code (published JWKS keys are handled at the top)
   if (/jwt|es256|rs256|hs256|token/.test(hay)) {
     return {
       groupKey: 'jwt_signing',

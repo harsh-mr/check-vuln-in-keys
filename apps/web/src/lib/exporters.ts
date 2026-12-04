@@ -32,6 +32,15 @@ export async function copyToClipboard(text: string): Promise<boolean> {
   }
 }
 
+/**
+ * POSIX single-quoting for values that came from a scanned site (e.g. a JWKS URL)
+ * and are pasted into a shell. Core already rejects unsafe URLs; imported reports
+ * are not re-checked, so quote anyway.
+ */
+function shellQuote(value: string): string {
+  return `'${value.replace(/'/g, `'\\''`)}'`;
+}
+
 export function downloadJson(filename: string, payload: unknown): void {
   const blob = new Blob([JSON.stringify(payload, null, 2)], {
     type: 'application/json;charset=utf-8',
@@ -314,7 +323,7 @@ export function buildAgentFixPrompt(
   }
   const jwksToVerify = [...new Set(loginIssues.map(({ p }) => p.jwksUri).filter((u): u is string => Boolean(u)))];
   for (const uri of jwksToVerify.slice(0, 2)) {
-    verifyCmds.push(`curl -sS ${uri} | jq '.keys[] | {kid, kty, crv, alg, use}'`);
+    verifyCmds.push(`curl -sS ${shellQuote(uri)} | jq '.keys[] | {kid, kty, crv, alg, use}'`);
   }
   verifyCmds.push(`npx quantafeed-pqc-scan domain ${report.domain}`);
   if (allWebProtected) {

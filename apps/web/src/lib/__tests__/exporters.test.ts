@@ -55,7 +55,7 @@ describe('AI coding agent fix prompts', () => {
     expect(prompt).toContain('## Login Token Signing Keys (2)');
     expect(prompt).toContain('key `acme-2026-06` — ECDSA P-256 (ES256)');
     expect(prompt).toContain('**Rotate login-token signing keys (zero-downtime):**');
-    expect(prompt).toContain("curl -sS https://auth.acme.example/oauth2/jwks | jq");
+    expect(prompt).toContain("curl -sS 'https://auth.acme.example/oauth2/jwks' | jq");
     // No secret leaks in the sample: the take-down step must not appear
     expect(prompt).not.toContain('remove every private/secret parameter');
   });

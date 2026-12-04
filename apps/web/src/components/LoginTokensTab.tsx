@@ -114,7 +114,7 @@ export function LoginTokensTab({ domain, identity, streaming }: LoginTokensTabPr
       const tone: SummaryTone = key.leaksSecret ? 'bad' : verdictToTone(key.verdict);
       const remId = remediationIdFor(key);
       return {
-        id: `${provider.configUrl}#${key.kid ?? index}`,
+        id: `${provider.configUrl}#${index}:${key.kid ?? ""}`,
         provider,
         issuerHost: hostOf(provider.issuer),
         key,

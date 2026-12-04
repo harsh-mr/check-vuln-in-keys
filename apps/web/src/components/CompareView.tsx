@@ -129,6 +129,7 @@ export function CompareView({
         subdomains: result.left.subdomains,
         emailDns: result.left.emailDns,
         saasVendors: result.left.saasVendors,
+        identity: result.left.identity,
         localAudit: result.left.localAudit ?? null,
       })
     : null;
@@ -139,6 +140,7 @@ export function CompareView({
         subdomains: result.right.subdomains,
         emailDns: result.right.emailDns,
         saasVendors: result.right.saasVendors,
+        identity: result.right.identity,
         localAudit: result.right.localAudit ?? null,
       })
     : null;

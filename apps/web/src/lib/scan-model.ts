@@ -271,7 +271,7 @@ export function buildScanModel(params: {
     p.keys.forEach((k, i) => {
       const tone: SummaryTone = k.leaksSecret ? 'bad' : verdictToTone(k.verdict);
       nodes.push({
-        id: `login-${p.configUrl}-${k.kid ?? i}`,
+        id: `login-${p.configUrl}-${i}-${k.kid ?? ""}`,
         cluster: 'login',
         tab: 'login',
         label: `${issuerHost} · ${k.kid ?? `key ${i + 1}`}`,
@@ -376,6 +376,11 @@ export interface FixChecklistItem {
   simpleNow: string;
   simpleChangeTo: string;
   points: number;
+  /**
+   * True for fixes outside the quantum score (login tokens today). They show 0
+   * points but are not optional: the plan labels them by urgency instead.
+   */
+  unscored?: boolean;
   minutes: number;
   tone: SummaryTone;
   patchText: string;
@@ -408,6 +413,14 @@ function simpleTransitionFor(groupKey: string, tone: SummaryTone): { now: string
       return { now: 'Single lock', changeTo: 'Add backup key' };
     case 'jwt_signing':
       return { now: 'Older session lock', changeTo: 'Stronger lock' };
+    case 'login_secret_leak':
+      return { now: 'Secret key public', changeTo: 'Take down + replace' };
+    case 'login_signing':
+      return { now: 'Older login key', changeTo: 'Stronger key' };
+    case 'login_encryption':
+      return { now: 'Older token lock', changeTo: 'Stronger lock' };
+    case 'login_plan':
+      return { now: 'Interim login key', changeTo: 'Quantum-safe later' };
     case 'cert_staged':
       return { now: 'Safe today', changeTo: 'Future rollout' };
     case 'cnsa2_optional':
@@ -557,6 +570,11 @@ function inferAreaAndTransition(item: RemediationDiff, domain: string): {
   };
 }
 
+/** Login-token fixes are not part of the quantum score (yet), so they earn no points. */
+function isUnscored(item: RemediationDiff): boolean {
+  return item.id.startsWith('identity-');
+}
+
 export function buildFixChecklist(
   remediations: RemediationDiff[],
   domain: string,
@@ -567,7 +585,9 @@ export function buildFixChecklist(
 
   if (isSimple) {
     const groups = groupSimpleRemediations(remediations, domain);
-    const actionable = groups.filter((g) => g.meta.priority.tone !== 'unknown' && g.meta.priority.tone !== 'good');
+    const actionable = groups.filter(
+      (g) => g.meta.priority.tone !== 'unknown' && g.meta.priority.tone !== 'good' && !isUnscored(g.items[0]!),
+    );
     const totalWeight = actionable.reduce(
       (acc, g) => acc + (g.meta.priority.tone === 'bad' ? 3 : 1.5),
       0,
@@ -576,10 +596,11 @@ export function buildFixChecklist(
     return groups.map((g) => {
       const primary = g.items[0]!;
       const inferred = inferAreaAndTransition(primary, domain);
+      const unscored = isUnscored(primary);
       const isOptional = g.meta.priority.tone === 'unknown' || g.meta.priority.tone === 'good';
       const weight = g.meta.priority.tone === 'bad' ? 3 : 1.5;
       const pts =
-        isOptional || totalWeight === 0 || maxHeadroom === 0
+        unscored || isOptional || totalWeight === 0 || maxHeadroom === 0
           ? 0
           : Math.max(1, Math.round((weight / totalWeight) * maxHeadroom));
       const title =
@@ -597,6 +618,7 @@ export function buildFixChecklist(
         simpleNow: trans.now,
         simpleChangeTo: trans.changeTo,
         points: pts,
+        ...(unscored ? { unscored } : {}),
         minutes: Math.min(30, inferred.minutes + Math.max(0, g.items.length - 1) * 2),
         tone: g.meta.priority.tone,
         patchText: primary.after ?? primary.command ?? primary.summary,
@@ -610,9 +632,10 @@ export function buildFixChecklist(
   const raw = remediations.map((item) => {
     const inferred = inferAreaAndTransition(item, domain);
     const meta = classifySimpleFinding(item, domain);
+    const unscored = isUnscored(item);
     const isOptional = item.severity === 'info' || item.verdict === 'RFC_10024_HYBRID';
     const weight =
-      isOptional
+      isOptional || unscored
         ? 0
         : item.severity === 'critical'
           ? 4
@@ -621,14 +644,14 @@ export function buildFixChecklist(
             : item.severity === 'medium'
               ? 1.5
               : 0.5;
-    return { item, inferred, meta, isOptional, weight };
+    return { item, inferred, meta, isOptional, unscored, weight };
   });
 
   const totalWeight = raw.reduce((s, r) => s + r.weight, 0);
 
-  return raw.map(({ item, inferred, meta, isOptional, weight }) => {
+  return raw.map(({ item, inferred, meta, isOptional, unscored, weight }) => {
     const pts =
-      isOptional || totalWeight === 0 || maxHeadroom === 0
+      unscored || isOptional || totalWeight === 0 || maxHeadroom === 0
         ? 0
         : Math.max(1, Math.round((weight / totalWeight) * maxHeadroom));
     return {
@@ -643,6 +666,7 @@ export function buildFixChecklist(
       simpleNow: 'Older lock',
       simpleChangeTo: 'Quantum-safe',
       points: pts,
+      ...(unscored ? { unscored } : {}),
       minutes: inferred.minutes,
       tone: meta.priority.tone,
       patchText: item.after ?? item.command ?? item.summary,

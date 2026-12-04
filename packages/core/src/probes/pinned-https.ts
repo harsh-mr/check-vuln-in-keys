@@ -12,7 +12,7 @@
 
 import * as https from 'node:https';
 import type { LookupFunction } from 'node:net';
-import { validatePublicHostname } from './ssrf-guard.js';
+import { SsrfBlockedError, validatePublicHostname } from './ssrf-guard.js';
 
 export interface PinnedHttpsResponse {
   /** Final URL after redirects. */
@@ -140,9 +140,31 @@ function requestOnce(
   });
 }
 
+/** Resolves and checks the host, giving up (as a timeout) once the deadline passes. */
+async function validateWithinDeadline(
+  hostname: string,
+  deadline: number,
+): Promise<{ hostname: string; ip: string; family: 4 | 6 }> {
+  const remaining = deadline - Date.now();
+  if (remaining <= 0) throw new PinnedHttpsError('Request timed out', 'timeout');
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new PinnedHttpsError('Request timed out', 'timeout')), remaining);
+  });
+  try {
+    return await Promise.race([validatePublicHostname(hostname), timeout]);
+  } catch (err) {
+    if (err instanceof PinnedHttpsError) throw err;
+    if (err instanceof SsrfBlockedError) throw new PinnedHttpsError(err.message, 'ssrf_blocked');
+    throw new PinnedHttpsError(err instanceof Error ? err.message : 'Host validation failed', 'network');
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /**
  * GETs an https URL with DNS pinned to a verified public IP. Throws
- * `PinnedHttpsError` (or `SsrfBlockedError`) on any failure.
+ * `PinnedHttpsError` on any failure (code `ssrf_blocked` for non-public hosts).
  */
 export async function pinnedHttpsGet(
   rawUrl: string,
@@ -153,20 +175,20 @@ export async function pinnedHttpsGet(
   let url = parseSafeHttpsUrl(rawUrl);
 
   for (let hop = 0; hop <= maxRedirects; hop++) {
-    let pinned: { hostname: string; ip: string; family: 4 | 6 };
-    try {
-      pinned = await validatePublicHostname(url.hostname);
-    } catch (err) {
-      const message = err instanceof Error ? err.message : 'Host validation failed';
-      throw new PinnedHttpsError(message, /SSRF/i.test(message) ? 'ssrf_blocked' : 'network');
-    }
+    const pinned = await validateWithinDeadline(url.hostname, deadline);
 
     const res = await requestOnce(url, pinned.ip, pinned.family, options, deadline);
     if (res.status >= 300 && res.status < 400) {
       if (!res.location) {
         throw new PinnedHttpsError(`HTTP ${res.status} without a Location header`, 'network');
       }
-      url = parseSafeHttpsUrl(new URL(res.location, url).toString());
+      let next: string;
+      try {
+        next = new URL(res.location, url).toString();
+      } catch {
+        throw new PinnedHttpsError(`Redirect to an invalid URL: ${res.location.slice(0, 120)}`, 'invalid_url');
+      }
+      url = parseSafeHttpsUrl(next);
       continue;
     }
     return { url: url.toString(), status: res.status, contentType: res.contentType, body: res.body };

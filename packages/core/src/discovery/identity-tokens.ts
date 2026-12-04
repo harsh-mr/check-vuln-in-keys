@@ -26,6 +26,7 @@ import type {
 } from '../types.js';
 import { pinnedHttpsGet } from '../probes/pinned-https.js';
 import { worstVerdict } from '../policy/nsa-pp26-4956.js';
+import { stripControlChars } from '../text-sanitize.js';
 
 /** Login subdomains probed in addition to the domain itself. */
 export const IDENTITY_HOST_PREFIXES = [
@@ -72,6 +73,46 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function str(value: unknown): string | undefined {
   return typeof value === 'string' && value.length > 0 ? value : undefined;
+}
+
+/**
+ * Every string below comes from a document the scanned site controls, and ends up
+ * in terminals, Markdown, CBOM files and copy-paste shell commands. Keep only a
+ * conservative character set and cap the length.
+ */
+function safeToken(value: unknown, max: number): string | undefined {
+  const raw = str(value);
+  if (!raw) return undefined;
+  const cleaned = stripControlChars(raw).replace(/[^A-Za-z0-9._~:+/=@#-]/g, '_').slice(0, max);
+  return cleaned.length > 0 ? cleaned : undefined;
+}
+
+/** JOSE identifiers (`kty`, `alg`, `crv`): kept only when they look like one. */
+function safeIdent(value: unknown): string | undefined {
+  const raw = str(value);
+  return raw && /^[A-Za-z0-9_+.-]{1,32}$/.test(raw) ? raw : undefined;
+}
+
+const URL_UNSAFE = /[\s\u0000-\u001F\u007F-\u009F`'"\\<>{}|^$]/;
+
+/**
+ * Canonical `https://host/path?query` (no fragment, no credentials) for a URL read
+ * from a discovery document, or undefined if it is not a plain, printable https URL.
+ */
+export function safeRemoteHttpsUrl(value: unknown, max = 500): string | undefined {
+  const raw = str(value);
+  if (!raw || raw.length > max || URL_UNSAFE.test(raw)) return undefined;
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return undefined;
+  }
+  if (url.protocol !== 'https:' || url.username || url.password || !url.hostname) return undefined;
+  // Keep a bare origin as the issuer wrote it (OIDC issuers usually have no trailing slash).
+  const path = url.pathname === '/' && !/^https:\/\/[^/?#]+\//i.test(raw) ? '' : url.pathname;
+  const canonical = `${url.origin}${path}${url.search}`;
+  return canonical.length <= max && !URL_UNSAFE.test(canonical) ? canonical : undefined;
 }
 
 /** Bit length of a base64url-encoded unsigned big-endian integer (e.g. an RSA modulus). */
@@ -136,11 +177,20 @@ function gradeClassical(
     ...extra,
     verdict: 'CNSA_1_INTERIM',
     severity: 'medium',
-    note: `${algorithm} meets the CNSA 1.0 interim floor but is still classical. Plan a move to ML-DSA (FIPS 204) token signing.`,
+    note:
+      use === 'enc'
+        ? `${algorithm} meets the CNSA 1.0 interim floor but is still classical. Plan a move to ML-KEM (FIPS 203) key encapsulation.`
+        : `${algorithm} meets the CNSA 1.0 interim floor but is still classical. Plan a move to ML-DSA (FIPS 204) token signing.`,
   };
 }
 
-function gradeKey(raw: Record<string, unknown>, kty: string, alg: string | undefined, use: JwkKeyUse): Grade {
+function gradeKey(
+  raw: Record<string, unknown>,
+  kty: string,
+  alg: string | undefined,
+  crv: string,
+  use: JwkKeyUse,
+): Grade {
   const algUpper = alg?.toUpperCase() ?? '';
 
   if (kty === 'AKP' || algUpper.startsWith('ML-DSA') || algUpper.startsWith('SLH-DSA') || algUpper.startsWith('ML-KEM')) {
@@ -174,11 +224,11 @@ function gradeKey(raw: Record<string, unknown>, kty: string, alg: string | undef
   }
 
   if (kty === 'EC') {
-    const crv = str(raw.crv) ?? '';
-    if (crv === 'P-256') return gradeClassical('ECDSA P-256', 'exposed', use, { keyBits: 256, curve: crv });
-    if (crv === 'secp256k1') return gradeClassical('ECDSA secp256k1', 'exposed', use, { keyBits: 256, curve: crv });
-    if (crv === 'P-384') return gradeClassical('ECDSA P-384', 'interim', use, { keyBits: 384, curve: crv });
-    if (crv === 'P-521') return gradeClassical('ECDSA P-521', 'interim', use, { keyBits: 521, curve: crv });
+    const scheme = use === 'enc' ? 'ECDH' : 'ECDSA';
+    if (crv === 'P-256') return gradeClassical(`${scheme} P-256`, 'exposed', use, { keyBits: 256, curve: crv });
+    if (crv === 'secp256k1') return gradeClassical(`${scheme} secp256k1`, 'exposed', use, { keyBits: 256, curve: crv });
+    if (crv === 'P-384') return gradeClassical(`${scheme} P-384`, 'interim', use, { keyBits: 384, curve: crv });
+    if (crv === 'P-521') return gradeClassical(`${scheme} P-521`, 'interim', use, { keyBits: 521, curve: crv });
     return {
       algorithm: crv ? `EC ${crv}` : 'EC (unknown curve)',
       curve: crv || undefined,
@@ -189,7 +239,6 @@ function gradeKey(raw: Record<string, unknown>, kty: string, alg: string | undef
   }
 
   if (kty === 'OKP') {
-    const crv = str(raw.crv) ?? '';
     if (crv === 'Ed25519' || crv === 'X25519') return gradeClassical(crv, 'exposed', use, { keyBits: 256, curve: crv });
     if (crv === 'Ed448' || crv === 'X448') return gradeClassical(crv, 'interim', use, { keyBits: 448, curve: crv });
     return {
@@ -220,15 +269,18 @@ function gradeKey(raw: Record<string, unknown>, kty: string, alg: string | undef
 
 /**
  * Grades one JWK. Returns null when the entry is not an object. Never copies key
- * material: only `kid`, `kty`, `alg`, `use`, and derived sizes are kept.
+ * material: only `kid`, `kty`, `alg`, `use`, and derived sizes are kept, each
+ * reduced to a safe character set.
  */
 export function classifyJwk(raw: unknown): JwkKeyFinding | null {
   if (!isRecord(raw)) return null;
-  const kty = str(raw.kty) ?? '';
-  const alg = str(raw.alg);
+  const rawKty = str(raw.kty);
+  const kty = rawKty === undefined ? '' : (safeIdent(rawKty) ?? 'invalid');
+  const alg = safeIdent(raw.alg);
+  const crv = safeIdent(raw.crv) ?? '';
   const use = inferUse(raw, alg);
-  const kid = str(raw.kid)?.slice(0, 120);
-  const grade = gradeKey(raw, kty, alg, use);
+  const kid = safeToken(raw.kid, 120);
+  const grade = gradeKey(raw, kty, alg, crv, use);
 
   const leaked = PRIVATE_PARAMS.filter((param) => str(raw[param]) !== undefined);
   if (leaked.length > 0) {
@@ -289,9 +341,9 @@ export function parseDiscoveryDocument(body: string): ParsedDiscoveryDocument | 
     return null;
   }
   if (!isRecord(doc)) return null;
-  const issuer = str(doc.issuer);
-  if (!issuer || !/^https:\/\//i.test(issuer)) return null;
-  const jwksUri = str(doc.jwks_uri);
+  const issuer = safeRemoteHttpsUrl(doc.issuer, 300);
+  if (!issuer) return null;
+  const jwksUri = safeRemoteHttpsUrl(doc.jwks_uri, 500);
   const algSources = [
     doc.id_token_signing_alg_values_supported,
     doc.token_endpoint_auth_signing_alg_values_supported,
@@ -306,8 +358,8 @@ export function parseDiscoveryDocument(body: string): ParsedDiscoveryDocument | 
     if (signingAlgs.size > 0) break;
   }
   return {
-    issuer: issuer.slice(0, 300),
-    ...(jwksUri && /^https:\/\//i.test(jwksUri) ? { jwksUri: jwksUri.slice(0, 500) } : {}),
+    issuer,
+    ...(jwksUri ? { jwksUri } : {}),
     signingAlgs: [...signingAlgs].slice(0, 20),
   };
 }
@@ -333,11 +385,25 @@ function countLabel(keys: JwkKeyFinding[]): string {
 
 function summarizeProvider(issuer: string, keys: JwkKeyFinding[], verdict: PqcVerdict): string {
   const signing = keys.filter((k) => k.use !== 'enc');
-  if (keys.length === 0) return `${issuer} publishes no readable signing keys.`;
+  if (keys.length === 0) return `${issuer} publishes no readable keys.`;
   if (keys.some((k) => k.leaksSecret)) {
     return `${issuer} publishes secret key material in its public key set: login tokens can be forged today.`;
   }
-  const inventory = countLabel(signing.length > 0 ? signing : keys);
+  if (signing.length === 0) {
+    const inventory = countLabel(keys);
+    switch (verdict) {
+      case 'PP_26_4956_EXPOSED':
+        return `Tokens are encrypted to ${inventory}: quantum-vulnerable, so recorded tokens could be decrypted once a large quantum computer exists.`;
+      case 'CNSA_1_INTERIM':
+        return `Tokens are encrypted to ${inventory}: an interim classical key. Plan the move to ML-KEM.`;
+      case 'CNSA_2_READY':
+      case 'RFC_10024_HYBRID':
+        return `Tokens are encrypted to ${inventory}: post-quantum.`;
+      default:
+        return `Encryption keys (${inventory}) could not be fully graded.`;
+    }
+  }
+  const inventory = countLabel(signing);
   switch (verdict) {
     case 'PP_26_4956_EXPOSED':
       return `Login tokens are signed with ${inventory}: quantum-vulnerable, so tokens could be forged once a large quantum computer exists.`;
@@ -467,7 +533,7 @@ function summarizeAudit(domain: string, providers: IdentityProviderFinding[], ve
   }
   switch (verdict) {
     case 'PP_26_4956_EXPOSED':
-      return `${lead}. Login tokens are signed with quantum-vulnerable keys and could be forged once a large quantum computer exists.`;
+      return `${lead}. Login tokens rely on quantum-vulnerable keys that a large quantum computer could break.`;
     case 'CNSA_1_INTERIM':
       return `${lead}. Login tokens use interim classical keys (P-384 / RSA-3072+).`;
     case 'CNSA_2_READY':
@@ -516,15 +582,20 @@ export async function auditIdentityTokens(
   const hosts = [apex, ...IDENTITY_HOST_PREFIXES.map((p) => `${p}.${apex}`)];
   const urlsChecked: string[] = [];
 
-  async function fetchJson(url: string, maxBytes: number): Promise<{ body: string; url: string } | null> {
+  /**
+   * `ok`: HTTP 200 body. `http`: the host answered with another status.
+   * `unreachable`: DNS, TLS, timeout, SSRF block, size cap, or no time left.
+   */
+  type FetchOutcome = { kind: 'ok'; body: string } | { kind: 'http' } | { kind: 'unreachable' };
+
+  async function fetchJson(url: string, maxBytes: number): Promise<FetchOutcome> {
     const timeoutMs = timeLeft();
-    if (timeoutMs < 250 || options.isCancelled?.()) return null;
+    if (timeoutMs < 250 || options.isCancelled?.()) return { kind: 'unreachable' };
     try {
       const res = await fetcher(url, { timeoutMs, maxBytes });
-      if (res.status !== 200) return null;
-      return { body: res.body, url: res.url };
+      return res.status === 200 ? { kind: 'ok', body: res.body } : { kind: 'http' };
     } catch {
-      return null;
+      return { kind: 'unreachable' };
     }
   }
 
@@ -533,7 +604,10 @@ export async function auditIdentityTokens(
       const url = `https://${host}${path}`;
       urlsChecked.push(url);
       const res = await fetchJson(url, CONFIG_MAX_BYTES);
-      const parsed = res ? parseDiscoveryDocument(res.body) : null;
+      // A host that did not answer at all will not answer the RFC 8414 path either;
+      // skipping it keeps dead subdomains from spending the budget twice.
+      if (res.kind === 'unreachable') return null;
+      const parsed = res.kind === 'ok' ? parseDiscoveryDocument(res.body) : null;
       if (parsed) return { ...parsed, configUrl: url };
     }
     return null;
@@ -571,14 +645,14 @@ export async function auditIdentityTokens(
       }
       const res = await fetchJson(doc.jwksUri, JWKS_MAX_BYTES);
       let parsed: unknown = null;
-      if (res) {
+      if (res.kind === 'ok') {
         try {
           parsed = JSON.parse(res.body);
         } catch {
           parsed = null;
         }
       }
-      if (!res || !isRecord(parsed) || !Array.isArray(parsed.keys)) {
+      if (!isRecord(parsed) || !Array.isArray(parsed.keys)) {
         return {
           ...base,
           keys: [],
