@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, ChevronRight, Copy, Laptop, LayoutGrid, Mail } from 'lucide-react';
+import { ArrowRight, Check, ChevronRight, Copy, Laptop, LayoutGrid, Mail } from 'lucide-react';
 import { useAudience } from '../lib/audience';
 import { copyToClipboard } from '../lib/exporters';
 import type { AreaTab, ReportSummary } from '../lib/report-summary';
@@ -21,6 +21,7 @@ interface ReportOverviewProps {
   vendorsChecked: number;
   partial?: boolean;
   onOpenTab: (tab: AreaTab) => void;
+  onJumpToFix?: () => void;
   onCompareWith?: (benchmarkDomain: string) => void;
 }
 
@@ -38,10 +39,13 @@ export function ReportOverview({
   vendorsChecked,
   partial = false,
   onOpenTab,
+  onJumpToFix,
   onCompareWith,
 }: ReportOverviewProps) {
   const { isSimple } = useAudience();
   const [copied, setCopied] = useState(false);
+  const [breakdownExpanded, setBreakdownExpanded] = useState<boolean | null>(null);
+  const showBreakdown = breakdownExpanded ?? !isSimple;
 
   // Same rule as ScorePanel: hold the grade until the scan finishes (no bouncing
   // score) and only show it once the main website was actually measured.
@@ -134,6 +138,17 @@ export function ReportOverview({
           )}
           {graded && (
             <div className="overview-meta no-print">
+              {onJumpToFix && score.score < 88 && (
+                <button
+                  type="button"
+                  className="score-fix-btn"
+                  onClick={onJumpToFix}
+                  title="Jump to step-by-step fix configs and AI agent instructions"
+                >
+                  <span>{isSimple ? 'How to fix' : 'Fix Playbook'}</span>
+                  <ArrowRight size={11} strokeWidth={2} />
+                </button>
+              )}
               {hasIllusion && (
                 <span className="overview-chip" title="What a homepage-only checker would report">
                   {isSimple ? 'Homepage alone would score' : 'Edge-only grade'}{' '}
@@ -198,7 +213,11 @@ export function ReportOverview({
       </p>
 
       {graded && (
-        <details className="overview-breakdown" open={!isSimple}>
+        <details
+          className="overview-breakdown"
+          open={showBreakdown}
+          onToggle={(e) => setBreakdownExpanded(e.currentTarget.open)}
+        >
           <summary>
             <ChevronRight size={14} strokeWidth={1.8} className="overview-breakdown-caret" aria-hidden="true" />
             <span>How this score is calculated and how it compares</span>

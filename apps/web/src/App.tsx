@@ -145,6 +145,12 @@ export function App() {
       title = 'Top Sites Post-Quantum & CDN Illusion Benchmarks — QuantaFeed';
       description =
         'Benchmark how major global sites handle RFC 10024 TLS 1.3 ML-KEM across their apex homepage, subdomains, and email infrastructure.';
+      canonical = `${baseOrigin}/?view=leaderboard`;
+    } else if (view === 'guide') {
+      title = 'Why Post-Quantum Encryption Matters — NSA PP-26-4956 Guide — QuantaFeed';
+      description =
+        'Plain-English and technical breakdown of NSA Advisory PP-26-4956 (Dec 2, 2026): flagged 256-bit ECC algorithms, six immediate upgrade actions, and 2027–2035 CNSA 2.0 deadlines.';
+      canonical = `${baseOrigin}/?view=guide`;
     } else if (view === 'github_user' && ghUser.username) {
       title = `@${ghUser.username} GitHub SSH Keys Quantum Audit — QuantaFeed`;
       description = `NSA PP-26-4956 post-quantum audit of public SSH keys published by GitHub user @${ghUser.username}.`;
@@ -192,6 +198,9 @@ export function App() {
   const updateUrlQuery = useCallback((params: Record<string, string | null>) => {
     try {
       const url = new URL(window.location.href);
+      if (!('view' in params)) {
+        url.searchParams.delete('view');
+      }
       for (const [k, v] of Object.entries(params)) {
         if (v === null) url.searchParams.delete(k);
         else url.searchParams.set(k, v);
@@ -526,7 +535,7 @@ export function App() {
     };
   }, [processImportedFile]);
 
-  // Initial mount: auto-preload (`npx quantafeed --ui`) AND handle query params (`?domain=`, `?repo=`, `?user=`, `?compare=`)
+  // Initial mount: auto-preload (`npx quantafeed --ui`) AND handle query params (`?domain=`, `?repo=`, `?user=`, `?compare=`, `?view=`)
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const domainParam = params.get('domain');
@@ -534,6 +543,7 @@ export function App() {
     const repoParam = params.get('repo');
     const userParam = params.get('user');
     const compareParam = params.get('compare');
+    const viewParam = params.get('view');
 
     let handledRoute = false;
     if (domainParam) {
@@ -558,6 +568,9 @@ export function App() {
         autoRun: true,
       });
       setView('compare');
+    } else if (viewParam === 'guide' || viewParam === 'leaderboard') {
+      handledRoute = true;
+      setView(viewParam);
     }
 
     // Check /api/local-preload seamlessly (populates Layer 2 when launched via `npx quantafeed --ui`)
@@ -576,6 +589,7 @@ export function App() {
       const r = next.get('repo');
       const u = next.get('user');
       const cmp = next.get('compare');
+      const v = next.get('view');
 
       if (d) {
         if (isDemo && normalizeHostDisplay(d) === 'acme.example') void loadDemoAcme();
@@ -588,6 +602,9 @@ export function App() {
         const [a, b] = cmp.split(',');
         setCompareSeed({ left: a || 'cloudflare.com', right: b || 'github.com', autoRun: true });
         setView('compare');
+      } else if (v === 'guide' || v === 'leaderboard') {
+        stopActiveStream();
+        setView(v);
       } else {
         stopActiveStream();
         setView('home');
@@ -617,11 +634,24 @@ export function App() {
         onGoHome={() => {
           stopActiveStream();
           setView('home');
-          updateUrlQuery({ domain: null, demo: null, repo: null, user: null, compare: null });
+          updateUrlQuery({ domain: null, demo: null, repo: null, user: null, compare: null, view: null });
         }}
         onSelectView={(target) => {
           stopActiveStream();
           setView(target);
+          if (target === 'guide' || target === 'leaderboard') {
+            updateUrlQuery({ domain: null, demo: null, repo: null, user: null, compare: null, view: target });
+          } else if (target === 'compare') {
+            updateUrlQuery({
+              compare: `${compareSeed.left},${compareSeed.right}`,
+              domain: null,
+              demo: null,
+              repo: null,
+              user: null,
+              view: null,
+            });
+          }
+          window.scrollTo({ top: 0 });
         }}
         onOpenExtensionModal={() => setExtModalOpen(true)}
         onTriggerImportJson={() => fileInputRef.current?.click()}
@@ -663,6 +693,7 @@ export function App() {
               onOpenDemo={() => void loadDemoAcme()}
               onOpenGuide={() => {
                 setView('guide');
+                updateUrlQuery({ domain: null, demo: null, repo: null, user: null, compare: null, view: 'guide' });
                 window.scrollTo({ top: 0 });
               }}
             />

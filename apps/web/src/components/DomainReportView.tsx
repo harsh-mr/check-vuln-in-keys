@@ -384,6 +384,7 @@ export function DomainReportView({
         vendorsChecked={saasVendors.length}
         partial={Boolean(report?.partial)}
         onOpenTab={openTab}
+        onJumpToFix={handleJumpToFix}
         onCompareWith={
           onCompareWith && report?.mode !== 'demo'
             ? (benchmark) => onCompareWith(live.domain, benchmark)
