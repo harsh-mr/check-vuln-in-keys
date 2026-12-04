@@ -49,12 +49,21 @@ const HUBS: Record<
   email: { x: 642, y: 102, label: 'Email', tab: 'email', startAngle: -65, sweep: 220 },
   apps: { x: 262, y: 252, label: 'Apps', tab: 'saas', startAngle: 120, sweep: 220 },
   code: { x: 636, y: 246, label: 'Code & keys', tab: 'local', startAngle: -70, sweep: 220 },
+  // Below the score and domain label: keys sit in a row either side of the hub
+  // (see layoutClusterNodes), so they never reach up into the label at y=256.
+  login: { x: 440, y: 314, label: 'Logins', tab: 'login', startAngle: 180, sweep: 180 },
 };
+
+const LOGIN_ROW_MAX = 8;
+const LOGIN_ROW_SPACING = 34;
+/** The Logins spoke starts under the domain label (drawn at y=256) instead of crossing it. */
+const LOGIN_SPOKE_START_Y = 268;
 
 function layoutClusterNodes(nodes: ConstellationNode[]): PositionedNode[] {
   const byCluster: Record<ConstellationNode['cluster'], ConstellationNode[]> = {
     website: [],
     email: [],
+    login: [],
     apps: [],
     code: [],
   };
@@ -70,6 +79,16 @@ function layoutClusterNodes(nodes: ConstellationNode[]): PositionedNode[] {
     const hub = HUBS[cluster];
     const count = list.length;
     if (count === 0) return;
+
+    if (cluster === 'login') {
+      // Alternate left/right of the hub: 34px apart, at most 8 (x 304–576).
+      list.slice(0, LOGIN_ROW_MAX).forEach((node, idx) => {
+        const step = Math.floor(idx / 2) + 1;
+        const x = hub.x + (idx % 2 === 0 ? -1 : 1) * step * LOGIN_ROW_SPACING;
+        out.push({ node, x, y: hub.y, hubX: hub.x, hubY: hub.y });
+      });
+      return;
+    }
 
     const baseRadius = count <= 4 ? 54 : count <= 7 ? 62 : 68;
     list.forEach((node, idx) => {
@@ -159,6 +178,16 @@ export function ReportOverview({
       pct: model.areaStats.email.pct,
       tone: (model.areaStats.email.exposed > 0 ? 'bad' : 'good') as SummaryTone,
     },
+    ...(model.areaStats.login.total > 0
+      ? [
+          {
+            key: 'login',
+            label: 'Logins',
+            pct: model.areaStats.login.pct,
+            tone: (model.areaStats.login.exposed > 0 ? 'bad' : 'good') as SummaryTone,
+          },
+        ]
+      : []),
     {
       key: 'saas',
       label: 'Apps',
@@ -241,7 +270,7 @@ export function ReportOverview({
               <line
                 key={`spoke-${clusterKey}`}
                 x1={440}
-                y1={182}
+                y1={clusterKey === 'login' ? LOGIN_SPOKE_START_Y : 182}
                 x2={hub.x}
                 y2={hub.y}
                 className={`constellation-spoke${populated ? '' : ' is-empty'}`}

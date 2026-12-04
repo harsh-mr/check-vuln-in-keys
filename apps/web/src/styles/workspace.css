@@ -2068,6 +2068,14 @@ body {
   color: var(--ink-muted);
 }
 
+/* Unscored fixes (login tokens) keep their urgency colour instead of looking optional. */
+.fix-gain-optional.is-trans-bad,
+.fix-gain-optional.is-trans-warn {
+  font-weight: 600;
+}
+.fix-gain-optional.is-trans-bad { color: var(--status-exposed-fg); }
+.fix-gain-optional.is-trans-warn { color: var(--status-interim-fg); }
+
 .fix-time-col {
   font-size: 12px;
   color: var(--ink-muted);

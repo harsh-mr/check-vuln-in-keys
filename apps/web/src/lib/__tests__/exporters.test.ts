@@ -39,6 +39,27 @@ describe('AI coding agent fix prompts', () => {
     expect(prompt).not.toContain('--local');
   });
 
+  it('lists outdated login-token signing keys with a rotation step and JWKS check (acme.example)', () => {
+    const report = getDemoReport('acme');
+    const score = computeQuantumScore(
+      report.apex,
+      report.subdomains,
+      report.emailDns,
+      report.saasVendors,
+      report.localAudit ?? null,
+    );
+
+    const prompt = buildAgentFixPrompt(report, score, report.localAudit ?? null);
+
+    expect(prompt).toContain('- **Login Tokens (OIDC/JWKS):**');
+    expect(prompt).toContain('## Login Token Signing Keys (2)');
+    expect(prompt).toContain('key `acme-2026-06` — ECDSA P-256 (ES256)');
+    expect(prompt).toContain('**Rotate login-token signing keys (zero-downtime):**');
+    expect(prompt).toContain("curl -sS 'https://auth.acme.example/oauth2/jwks' | jq");
+    // No secret leaks in the sample: the take-down step must not appear
+    expect(prompt).not.toContain('remove every private/secret parameter');
+  });
+
   it('pivots cleanly to hardening mode when all checked web endpoints are already quantum-safe', () => {
     const report = getDemoReport('cloudflare');
     const score = computeQuantumScore(

@@ -1,5 +1,6 @@
 import type {
   EmailDnsAudit,
+  IdentityTokenAudit,
   LocalAndRepoAudit,
   PqcVerdict,
   RemediationDiff,
@@ -64,7 +65,7 @@ export function friendlyHostName(host: string, domain: string): string {
 
 export interface ConstellationNode {
   id: string;
-  cluster: 'website' | 'email' | 'apps' | 'code';
+  cluster: 'website' | 'email' | 'login' | 'apps' | 'code';
   tab: ScanTab;
   label: string;
   simpleLabel: string;
@@ -211,6 +212,7 @@ export interface ScanModel {
   areaStats: {
     website: { exposed: number; total: number; pct: number };
     email: { exposed: number; total: number; pct: number };
+    login: { exposed: number; total: number; pct: number };
     apps: { exposed: number; total: number; pct: number };
     code: { exposed: number; total: number; pct: number };
   };
@@ -223,9 +225,10 @@ export function buildScanModel(params: {
   subdomains: TlsEndpointResult[];
   emailDns?: EmailDnsAudit;
   saasVendors: SaasVendorFinding[];
+  identity?: IdentityTokenAudit;
   localAudit: LocalAndRepoAudit | null;
 }): ScanModel {
-  const { domain, apex, subdomains, emailDns, saasVendors, localAudit } = params;
+  const { domain, apex, subdomains, emailDns, saasVendors, identity, localAudit } = params;
   const nodes: ConstellationNode[] = [];
 
   const endpoints = [...(apex ? [apex] : []), ...subdomains];
@@ -255,6 +258,28 @@ export function buildScanModel(params: {
       techMeta: `${row.now} · ${statusLabel(row.tone, false).toLowerCase()}`,
       simpleMeta: row.simpleNow,
       tone: row.tone,
+    });
+  }
+
+  for (const p of identity?.providers ?? []) {
+    let issuerHost = p.issuer;
+    try {
+      issuerHost = new URL(p.issuer).hostname;
+    } catch {
+      // keep the raw issuer
+    }
+    p.keys.forEach((k, i) => {
+      const tone: SummaryTone = k.leaksSecret ? 'bad' : verdictToTone(k.verdict);
+      nodes.push({
+        id: `login-${p.configUrl}-${i}-${k.kid ?? ""}`,
+        cluster: 'login',
+        tab: 'login',
+        label: `${issuerHost} · ${k.kid ?? `key ${i + 1}`}`,
+        simpleLabel: p.thirdParty ? `Login key (${issuerHost})` : 'Login key',
+        techMeta: `${k.alg ?? k.algorithm} · ${k.leaksSecret ? 'secret leaked' : statusLabel(tone, false).toLowerCase()}`,
+        simpleMeta: k.leaksSecret ? 'Secret is public' : statusLabel(tone, true),
+        tone,
+      });
     });
   }
 
@@ -315,6 +340,7 @@ export function buildScanModel(params: {
 
   const webNodes = nodes.filter((n) => n.cluster === 'website');
   const emailNodes = nodes.filter((n) => n.cluster === 'email');
+  const loginNodes = nodes.filter((n) => n.cluster === 'login');
   const appNodes = nodes.filter((n) => n.cluster === 'apps');
   const codeNodes = nodes.filter((n) => n.cluster === 'code');
 
@@ -330,6 +356,7 @@ export function buildScanModel(params: {
     areaStats: {
       website: countBy(webNodes),
       email: countBy(emailNodes),
+      login: countBy(loginNodes),
       apps: countBy(appNodes),
       code: countBy(codeNodes),
     },
@@ -339,7 +366,7 @@ export function buildScanModel(params: {
 
 export interface FixChecklistItem {
   id: string;
-  area: 'Website' | 'Email' | 'Code' | 'Apps';
+  area: 'Website' | 'Email' | 'Logins' | 'Code' | 'Apps';
   areaBadge: string;
   target: string;
   simpleTitle: string;
@@ -349,6 +376,11 @@ export interface FixChecklistItem {
   simpleNow: string;
   simpleChangeTo: string;
   points: number;
+  /**
+   * True for fixes outside the quantum score (login tokens today). They show 0
+   * points but are not optional: the plan labels them by urgency instead.
+   */
+  unscored?: boolean;
   minutes: number;
   tone: SummaryTone;
   patchText: string;
@@ -381,6 +413,14 @@ function simpleTransitionFor(groupKey: string, tone: SummaryTone): { now: string
       return { now: 'Single lock', changeTo: 'Add backup key' };
     case 'jwt_signing':
       return { now: 'Older session lock', changeTo: 'Stronger lock' };
+    case 'login_secret_leak':
+      return { now: 'Secret key public', changeTo: 'Take down + replace' };
+    case 'login_signing':
+      return { now: 'Older login key', changeTo: 'Stronger key' };
+    case 'login_encryption':
+      return { now: 'Older token lock', changeTo: 'Stronger lock' };
+    case 'login_plan':
+      return { now: 'Interim login key', changeTo: 'Quantum-safe later' };
     case 'cert_staged':
       return { now: 'Safe today', changeTo: 'Future rollout' };
     case 'cnsa2_optional':
@@ -404,6 +444,18 @@ function inferAreaAndTransition(item: RemediationDiff, domain: string): {
 } {
   const hay = `${item.title} ${item.summary} ${item.stack}`.toLowerCase();
   const host = extractCleanHost(item.title) ?? extractCleanHost(item.summary);
+  if (item.id.startsWith('identity-')) {
+    const jwksHost = item.summary.match(/`https:\/\/([^/`]+)/)?.[1] ?? domain;
+    const byId: Record<string, { now: string; changeTo: string; minutes: number }> = {
+      'identity-jwks-secret-leak': { now: 'Secret in JWKS', changeTo: 'Public keys only', minutes: 15 },
+      'identity-ecc256-signing': { now: 'ES256 / EdDSA', changeTo: 'ES384 → ML-DSA', minutes: 30 },
+      'identity-rsa-legacy-signing': { now: 'RSA-2048', changeTo: 'RSA-3072+ (PS384)', minutes: 30 },
+      'identity-classical-encryption': { now: 'RSA-OAEP / ECDH-ES', changeTo: 'P-384 → ML-KEM', minutes: 30 },
+      'identity-plan-mldsa': { now: 'P-384 / RSA-3072+', changeTo: 'ML-DSA-87', minutes: 20 },
+    };
+    const t = byId[item.id] ?? { now: 'Classical keys', changeTo: 'ML-DSA', minutes: 30 };
+    return { area: 'Logins', areaBadge: 'Logins · JWKS', target: jwksHost, ...t };
+  }
   const fileMatch = item.title.match(/([a-zA-Z0-9_./~-]+\.(?:conf|tf|ts|js|py|go|rs|cfg|yaml|yml|json|sh)(?::\d+)?)/);
   const sshMatch = item.title.match(/(~\/\.ssh\/[a-zA-Z0-9_.-]+)/);
 
@@ -518,6 +570,11 @@ function inferAreaAndTransition(item: RemediationDiff, domain: string): {
   };
 }
 
+/** Login-token fixes are not part of the quantum score (yet), so they earn no points. */
+function isUnscored(item: RemediationDiff): boolean {
+  return item.id.startsWith('identity-');
+}
+
 export function buildFixChecklist(
   remediations: RemediationDiff[],
   domain: string,
@@ -528,7 +585,9 @@ export function buildFixChecklist(
 
   if (isSimple) {
     const groups = groupSimpleRemediations(remediations, domain);
-    const actionable = groups.filter((g) => g.meta.priority.tone !== 'unknown' && g.meta.priority.tone !== 'good');
+    const actionable = groups.filter(
+      (g) => g.meta.priority.tone !== 'unknown' && g.meta.priority.tone !== 'good' && !isUnscored(g.items[0]!),
+    );
     const totalWeight = actionable.reduce(
       (acc, g) => acc + (g.meta.priority.tone === 'bad' ? 3 : 1.5),
       0,
@@ -537,10 +596,11 @@ export function buildFixChecklist(
     return groups.map((g) => {
       const primary = g.items[0]!;
       const inferred = inferAreaAndTransition(primary, domain);
+      const unscored = isUnscored(primary);
       const isOptional = g.meta.priority.tone === 'unknown' || g.meta.priority.tone === 'good';
       const weight = g.meta.priority.tone === 'bad' ? 3 : 1.5;
       const pts =
-        isOptional || totalWeight === 0 || maxHeadroom === 0
+        unscored || isOptional || totalWeight === 0 || maxHeadroom === 0
           ? 0
           : Math.max(1, Math.round((weight / totalWeight) * maxHeadroom));
       const title =
@@ -558,6 +618,7 @@ export function buildFixChecklist(
         simpleNow: trans.now,
         simpleChangeTo: trans.changeTo,
         points: pts,
+        ...(unscored ? { unscored } : {}),
         minutes: Math.min(30, inferred.minutes + Math.max(0, g.items.length - 1) * 2),
         tone: g.meta.priority.tone,
         patchText: primary.after ?? primary.command ?? primary.summary,
@@ -571,9 +632,10 @@ export function buildFixChecklist(
   const raw = remediations.map((item) => {
     const inferred = inferAreaAndTransition(item, domain);
     const meta = classifySimpleFinding(item, domain);
+    const unscored = isUnscored(item);
     const isOptional = item.severity === 'info' || item.verdict === 'RFC_10024_HYBRID';
     const weight =
-      isOptional
+      isOptional || unscored
         ? 0
         : item.severity === 'critical'
           ? 4
@@ -582,14 +644,14 @@ export function buildFixChecklist(
             : item.severity === 'medium'
               ? 1.5
               : 0.5;
-    return { item, inferred, meta, isOptional, weight };
+    return { item, inferred, meta, isOptional, unscored, weight };
   });
 
   const totalWeight = raw.reduce((s, r) => s + r.weight, 0);
 
-  return raw.map(({ item, inferred, meta, isOptional, weight }) => {
+  return raw.map(({ item, inferred, meta, isOptional, unscored, weight }) => {
     const pts =
-      isOptional || totalWeight === 0 || maxHeadroom === 0
+      unscored || isOptional || totalWeight === 0 || maxHeadroom === 0
         ? 0
         : Math.max(1, Math.round((weight / totalWeight) * maxHeadroom));
     return {
@@ -604,6 +666,7 @@ export function buildFixChecklist(
       simpleNow: 'Older lock',
       simpleChangeTo: 'Quantum-safe',
       points: pts,
+      ...(unscored ? { unscored } : {}),
       minutes: inferred.minutes,
       tone: meta.priority.tone,
       patchText: item.after ?? item.command ?? item.summary,

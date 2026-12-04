@@ -4,3 +4,4 @@ export * from './tls-cert.js';
 export * from './tls-wire.js';
 export * from './ssh-wire.js';
 export * from './smtp-starttls.js';
+export * from './pinned-https.js';

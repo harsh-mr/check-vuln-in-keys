@@ -11,11 +11,14 @@
 import type {
   CertChainInfo,
   ExposureReport,
+  IdentityProviderFinding,
+  IdentityTokenAudit,
   LeaderboardEntry,
   NamedGroupInfo,
   TlsEndpointResult,
 } from '../types.js';
-import { getCnsa2DaysRemaining } from '../policy/nsa-pp26-4956.js';
+import { getCnsa2DaysRemaining, worstVerdict } from '../policy/nsa-pp26-4956.js';
+import { buildIdentityAudit, classifyJwks } from '../discovery/identity-tokens.js';
 
 const GROUP_X25519_MLKEM768: NamedGroupInfo = {
   id: 0x11ec,
@@ -143,6 +146,72 @@ function makeHybridEndpoint(
 }
 
 const DEMO_SCANNED_AT = '2026-12-03T16:00:00.000Z';
+
+/** Fake base64url RSA modulus of exactly `bits` bits (demo only; not a real key). */
+function demoModulus(bits: number): string {
+  const bytes = Buffer.alloc(bits / 8, 0xa5);
+  bytes[0] = 0xc3;
+  return bytes.toString('base64url');
+}
+
+function demoProvider(
+  issuer: string,
+  configUrl: string,
+  jwksUri: string,
+  signingAlgs: string[],
+  jwks: unknown[],
+): IdentityProviderFinding {
+  const keys = classifyJwks({ keys: jwks });
+  const verdict = worstVerdict(keys.map((k) => k.verdict));
+  const signing = keys.map((k) => k.algorithm).join(', ');
+  return {
+    issuer,
+    configUrl,
+    jwksUri,
+    thirdParty: false,
+    signingAlgs,
+    keys,
+    verdict,
+    summary:
+      verdict === 'CNSA_2_READY'
+        ? `Login tokens are signed with ${signing}: post-quantum.`
+        : `Login tokens are signed with ${signing}: quantum-vulnerable, so tokens could be forged once a large quantum computer exists.`,
+  };
+}
+
+const ACME_IDENTITY: IdentityTokenAudit = buildIdentityAudit(
+  'acme.example',
+  [
+    'https://acme.example/.well-known/openid-configuration',
+    'https://auth.acme.example/.well-known/openid-configuration',
+  ],
+  [
+    demoProvider(
+      'https://auth.acme.example',
+      'https://auth.acme.example/.well-known/openid-configuration',
+      'https://auth.acme.example/oauth2/jwks',
+      ['ES256', 'RS256'],
+      [
+        { kty: 'EC', crv: 'P-256', alg: 'ES256', use: 'sig', kid: 'acme-2026-06', x: 'demo', y: 'demo' },
+        { kty: 'RSA', alg: 'RS256', use: 'sig', kid: 'acme-legacy-rsa', n: demoModulus(2048), e: 'AQAB' },
+      ],
+    ),
+  ],
+);
+
+const GOV_CNSA_IDENTITY: IdentityTokenAudit = buildIdentityAudit(
+  'cnsa-ref.example',
+  ['https://login.cnsa-ref.example/.well-known/openid-configuration'],
+  [
+    demoProvider(
+      'https://login.cnsa-ref.example',
+      'https://login.cnsa-ref.example/.well-known/openid-configuration',
+      'https://login.cnsa-ref.example/jwks',
+      ['ML-DSA-87'],
+      [{ kty: 'AKP', alg: 'ML-DSA-87', use: 'sig', kid: 'cnsa-mldsa87-2026', pub: 'demo' }],
+    ),
+  ],
+);
 
 const ACME_REPORT: ExposureReport = {
   id: 'demo-acme',
@@ -611,6 +680,7 @@ const ACME_REPORT: ExposureReport = {
         'Subject: Post-Quantum TLS 1.3 Roadmap Inquiry — api.datadoghq.com (NSA PP-26-4956)\n\nHello Datadog Security Team,\n\nDuring our NSA PP-26-4956 inventory for acme.example, api.datadoghq.com negotiated classical secp256r1. Could you share your schedule for enabling RFC 10024 hybrid ML-KEM on ingest endpoints?',
     },
   ],
+  identity: ACME_IDENTITY,
   localAudit: {
     scannedAt: DEMO_SCANNED_AT,
     targetLabel: 'acme-platform (local + repo demo)',
@@ -847,13 +917,14 @@ const ACME_REPORT: ExposureReport = {
       before: "jwt.sign(payload, signingKey, { algorithm: 'ES256' })",
       after: "jwt.sign(payload, signingKeyP384, { algorithm: 'ES384' })",
     },
+    ...ACME_IDENTITY.remediations,
   ],
   stats: {
-    totalChecked: 14,
+    totalChecked: 15,
     cnsa2Ready: 0,
     hybridReady: 4,
     interim: 1,
-    exposed: 9,
+    exposed: 10,
     inconclusive: 0,
   },
 };
@@ -1127,10 +1198,11 @@ const GOV_CNSA_REPORT: ExposureReport = {
     remediations: [],
   },
   saasVendors: [],
+  identity: GOV_CNSA_IDENTITY,
   priorityRemediations: [],
   stats: {
-    totalChecked: 4,
-    cnsa2Ready: 4,
+    totalChecked: 5,
+    cnsa2Ready: 5,
     hybridReady: 0,
     interim: 0,
     exposed: 0,

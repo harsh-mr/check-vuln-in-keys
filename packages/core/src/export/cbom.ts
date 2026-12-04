@@ -429,7 +429,37 @@ export function generateCbom(report: ExposureReport): CbomDocument {
     });
   }
 
-  // 6. Attached Local Machine & Repo Audit (SSH keys & code findings)
+  // 6. Login-token signing keys published in OIDC / OAuth JWKS
+  for (const provider of report.identity?.providers ?? []) {
+    provider.keys.forEach((key, i) => {
+      addComponentUnique(components, seenRefs, {
+        type: 'cryptographic-asset',
+        'bom-ref': `key:jwks:${slug(provider.jwksUri ?? provider.issuer)}:${slug(key.kid ?? String(i))}`,
+        name: `JWKS ${key.kid ?? `key-${i + 1}`} (${key.algorithm})`,
+        description: key.note,
+        cryptoProperties: {
+          assetType: 'related-crypto-material',
+          relatedCryptoMaterialProperties: {
+            type: key.leaksSecret ? 'private-key' : 'public-key',
+            ...(key.kid ? { id: key.kid } : {}),
+            state: key.leaksSecret ? 'compromised' : 'active',
+            ...(key.keyBits ? { size: key.keyBits } : {}),
+            format: 'JWK',
+          },
+        },
+        properties: [
+          { name: 'quantafeed:issuer', value: provider.issuer },
+          ...(provider.jwksUri ? [{ name: 'quantafeed:jwks-uri', value: provider.jwksUri }] : []),
+          { name: 'quantafeed:kty', value: key.kty },
+          ...(key.alg ? [{ name: 'quantafeed:alg', value: key.alg }] : []),
+          { name: 'quantafeed:use', value: key.use },
+          { name: 'quantafeed:verdict', value: key.verdict },
+        ],
+      });
+    });
+  }
+
+  // 7. Attached Local Machine & Repo Audit (SSH keys & code findings)
   if (report.localAudit) {
     for (const sshKey of report.localAudit.sshKeys) {
       if (sshKey.source === 'private_unread') continue;

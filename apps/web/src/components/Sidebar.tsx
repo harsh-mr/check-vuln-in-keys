@@ -5,6 +5,7 @@ import {
   Code2,
   Columns2,
   Globe,
+  KeyRound,
   LayoutGrid,
   LayoutDashboard,
   Mail,
@@ -29,13 +30,14 @@ export type NavView =
   | 'leaderboard'
   | 'guide';
 
-export type ScanTab = 'overview' | 'tls' | 'email' | 'saas' | 'local' | 'fix_plan';
+export type ScanTab = 'overview' | 'tls' | 'email' | 'login' | 'saas' | 'local' | 'fix_plan';
 
 export interface SidebarCounts {
   activeDomain?: string;
   isDemo?: boolean;
   websiteExposed?: number;
   emailIssues?: number;
+  loginExposed?: number;
   appsExposed?: number;
   codeFindings?: number;
   fixCount?: number;
@@ -108,6 +110,7 @@ export function Sidebar({
     { id: 'overview', label: 'Overview', icon: LayoutDashboard },
     { id: 'tls', label: 'Website', icon: Globe, badge: counts.websiteExposed },
     { id: 'email', label: 'Email', icon: Mail, badge: counts.emailIssues },
+    { id: 'login', label: 'Logins', icon: KeyRound, badge: counts.loginExposed },
     { id: 'saas', label: 'Apps you use', icon: LayoutGrid, badge: counts.appsExposed },
     { id: 'local', label: 'Code & keys', icon: Code2, badge: counts.codeFindings },
     { id: 'fix_plan', label: 'Fix plan', icon: Wrench },
