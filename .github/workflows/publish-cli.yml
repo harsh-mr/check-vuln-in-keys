@@ -64,14 +64,14 @@ jobs:
           ./node_modules/.bin/quantafeed --demo --json | head -c 200
           rm -rf "$TMPDIR"
 
-      - name: Publish quantafeed to npm (Trusted Publishing OIDC)
+      - name: Publish quantafeed-pqc-scan to npm (Trusted Publishing OIDC)
         if: ${{ github.event_name == 'release' || inputs.dry_run != true }}
         env:
           NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
-          # npm only allows a Trusted Publisher on a package that already exists, so the
-          # very first release needs the NPM_TOKEN secret. After it, add this workflow as
-          # the Trusted Publisher on npmjs.com and delete NPM_TOKEN; npm then uses OIDC.
+          # Uses npm OIDC Trusted Publishing: add this workflow as the package's Trusted
+          # Publisher on npmjs.com. npm only allows that once the package exists, so create
+          # it first with a local `npm stage publish`. NPM_TOKEN is an optional fallback.
           if [ -n "$NPM_TOKEN" ]; then
             npm config set //registry.npmjs.org/:_authToken "$NPM_TOKEN"
           fi

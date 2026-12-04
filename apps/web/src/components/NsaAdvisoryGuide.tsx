@@ -84,7 +84,7 @@ const SIX_ACTIONS = [
       'Many fixes only need a standard version update (OpenSSL, OpenSSH, Go, Nginx, Node) — and remember to turn off older default settings after upgrading.',
     techBody:
       'Upgrade to OpenSSL >= 3.5, OpenSSH >= 10.0 (10.6 for ssh-mldsa44-ed25519), Go >= 1.24, Nginx >= 1.27.3, Caddy >= 2.10, Envoy >= 1.33; explicitly disable non-PQC defaults.',
-    tag: 'npx quantafeed',
+    tag: 'npx quantafeed-pqc-scan',
   },
   {
     num: '06',

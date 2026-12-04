@@ -192,7 +192,7 @@ export function buildPlainEnglishTakeaway(
     bullets.push({
       tone: 'info',
       title: 'What to do next',
-      body: 'Click "What To Fix First" for copy-paste fixes to hand your engineering team, or run `npx quantafeed` on a developer machine to check private code and SSH keys.',
+      body: 'Click "What To Fix First" for copy-paste fixes to hand your engineering team, or run `npx quantafeed-pqc-scan` on a developer machine to check private code and SSH keys.',
     });
   }
 

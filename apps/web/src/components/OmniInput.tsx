@@ -259,7 +259,7 @@ export function OmniInput({
                 Your paste contained a <span className="mono">-----BEGIN … PRIVATE KEY-----</span>{' '}
                 header. The input buffer was cleared immediately inside your browser and no network
                 request was made. Never paste private keys into web tools — run{' '}
-                <span className="mono">npx quantafeed</span> offline to audit local{' '}
+                <span className="mono">npx quantafeed-pqc-scan</span> offline to audit local{' '}
                 <span className="mono">~/.ssh</span> and repo files safely.
               </p>
             </div>
@@ -322,12 +322,12 @@ export function OmniInput({
             <button
               type="button"
               className="cli-chip"
-              onClick={() => handleCopyCli('npx quantafeed')}
-              title='Copy "npx quantafeed" (add --ui to open the results in this app)'
+              onClick={() => handleCopyCli('npx quantafeed-pqc-scan')}
+              title='Copy "npx quantafeed-pqc-scan" (add --ui to open the results in this app)'
             >
               <span className="prompt-char">$</span>
-              <span>npx quantafeed</span>
-              {copiedCmd === 'npx quantafeed' ? (
+              <span>npx quantafeed-pqc-scan</span>
+              {copiedCmd === 'npx quantafeed-pqc-scan' ? (
                 <Check size={12} strokeWidth={2} style={{ color: 'var(--status-cnsa2-fg)' }} />
               ) : (
                 <Copy size={12} strokeWidth={1.6} style={{ color: 'var(--ink-muted)' }} />

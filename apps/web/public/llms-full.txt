@@ -11,7 +11,7 @@ Advisory Reference: NSA Cybersecurity Advisory PP-26-4956 (Dec 2, 2026, Ver 1.0)
 
 Most online PQC testers only probe a marketing homepage. Because CDNs like Cloudflare, Fastly, or Akamai enable `X25519MLKEM768` at the edge, a company's homepage passes while its real operational surface (`api.*`, `auth.*`, `vpn.*`, `mail.*`, DNSSEC, MTA-STS, DKIM, third-party SaaS endpoints, SSH keys, WireGuard tunnels without `PresharedKey`, JWT `ES256`/`EdDSA` signers, Nginx/ALB configs) still runs classical 256-bit ECC flagged by NSA Advisory PP-26-4956.
 
-QuantaFeed audits both external infrastructure (Layer 1) and local developer machines/repositories (Layer 2 via `npx quantafeed`), gives a transparent **0–100 Quantum Safety Score (Grades A+ to F)**, benchmarks domains against top sites (`google.com`, `cloudflare.com`, `rbi.org.in`, `stripe.com`, `github.com`), and generates copy-paste config fixes, AI coding agent prompts, and CycloneDX 1.6 CBOM exports.
+QuantaFeed audits both external infrastructure (Layer 1) and local developer machines/repositories (Layer 2 via `npx quantafeed-pqc-scan`), gives a transparent **0–100 Quantum Safety Score (Grades A+ to F)**, benchmarks domains against top sites (`google.com`, `cloudflare.com`, `rbi.org.in`, `stripe.com`, `github.com`), and generates copy-paste config fixes, AI coding agent prompts, and CycloneDX 1.6 CBOM exports.
 
 ---
 
@@ -74,14 +74,14 @@ Base URL: `https://www.quantafeed.com`
 
 ---
 
-## 5. Offline-First CLI (`npx quantafeed`)
+## 5. Offline-First CLI (`npx quantafeed-pqc-scan`)
 
-- `npx quantafeed` — Audit local tools (`openssl`, `ssh`, `go`, `nginx`, `caddy`, `envoy`, `node`), `~/.ssh/*.pub` (never reads private keys), and current repo offline.
-- `npx quantafeed domain <host>` — Live external domain scan.
-- `npx quantafeed ssh <host>` — Live RFC 4253 `SSH_MSG_KEXINIT` probe (`mlkem768x25519-sha256`, `sntrup761x25519`, `ssh-mldsa*`).
-- `npx quantafeed domain <host> --ci --fail-on exposed` — CI/CD gate (exit 2 on exposure, exit 3 on inconclusive; `--allow-inconclusive` opts out).
-- `npx quantafeed --cbom -o cbom.cdx.json` — Export CycloneDX 1.6 Cryptography Bill of Materials.
-- `npx quantafeed --ui` — Launch loopback-only local Web UI preloaded with your machine & repo audit.
+- `npx quantafeed-pqc-scan` — Audit local tools (`openssl`, `ssh`, `go`, `nginx`, `caddy`, `envoy`, `node`), `~/.ssh/*.pub` (never reads private keys), and current repo offline.
+- `npx quantafeed-pqc-scan domain <host>` — Live external domain scan.
+- `npx quantafeed-pqc-scan ssh <host>` — Live RFC 4253 `SSH_MSG_KEXINIT` probe (`mlkem768x25519-sha256`, `sntrup761x25519`, `ssh-mldsa*`).
+- `npx quantafeed-pqc-scan domain <host> --ci --fail-on exposed` — CI/CD gate (exit 2 on exposure, exit 3 on inconclusive; `--allow-inconclusive` opts out).
+- `npx quantafeed-pqc-scan --cbom -o cbom.cdx.json` — Export CycloneDX 1.6 Cryptography Bill of Materials.
+- `npx quantafeed-pqc-scan --ui` — Launch loopback-only local Web UI preloaded with your machine & repo audit.
 
 ---
 

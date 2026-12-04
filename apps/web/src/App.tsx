@@ -481,7 +481,7 @@ export function App() {
           }
         } else {
           setImportError(
-            'Unrecognized JSON format. Export with `npx quantafeed --json --out quantafeed-report.json`.',
+            'Unrecognized JSON format. Export with `npx quantafeed-pqc-scan --json --out quantafeed-report.json`.',
           );
         }
       } catch {
@@ -535,7 +535,7 @@ export function App() {
     };
   }, [processImportedFile]);
 
-  // Initial mount: auto-preload (`npx quantafeed --ui`) AND handle query params (`?domain=`, `?repo=`, `?user=`, `?compare=`, `?view=`)
+  // Initial mount: auto-preload (`npx quantafeed-pqc-scan --ui`) AND handle query params (`?domain=`, `?repo=`, `?user=`, `?compare=`, `?view=`)
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const domainParam = params.get('domain');
@@ -573,7 +573,7 @@ export function App() {
       setView(viewParam);
     }
 
-    // Check /api/local-preload seamlessly (populates Layer 2 when launched via `npx quantafeed --ui`)
+    // Check /api/local-preload seamlessly (populates Layer 2 when launched via `npx quantafeed-pqc-scan --ui`)
     void fetchLocalPreload().then((preloaded) => {
       if (!preloaded) return;
       setLocalAudit(preloaded);
@@ -784,7 +784,7 @@ export function App() {
           </div>
         )}
 
-        {/* STANDALONE LOCAL AUDIT VIEW (via `npx quantafeed --ui` preload or dropped JSON) */}
+        {/* STANDALONE LOCAL AUDIT VIEW (via `npx quantafeed-pqc-scan --ui` preload or dropped JSON) */}
         {view === 'local' && localAudit && (
           <div className="report-wrap">
             <div className="report-meta-bar">

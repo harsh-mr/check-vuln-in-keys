@@ -1,5 +1,5 @@
 {
-  "name": "quantafeed",
+  "name": "quantafeed-pqc-scan",
   "version": "0.1.0",
   "description": "Post-Quantum Cryptography (RFC 10024 ML-KEM) & NSA PP-26-4956 exposure scanner CLI — audit domains, subdomains, SSH, local tools, and repos with CycloneDX 1.6 CBOM export",
   "license": "MIT",

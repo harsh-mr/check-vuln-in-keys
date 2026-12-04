@@ -200,7 +200,7 @@ tlsCfg := &tls.Config{
 }
 // Ensure GODEBUG does NOT include tlsmlkem=0`,
     verify: (domain) =>
-      `go version && npx quantafeed domain ${domain}`,
+      `go version && npx quantafeed-pqc-scan domain ${domain}`,
   },
   {
     id: 'dns_email',
@@ -524,7 +524,7 @@ export function FixPlaybookPanel({
             <span>
               All checked web endpoints on <strong>{report.domain}</strong> already negotiate
               post-quantum TLS 1.3. Add{' '}
-              <code className="mono">npx quantafeed domain {report.domain} --ci</code> to CI/CD to
+              <code className="mono">npx quantafeed-pqc-scan domain {report.domain} --ci</code> to CI/CD to
               catch regressions automatically.
             </span>
           </div>
