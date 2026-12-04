@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
 import {
   Bot,
+  Clock,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -376,6 +377,35 @@ export function FixPlaybookPanel({
       {/* 1. AI CODING AGENT ACTION CARD — THE FASTEST WAY TO FIX */}
       <div className="agent-card">
         <div className="agent-card-top">
+          {isSimple ? (
+            <div className="agent-card-copy">
+              <h3 className="agent-title">
+                {needsUpgrade
+                  ? 'Let an AI coding tool make these fixes'
+                  : `${report.domain} is already strong. Keep it that way.`}
+              </h3>
+              <ol className="agent-flow" aria-label="How it works">
+                <li>
+                  <span className="agent-flow-icon" aria-hidden="true">
+                    <Copy size={17} strokeWidth={1.8} />
+                  </span>
+                  <span>Copy the prompt</span>
+                </li>
+                <li>
+                  <span className="agent-flow-icon" aria-hidden="true">
+                    <Bot size={17} strokeWidth={1.8} />
+                  </span>
+                  <span>Paste into Claude Code, Cursor or Codex</span>
+                </li>
+                <li>
+                  <span className="agent-flow-icon" aria-hidden="true">
+                    <CheckCircle2 size={17} strokeWidth={1.8} />
+                  </span>
+                  <span>Run the check it gives you</span>
+                </li>
+              </ol>
+            </div>
+          ) : (
           <div className="agent-card-copy">
             <div className="agent-kicker mono">
               <Bot size={14} strokeWidth={1.8} />
@@ -411,6 +441,7 @@ export function FixPlaybookPanel({
               )}
             </p>
           </div>
+          )}
 
           <div className="agent-actions no-print">
             <button
@@ -450,7 +481,22 @@ export function FixPlaybookPanel({
         {steps.length > 0 ? (
           <div className="quick-wins-grid">
             {steps.map((step) => (
-              <div key={step.num} className="quick-win-card">
+              <div
+                key={step.num}
+                className={`quick-win-card${isSimple ? ' simple' : ''}`}
+                title={isSimple ? step.detail : undefined}
+              >
+                {isSimple && (
+                  <div className="quick-win-visual">
+                    <span className={`quick-win-gain${step.impact.startsWith('+') ? '' : ' neutral'}`}>
+                      {step.impact}
+                    </span>
+                    <span className="quick-win-time">
+                      <Clock size={12} strokeWidth={1.8} aria-hidden="true" />
+                      {step.effort.replace('~', '')}
+                    </span>
+                  </div>
+                )}
                 <div className="quick-win-top mono">
                   <span className="quick-win-num">STEP {step.num}</span>
                   <div className="quick-win-badges">
@@ -459,7 +505,7 @@ export function FixPlaybookPanel({
                   </div>
                 </div>
                 <div className="quick-win-title">{step.title}</div>
-                <p className="quick-win-detail">{step.detail}</p>
+                {!isSimple && <p className="quick-win-detail">{step.detail}</p>}
                 {step.targetStack && (
                   <button
                     type="button"

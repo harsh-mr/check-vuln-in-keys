@@ -88,6 +88,35 @@ export function DoorMap({ front, rooms, discovering = false, emptyRooms, onOpen,
   );
 }
 
+/** The same checks as a strip, drawn as labelled lock tiles (used at the top of detail tabs). */
+export function CheckTiles({
+  segments,
+  label,
+  caption,
+}: {
+  segments: StripSegment[];
+  label: string;
+  caption?: string;
+}) {
+  if (segments.length === 0) return null;
+  return (
+    <figure className="check-tiles" aria-label={label}>
+      {caption && <figcaption className="door-rooms-head">{caption}</figcaption>}
+      <ul className="door-room-list">
+        {segments.map((seg) => (
+          <li key={seg.key}>
+            <span className="door" data-tone={seg.tone} title={seg.title}>
+              <ToneIcon tone={seg.tone} size={13} />
+              <span className="door-label">{seg.short}</span>
+              <span className="sr-only">{seg.title}</span>
+            </span>
+          </li>
+        ))}
+      </ul>
+    </figure>
+  );
+}
+
 /** A row of segments, one per thing checked, colored by status. */
 export function SegmentStrip({
   segments,

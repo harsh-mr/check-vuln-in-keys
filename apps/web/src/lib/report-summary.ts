@@ -130,6 +130,8 @@ export interface DoorTile {
 /** One segment in a strip: one thing that was checked (a DKIM key, a vendor, a finding). */
 export interface StripSegment {
   key: string;
+  /** Short tile label, e.g. "DNSSEC" or a vendor name. */
+  short: string;
   title: string;
   tone: AreaTone;
 }
@@ -337,6 +339,7 @@ export function buildReportSummary(input: ReportSummaryInput): ReportSummary {
     const seg: StripSegment[] = [
       {
         key: 'dnssec',
+        short: 'DNSSEC',
         title: emailDns.dnssec.enabled
           ? `Domain signing (DNSSEC): on, ${statusWord(toneForVerdict(emailDns.dnssec.verdict))}`
           : 'Domain signing (DNSSEC): off',
@@ -344,6 +347,7 @@ export function buildReportSummary(input: ReportSummaryInput): ReportSummary {
       },
       {
         key: 'mta-sts',
+        short: 'MTA-STS',
         title: emailDns.mtaSts.hasRecord
           ? `Secure mail delivery (MTA-STS): ${emailDns.mtaSts.mode ?? 'set up'}, ${statusWord(toneForVerdict(emailDns.mtaSts.verdict))}`
           : 'Secure mail delivery (MTA-STS): not set up',
@@ -351,6 +355,7 @@ export function buildReportSummary(input: ReportSummaryInput): ReportSummary {
       },
       ...emailDns.dkim.map((d) => ({
         key: `dkim-${d.selector}`,
+        short: `Key ${d.selector}`,
         title: `Email signing key "${d.selector}"${d.keyBits ? ` (${d.keyBits}-bit)` : ''}: ${statusWord(toneForVerdict(d.verdict))}`,
         tone: toneForVerdict(d.verdict),
       })),
@@ -382,7 +387,7 @@ export function buildReportSummary(input: ReportSummaryInput): ReportSummary {
     label: 'Apps you use',
     segments: saasVendors.map((v) => {
       const tone = toneForVerdict(v.verdict);
-      return { key: v.name, title: `${v.name} (${v.operationalHost}): ${statusWord(tone)}`, tone };
+      return { key: v.name, short: v.name, title: `${v.name} (${v.operationalHost}): ${statusWord(tone)}`, tone };
     }),
     count:
       apps.total === 0
@@ -405,6 +410,7 @@ export function buildReportSummary(input: ReportSummaryInput): ReportSummary {
       label: 'Laptop and code',
       segments: findings.slice(0, 24).map((f, i) => ({
         key: `${f.file}:${f.line}:${i}`,
+        short: f.file.split('/').pop() ?? f.file,
         title: `${f.algorithm} in ${f.file}:${f.line}`,
         tone: toneForVerdict(f.verdict) === 'unknown' ? 'warn' : toneForVerdict(f.verdict),
       })),

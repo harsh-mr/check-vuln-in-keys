@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   Award,
   Bot,
   Check,
   ChevronDown,
+  ChevronUp,
   Columns2,
   Copy,
   Download,
@@ -40,6 +41,7 @@ import { EmailDnsTab } from './EmailDnsTab';
 import { FixPlaybookPanel } from './FixPlaybookPanel';
 import { LocalRepoPanel } from './LocalRepoPanel';
 import { SaasVendorsTab } from './SaasVendorsTab';
+import { CheckTiles, DoorMap } from './DoorMap';
 import { ReportOverview } from './ReportOverview';
 import { TlsSubdomainsTab } from './TlsSubdomainsTab';
 import { VerdictBadge } from './VerdictBadge';
@@ -93,6 +95,27 @@ function collectRemediations(
     pass: 4,
   };
   return out.sort((a, b) => (sevRank[a.severity] ?? 5) - (sevRank[b.severity] ?? 5));
+}
+
+/** In Simple mode, technical tables sit behind one button under the tab's picture. */
+function SimpleDetails({ children }: { children: ReactNode }) {
+  const { isSimple } = useAudience();
+  const [open, setOpen] = useState(false);
+  if (!isSimple) return <>{children}</>;
+  return (
+    <div className="simple-details">
+      <button
+        type="button"
+        className="fix-toggle simple-details-toggle no-print"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+      >
+        <span>{open ? 'Hide technical details' : 'Show technical details'}</span>
+        {open ? <ChevronUp size={14} strokeWidth={1.8} /> : <ChevronDown size={14} strokeWidth={1.8} />}
+      </button>
+      {open && children}
+    </div>
+  );
 }
 
 export function DomainReportView({
@@ -156,6 +179,8 @@ export function DomainReportView({
   const allEndpoints = [...(apex ? [apex] : []), ...subdomains];
   const pqcEndpoints = allEndpoints.filter((e) => isPqcProtected(e.verdict)).length;
   const pqcVendors = saasVendors.filter((v) => isPqcProtected(v.verdict)).length;
+  const emailStrip = summary.strips.find((r) => r.key === 'email');
+  const appsStrip = summary.strips.find((r) => r.key === 'apps');
   // Simple-mode tab counts = items needing attention, matching the overview rows.
   const outdatedEndpoints = allEndpoints.filter((e) => e.verdict === 'PP_26_4956_EXPOSED').length;
   const latestTelemetry =
@@ -602,15 +627,52 @@ export function DomainReportView({
         )}
 
         {activeTab === 'tls' && (
-          <TlsSubdomainsTab apex={apex} subdomains={subdomains} streaming={live.streaming} />
+          <>
+            {isSimple && (
+              <div className="tab-visual">
+                <DoorMap
+                  front={summary.front}
+                  rooms={summary.rooms}
+                  discovering={live.streaming && summary.rooms.length === 0}
+                />
+              </div>
+            )}
+            <SimpleDetails>
+              <TlsSubdomainsTab apex={apex} subdomains={subdomains} streaming={live.streaming} />
+            </SimpleDetails>
+          </>
         )}
 
         {activeTab === 'email' && (
-          <EmailDnsTab emailDns={emailDns} streaming={live.streaming} />
+          <>
+            {isSimple && emailStrip && emailStrip.segments.length > 0 && (
+              <div className="tab-visual">
+                <CheckTiles
+                  segments={emailStrip.segments}
+                  label="Email checks"
+                  caption={`Email: ${emailStrip.count.toLowerCase()}`}
+                />
+              </div>
+            )}
+            <SimpleDetails>
+              <EmailDnsTab emailDns={emailDns} streaming={live.streaming} />
+            </SimpleDetails>
+          </>
         )}
 
         {activeTab === 'saas' && (
-          <SaasVendorsTab domain={live.domain} vendors={saasVendors} streaming={live.streaming} />
+          <>
+            {isSimple && appsStrip && appsStrip.segments.length > 0 && (
+              <div className="tab-visual">
+                <CheckTiles
+                  segments={appsStrip.segments}
+                  label="Apps you use"
+                  caption={`Apps you use: ${appsStrip.count}. Their servers, not yours.`}
+                />
+              </div>
+            )}
+            <SaasVendorsTab domain={live.domain} vendors={saasVendors} streaming={live.streaming} />
+          </>
         )}
 
         {activeTab === 'local' && (
