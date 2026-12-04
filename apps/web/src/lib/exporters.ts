@@ -146,7 +146,7 @@ export function buildAgentFixPrompt(
     `5. **Include verification commands in your final summary** so I can prove the upgrade live:`,
     '```bash',
     `openssl s_client -connect ${report.domain}:443 -tls1_3 -groups X25519MLKEM768 </dev/null 2>&1 | grep -iE 'Protocol|Peer Temp Key|Server Temp Key|Group'`,
-    `npx quantafeed domain ${report.domain}`,
+    `npx quantafeed-pqc-scan domain ${report.domain}`,
     '```',
   );
 

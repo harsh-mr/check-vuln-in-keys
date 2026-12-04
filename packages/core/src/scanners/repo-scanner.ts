@@ -1,5 +1,5 @@
 /**
- * Local Repository & Combined Local Machine + Repo Scanner (`npx quantafeed`).
+ * Local Repository & Combined Local Machine + Repo Scanner (`npx quantafeed-pqc-scan`).
  *
  * Uses the exact same `repo-rules.ts` ruleset as `github-repo.ts`.
  * Enforces fast sub-second scans (500-file cap, 256KB file cap, skips vendor/binary dirs)

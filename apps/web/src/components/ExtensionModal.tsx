@@ -177,7 +177,7 @@ export function ExtensionModal({ open, defaultDomain, onClose }: ExtensionModalP
               <li>
                 Pin <strong>quantafeed</strong> to your toolbar and click it on any website to see
                 its live lock + background servers (or click <em>Open Full Company Report →</em>).
-                You can also point Settings to a local <code className="mono">npx quantafeed --ui</code>{' '}
+                You can also point Settings to a local <code className="mono">npx quantafeed-pqc-scan --ui</code>{' '}
                 scanner.
               </li>
             </ol>

@@ -82,7 +82,7 @@ export function explainApexProblem(apex: TlsEndpointResult, domain: string): { s
     case 'ssrf_blocked':
       return {
         short: 'Private or internal address',
-        long: `${domain} points to a private or internal network, so it can't be checked from here. Run \`npx quantafeed\` inside your network instead.`,
+        long: `${domain} points to a private or internal network, so it can't be checked from here. Run \`npx quantafeed-pqc-scan\` inside your network instead.`,
       };
     case 'refused':
       return {

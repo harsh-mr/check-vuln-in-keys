@@ -31,7 +31,7 @@ export const SERVER_VERSION = '0.1.0';
 const MAX_BATCH_HOSTS = 15;
 
 export interface CreateAppOptions {
-  /** Preloaded local scan audit when launched via `npx quantafeed --ui`. */
+  /** Preloaded local scan audit when launched via `npx quantafeed-pqc-scan --ui`. */
   localPreload?: LocalAndRepoAudit | null;
   /** Optional explicit directory containing the built `apps/web/dist` assets. */
   staticWebDir?: string;

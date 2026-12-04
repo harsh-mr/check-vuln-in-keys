@@ -171,7 +171,7 @@ function buildRouteSeo(c: Context): RouteSeoSpec {
   <header style="margin-bottom:24px;"><a href="/" style="color:#38BDF8;text-decoration:none;font-weight:700;">QuantaFeed</a> · Live Post-Quantum Audit</header>
   <h1>${safe} — Quantum Safety Report &amp; Post-Quantum Fix Playbook</h1>
   <p>Auditing ${safe} for live RFC 10024 TLS 1.3 ML-KEM key exchange (X25519MLKEM768, SecP384r1MLKEM1024, MLKEM1024), hidden Certificate Transparency subdomains, DNSSEC, MTA-STS, DKIM, and third-party SaaS endpoints against NSA Advisory PP-26-4956.</p>
-  <p>Machine-readable JSON report: <a href="/api/scan/domain?domain=${enc}&amp;format=json" style="color:#38BDF8;">/api/scan/domain?domain=${safe}&amp;format=json</a> · CLI: <code>npx quantafeed domain ${safe}</code></p>
+  <p>Machine-readable JSON report: <a href="/api/scan/domain?domain=${enc}&amp;format=json" style="color:#38BDF8;">/api/scan/domain?domain=${safe}&amp;format=json</a> · CLI: <code>npx quantafeed-pqc-scan domain ${safe}</code></p>
   <p><a href="/" style="color:#38BDF8;">Scan another domain</a> · <a href="/?view=guide" style="color:#38BDF8;">Why post-quantum encryption matters</a></p>
 </main>`,
     };

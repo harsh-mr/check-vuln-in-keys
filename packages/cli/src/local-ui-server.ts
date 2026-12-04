@@ -216,7 +216,7 @@ function renderFallbackHtml(audit: LocalAndRepoAudit): string {
 }
 
 /**
- * Zero-dependency built-in HTTP server for `npx quantafeed --ui`.
+ * Zero-dependency built-in HTTP server for `npx quantafeed-pqc-scan --ui`.
  * Always binds strictly to 127.0.0.1 and serves the exact locked `/api/*` + `/badge/*`
  * contract alongside static `apps/web/dist` assets.
  */

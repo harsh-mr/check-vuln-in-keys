@@ -243,7 +243,7 @@ async function fetchCappedBytes(url: string): Promise<Buffer> {
 
   if (response.status === 404) {
     throw new Error(
-      'Repository not found or is private. For private repositories, clone locally and run `npx quantafeed`.',
+      'Repository not found or is private. For private repositories, clone locally and run `npx quantafeed-pqc-scan`.',
     );
   }
   if (!response.ok) {
@@ -257,7 +257,7 @@ async function fetchCappedBytes(url: string): Promise<Buffer> {
     const declared = Number.parseInt(contentLengthHeader, 10);
     if (Number.isFinite(declared) && declared > MAX_COMPRESSED_BYTES) {
       throw new Error(
-        `Repository tarball exceeds the 5 MB compressed limit (${(declared / (1024 * 1024)).toFixed(1)} MB). Run \`npx quantafeed\` locally instead.`,
+        `Repository tarball exceeds the 5 MB compressed limit (${(declared / (1024 * 1024)).toFixed(1)} MB). Run \`npx quantafeed-pqc-scan\` locally instead.`,
       );
     }
   }
@@ -266,7 +266,7 @@ async function fetchCappedBytes(url: string): Promise<Buffer> {
     const arr = new Uint8Array(await response.arrayBuffer());
     if (arr.byteLength > MAX_COMPRESSED_BYTES) {
       throw new Error(
-        'Repository tarball exceeds the 5 MB compressed limit. Run `npx quantafeed` locally instead.',
+        'Repository tarball exceeds the 5 MB compressed limit. Run `npx quantafeed-pqc-scan` locally instead.',
       );
     }
     return Buffer.from(arr);
@@ -285,7 +285,7 @@ async function fetchCappedBytes(url: string): Promise<Buffer> {
       if (total > MAX_COMPRESSED_BYTES) {
         await reader.cancel();
         throw new Error(
-          'Repository tarball exceeds the 5 MB compressed limit. Clone locally and run `npx quantafeed` instead.',
+          'Repository tarball exceeds the 5 MB compressed limit. Clone locally and run `npx quantafeed-pqc-scan` instead.',
         );
       }
       chunks.push(Buffer.from(value));
@@ -339,7 +339,7 @@ export async function scanPublicGithubRepo(
     ...(truncated
       ? {
           partial: true,
-          truncatedReason: `Reached the ${DEFAULT_MAX_TAR_FILES}-file remote tarball limit. Clone locally and run \`npx quantafeed\` for full repository coverage.`,
+          truncatedReason: `Reached the ${DEFAULT_MAX_TAR_FILES}-file remote tarball limit. Clone locally and run \`npx quantafeed-pqc-scan\` for full repository coverage.`,
         }
       : {}),
   };

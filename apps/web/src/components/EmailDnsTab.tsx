@@ -16,7 +16,7 @@ const PORT25_LABELS: Record<Port25Status, { label: string; detail: string }> = {
   egress_blocked: {
     label: 'PORT 25 EGRESS BLOCKED',
     detail:
-      'Outbound TCP/25 is blocked by this hosting network — MX STARTTLS was not falsely failed. Run `npx quantafeed domain <domain>` from an unrestricted network for direct port-25 STARTTLS verification.',
+      'Outbound TCP/25 is blocked by this hosting network — MX STARTTLS was not falsely failed. Run `npx quantafeed-pqc-scan domain <domain>` from an unrestricted network for direct port-25 STARTTLS verification.',
   },
   timeout: {
     label: 'PORT 25 TIMEOUT',

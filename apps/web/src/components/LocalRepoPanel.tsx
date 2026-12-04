@@ -78,7 +78,7 @@ export function LocalRepoPanel({
     }
   };
 
-  const syncCommand = `npx quantafeed --sync ${syncCode}`;
+  const syncCommand = `npx quantafeed-pqc-scan --sync ${syncCode}`;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
@@ -90,7 +90,7 @@ export function LocalRepoPanel({
             <div className="bridge-step-num">OPTION A · 100% IN-BROWSER</div>
             <div className="bridge-card-title">Drop quantafeed-report.json</div>
             <p className="bridge-card-desc">
-              Run <span className="mono">npx quantafeed</span> offline, then drop the JSON file
+              Run <span className="mono">npx quantafeed-pqc-scan</span> offline, then drop the JSON file
               anywhere in this window. Merged locally in your browser — zero bytes uploaded.
             </p>
             <div
@@ -110,10 +110,10 @@ export function LocalRepoPanel({
             </div>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
               <code className="mono" style={{ fontSize: 11, color: 'var(--ink-secondary)' }}>
-                npx quantafeed --json --out quantafeed-report.json
+                npx quantafeed-pqc-scan --json --out quantafeed-report.json
               </code>
               <CopyButton
-                text="npx quantafeed --json --out quantafeed-report.json"
+                text="npx quantafeed-pqc-scan --json --out quantafeed-report.json"
                 label="Copy"
                 className="btn btn-xs"
               />
@@ -220,7 +220,7 @@ export function LocalRepoPanel({
               <strong>Partial Repository Scan:</strong>{' '}
               <span>
                 {audit.truncatedReason ??
-                  `Stopped after ${audit.filesScanned} files due to scan limits; run \`npx quantafeed\` locally for full coverage.`}
+                  `Stopped after ${audit.filesScanned} files due to scan limits; run \`npx quantafeed-pqc-scan\` locally for full coverage.`}
               </span>
             </div>
           )}

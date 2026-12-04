@@ -14,7 +14,7 @@ if (fs.existsSync(rootLicense)) {
   fs.copyFileSync(rootLicense, cliLicense);
 }
 
-// Copy built Web UI into packages/cli/web-dist so `npx quantafeed --ui` works offline out of the box
+// Copy built Web UI into packages/cli/web-dist so `npx quantafeed-pqc-scan --ui` works offline out of the box
 if (fs.existsSync(path.join(webDistSrc, 'index.html'))) {
   fs.rmSync(webDistDest, { recursive: true, force: true });
   fs.cpSync(webDistSrc, webDistDest, {
