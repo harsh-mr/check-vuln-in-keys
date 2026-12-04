@@ -1,8 +1,14 @@
 name: Publish CLI to npm
 
+# Releases are automatic: when a push to main carries a packages/cli version
+# that is not on npm yet, this builds, tests, publishes it through npm Trusted
+# Publishing (OIDC, no secrets) and then creates the matching vX.Y.Z GitHub
+# Release. To release, bump "version" in packages/cli/package.json and merge.
+# Keep this file's name: the npm Trusted Publisher is registered to it.
+
 on:
-  release:
-    types: [published]
+  push:
+    branches: [main]
   workflow_dispatch:
     inputs:
       dry_run:
@@ -11,9 +17,13 @@ on:
         type: boolean
         default: false
 
+concurrency:
+  group: publish-cli
+  cancel-in-progress: false
+
 permissions:
-  contents: read
-  id-token: write
+  contents: write # create the vX.Y.Z tag and GitHub Release
+  id-token: write # npm Trusted Publishing (OIDC) and provenance
 
 jobs:
   publish:
@@ -22,35 +32,44 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Is this CLI version already on npm?
+        id: version
+        run: |
+          NAME=$(node -p "require('./packages/cli/package.json').name")
+          VERSION=$(node -p "require('./packages/cli/package.json').version")
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          if [ "$(npm view "$NAME@$VERSION" version 2>/dev/null)" = "$VERSION" ]; then
+            echo "$NAME@$VERSION is already on npm; nothing to release."
+            echo "release=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "$NAME@$VERSION is not on npm yet; releasing."
+            echo "release=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Setup pnpm
+        if: ${{ steps.version.outputs.release == 'true' || github.event_name == 'workflow_dispatch' }}
         uses: pnpm/action-setup@v4
         with:
           version: 9
 
       - name: Setup Node.js 24 (includes npm >= 11.5.1 for OIDC Trusted Publishing)
+        if: ${{ steps.version.outputs.release == 'true' || github.event_name == 'workflow_dispatch' }}
         uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: 'pnpm'
 
-      - name: Check release tag matches packages/cli version
-        if: ${{ github.event_name == 'release' }}
-        env:
-          TAG: ${{ github.event.release.tag_name }}
-        run: |
-          VERSION=$(node -p "require('./packages/cli/package.json').version")
-          if [ "${TAG#v}" != "$VERSION" ]; then
-            echo "::error::Release tag $TAG does not match packages/cli version $VERSION. Bump the version or retag as v$VERSION."
-            exit 1
-          fi
-
       - name: Install dependencies
+        if: ${{ steps.version.outputs.release == 'true' || github.event_name == 'workflow_dispatch' }}
         run: pnpm install --frozen-lockfile
 
       - name: Typecheck, build & test
+        if: ${{ steps.version.outputs.release == 'true' || github.event_name == 'workflow_dispatch' }}
         run: pnpm typecheck && pnpm build && pnpm test
 
       - name: Pack & smoke-test standalone CLI tarball outside workspace
+        if: ${{ steps.version.outputs.release == 'true' || github.event_name == 'workflow_dispatch' }}
         id: pack
         run: |
           cd packages/cli
@@ -60,19 +79,37 @@ jobs:
           cd "$TMPDIR"
           npm init -y >/dev/null
           npm install --no-audit --no-fund "$GITHUB_WORKSPACE/packages/cli/$TARBALL"
-          ./node_modules/.bin/quantafeed --version
+          EXPECTED="quantafeed v${{ steps.version.outputs.version }}"
+          ACTUAL="$(./node_modules/.bin/quantafeed --version)"
+          if [ "$ACTUAL" != "$EXPECTED" ]; then
+            echo "::error::CLI reports '$ACTUAL' but package.json says '$EXPECTED'. Update CLI_VERSION in packages/cli/src/formatters.ts."
+            exit 1
+          fi
           ./node_modules/.bin/quantafeed --demo --json | head -c 200
           rm -rf "$TMPDIR"
 
-      - name: Publish quantafeed-pqc-scan to npm (Trusted Publishing OIDC)
-        if: ${{ github.event_name == 'release' || inputs.dry_run != true }}
+      - name: Publish to npm (Trusted Publishing OIDC)
+        if: ${{ steps.version.outputs.release == 'true' && !(github.event_name == 'workflow_dispatch' && inputs.dry_run) }}
         env:
           NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
-          # Uses npm OIDC Trusted Publishing: add this workflow as the package's Trusted
-          # Publisher on npmjs.com. npm only allows that once the package exists, so create
-          # it first with a local `npm stage publish`. NPM_TOKEN is an optional fallback.
+          # OIDC Trusted Publishing needs no secret. NPM_TOKEN is only an optional fallback.
           if [ -n "$NPM_TOKEN" ]; then
             npm config set //registry.npmjs.org/:_authToken "$NPM_TOKEN"
           fi
           npm publish --access public --provenance "${{ steps.pack.outputs.tarball }}"
+
+      - name: Create GitHub Release
+        if: ${{ steps.version.outputs.release == 'true' && !(github.event_name == 'workflow_dispatch' && inputs.dry_run) }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v${{ steps.version.outputs.version }}
+          NAME: ${{ steps.version.outputs.name }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG already exists."
+          else
+            gh release create "$TAG" --target "$GITHUB_SHA" --title "$TAG" \
+              --notes "Published to npm: https://www.npmjs.com/package/$NAME/v/${TAG#v}" \
+              --generate-notes
+          fi
