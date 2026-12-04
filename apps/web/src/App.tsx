@@ -1,9 +1,5 @@
-import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react';
-import {
-  FolderGit2,
-  ShieldCheck,
-  Terminal,
-} from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
+import { FolderGit2, ShieldCheck, Terminal } from 'lucide-react';
 import {
   inspectPastedCrypto,
   type ExposureReport,
@@ -24,18 +20,19 @@ import {
 import type { PresetItem } from './lib/samples';
 import { getCnsa2DaysRemaining, type LiveScanProgress } from './lib/verdict';
 import { useAudience } from './lib/audience';
+import { buildScanModel } from './lib/scan-model';
 import { CompareView } from './components/CompareView';
 import { DomainReportView } from './components/DomainReportView';
 import { DropOverlay } from './components/DropOverlay';
 import { ExtensionModal } from './components/ExtensionModal';
 import { GithubUserView } from './components/GithubUserView';
-import { HomeDoorExample } from './components/HomeDoorExample';
+import { HomeView } from './components/HomeView';
 import { LeaderboardView } from './components/LeaderboardView';
 import { LocalRepoPanel } from './components/LocalRepoPanel';
-import { Masthead, type NavView } from './components/Masthead';
 import { NsaAdvisoryGuide } from './components/NsaAdvisoryGuide';
 import { OmniInput, type OmniIntent } from './components/OmniInput';
 import { PasteResultView } from './components/PasteResultView';
+import { Sidebar, type NavView, type ScanTab, type SidebarCounts } from './components/Sidebar';
 
 function isLocalAuditJson(obj: unknown): obj is LocalAndRepoAudit {
   return (
@@ -78,6 +75,7 @@ export function App() {
   });
 
   const [view, setView] = useState<NavView>('home');
+  const [scanTab, setScanTab] = useState<ScanTab>('overview');
   const [liveScan, setLiveScan] = useState<LiveScanProgress | null>(null);
   const [localAudit, setLocalAudit] = useState<LocalAndRepoAudit | null>(null);
   const [pasteResult, setPasteResult] = useState<PasteInspectionResult | null>(null);
@@ -98,8 +96,9 @@ export function App() {
     right: string;
     autoRun?: boolean;
   }>({
-    left: 'cloudflare.com',
-    right: 'github.com',
+    left: 'acme.example',
+    right: 'cloudflare.com',
+    autoRun: true,
   });
 
   const [extModalOpen, setExtModalOpen] = useState(false);
@@ -116,7 +115,7 @@ export function App() {
     document.documentElement.setAttribute('data-theme', theme);
     const metaTheme = document.querySelector('meta[name="theme-color"]');
     if (metaTheme) {
-      metaTheme.setAttribute('content', theme === 'dark' ? '#141416' : '#FFFFFF');
+      metaTheme.setAttribute('content', theme === 'dark' ? '#0E0E10' : '#F7F8FA');
     }
     try {
       localStorage.setItem('quantafeed-theme', theme);
@@ -134,7 +133,7 @@ export function App() {
     let canonical = `${baseOrigin}/`;
 
     if (view === 'domain' && liveScan?.domain) {
-      title = `${liveScan.domain} Quantum Safety Report & Fix Playbook — QuantaFeed`;
+      title = `${liveScan.domain} Quantum Safety Report & Fix Plan — QuantaFeed`;
       description = `Live Post-Quantum Cryptography (RFC 10024 TLS 1.3 ML-KEM) & NSA PP-26-4956 audit for ${liveScan.domain}: apex, subdomains, email, SaaS vendors, 0–100 score, and zero-downtime fixes.`;
       canonical = `${baseOrigin}/?domain=${encodeURIComponent(liveScan.domain)}`;
     } else if (view === 'compare') {
@@ -142,7 +141,7 @@ export function App() {
       description = `Side-by-side Post-Quantum Cryptography & NSA PP-26-4956 comparison between ${compareSeed.left} and ${compareSeed.right}.`;
       canonical = `${baseOrigin}/?compare=${encodeURIComponent(`${compareSeed.left},${compareSeed.right}`)}`;
     } else if (view === 'leaderboard') {
-      title = 'Top Sites Post-Quantum & CDN Illusion Benchmarks — QuantaFeed';
+      title = 'Top Sites Post-Quantum Benchmarks — QuantaFeed';
       description =
         'Benchmark how major global sites handle RFC 10024 TLS 1.3 ML-KEM across their apex homepage, subdomains, and email infrastructure.';
       canonical = `${baseOrigin}/?view=leaderboard`;
@@ -153,20 +152,10 @@ export function App() {
       canonical = `${baseOrigin}/?view=guide`;
     } else if (view === 'github_user' && ghUser.username) {
       title = `@${ghUser.username} GitHub SSH Keys Quantum Audit — QuantaFeed`;
-      description = `NSA PP-26-4956 post-quantum audit of public SSH keys published by GitHub user @${ghUser.username}.`;
       canonical = `${baseOrigin}/?user=${encodeURIComponent(ghUser.username)}`;
     } else if (view === 'github_repo' && ghRepoState.repo) {
       title = `${ghRepoState.repo} Repository Post-Quantum Audit — QuantaFeed`;
-      description = `Static post-quantum cryptography configuration audit for public GitHub repository ${ghRepoState.repo}.`;
       canonical = `${baseOrigin}/?repo=${encodeURIComponent(ghRepoState.repo)}`;
-    } else if (view === 'paste') {
-      title = 'In-Browser Key, JWT & Config Quantum Inspector — QuantaFeed';
-      description =
-        'Inspect public SSH keys, JWT headers, WireGuard configs, and TLS settings 100% locally in your browser.';
-    } else if (view === 'local') {
-      title = 'Local Machine & Repository Audit (Layer 2) — QuantaFeed';
-      description =
-        'Local developer toolchain, SSH public key, and repository post-quantum cryptography audit loaded from quantafeed CLI.';
     }
 
     document.title = title;
@@ -178,12 +167,9 @@ export function App() {
     setMeta('meta[property="og:title"]', 'content', title);
     setMeta('meta[property="og:description"]', 'content', description);
     setMeta('meta[property="og:url"]', 'content', canonical);
-    setMeta('meta[name="twitter:title"]', 'content', title);
-    setMeta('meta[name="twitter:description"]', 'content', description);
     setMeta('link[rel="canonical"]', 'href', canonical);
   }, [view, liveScan?.domain, compareSeed.left, compareSeed.right, ghUser.username, ghRepoState.repo]);
 
-  // Clean up any active SSE stream on unmount
   useEffect(() => {
     return () => {
       closeStreamRef.current?.();
@@ -214,13 +200,14 @@ export function App() {
   }, []);
 
   const startDomainScan = useCallback(
-    (rawDomain: string, demo = false) => {
+    (rawDomain: string, demo = false, initialTab: ScanTab = 'overview') => {
       stopActiveStream();
       setImportError(null);
       const domain = normalizeHostDisplay(rawDomain);
       if (!domain) return;
 
       setOmniSeed(domain);
+      setScanTab(initialTab);
       setView('domain');
       updateUrlQuery({ domain, demo: demo ? '1' : null, repo: null, user: null, compare: null });
 
@@ -292,42 +279,44 @@ export function App() {
     [stopActiveStream, updateUrlQuery],
   );
 
-  const loadDemoAcme = useCallback(async () => {
-    stopActiveStream();
-    setImportError(null);
-    setOmniSeed('acme.example');
-    setView('domain');
-    updateUrlQuery({ domain: 'acme.example', demo: '1', repo: null, user: null, compare: null });
+  const loadDemoAcme = useCallback(
+    async (initialTab: ScanTab = 'overview') => {
+      stopActiveStream();
+      setImportError(null);
+      setOmniSeed('acme.example');
+      setScanTab(initialTab);
+      setView('domain');
+      updateUrlQuery({ domain: 'acme.example', demo: '1', repo: null, user: null, compare: null });
 
-    const startedAt = new Date().toISOString();
-    setLiveScan({
-      domain: 'acme.example',
-      startedAt,
-      streaming: true,
-      telemetry: [{ message: 'Loading Full-Stack Demo (acme.example)…', ts: startedAt }],
-      subdomains: [],
-      saasVendors: [],
-    });
-
-    try {
-      const report = await fetchDemoReport('acme');
-      // Never copy demo localAudit into global localAudit state, or it would leak onto subsequent live domain scans!
+      const startedAt = new Date().toISOString();
       setLiveScan({
-        domain: report.domain,
-        startedAt: report.scannedAt,
-        streaming: false,
-        telemetry: [],
-        apex: report.apex,
-        subdomains: report.subdomains,
-        emailDns: report.emailDns,
-        saasVendors: report.saasVendors,
-        report,
+        domain: 'acme.example',
+        startedAt,
+        streaming: true,
+        telemetry: [{ message: 'Loading Full-Stack Sample (acme.example)…', ts: startedAt }],
+        subdomains: [],
+        saasVendors: [],
       });
-    } catch {
-      // Fallback to SSE demo=1 stream if /api/demo/acme fails
-      startDomainScan('acme.example', true);
-    }
-  }, [stopActiveStream, startDomainScan, updateUrlQuery]);
+
+      try {
+        const report = await fetchDemoReport('acme');
+        setLiveScan({
+          domain: report.domain,
+          startedAt: report.scannedAt,
+          streaming: false,
+          telemetry: [],
+          apex: report.apex,
+          subdomains: report.subdomains,
+          emailDns: report.emailDns,
+          saasVendors: report.saasVendors,
+          report,
+        });
+      } catch {
+        startDomainScan('acme.example', true, initialTab);
+      }
+    },
+    [stopActiveStream, startDomainScan, updateUrlQuery],
+  );
 
   const runGithubUser = useCallback(
     async (raw: string) => {
@@ -396,8 +385,8 @@ export function App() {
     (left: string, right: string) => {
       stopActiveStream();
       setImportError(null);
-      const cleanLeft = normalizeHostDisplay(left) || 'flipkart.com';
-      const cleanRight = normalizeHostDisplay(right) || 'google.com';
+      const cleanLeft = normalizeHostDisplay(left) || 'acme.example';
+      const cleanRight = normalizeHostDisplay(right) || 'cloudflare.com';
       setCompareSeed({ left: cleanLeft, right: cleanRight, autoRun: true });
       setView('compare');
       updateUrlQuery({
@@ -421,9 +410,9 @@ export function App() {
         void runGithubRepo(raw);
       } else if (intent === 'domain') {
         if (normalizeHostDisplay(raw) === 'acme.example') {
-          void loadDemoAcme();
+          void loadDemoAcme('overview');
         } else {
-          startDomainScan(raw, false);
+          startDomainScan(raw, false, 'overview');
         }
       }
     },
@@ -433,9 +422,9 @@ export function App() {
   const handleSelectPreset = useCallback(
     (preset: PresetItem) => {
       if (preset.kind === 'demo_acme') {
-        void loadDemoAcme();
+        void loadDemoAcme('overview');
       } else if (preset.kind === 'domain') {
-        startDomainScan(preset.value, false);
+        startDomainScan(preset.value, false, 'overview');
       } else if (preset.kind === 'github_user') {
         void runGithubUser(preset.value);
       } else if (preset.kind === 'paste') {
@@ -445,7 +434,19 @@ export function App() {
     [loadDemoAcme, startDomainScan, runGithubUser, runLocalPaste],
   );
 
-  // Parse dropped or imported quantafeed-report.json 100% locally in browser
+  const handleSelectScanTab = useCallback(
+    (tab: ScanTab) => {
+      if (liveScan) {
+        setScanTab(tab);
+        setView('domain');
+        window.scrollTo({ top: 0 });
+      } else {
+        void loadDemoAcme(tab);
+      }
+    },
+    [liveScan, loadDemoAcme],
+  );
+
   const processImportedFile = useCallback(
     async (file: File) => {
       setImportError(null);
@@ -466,6 +467,7 @@ export function App() {
             saasVendors: parsed.saasVendors,
             report: parsed,
           });
+          setScanTab('overview');
           setView('domain');
         } else if (isLocalAuditJson(parsed)) {
           const imported: LocalAndRepoAudit = {
@@ -476,7 +478,9 @@ export function App() {
               'Merged 100% locally in your browser from CLI JSON — zero upload, private keys never read.',
           };
           setLocalAudit(imported);
-          if (view !== 'domain') {
+          if (view === 'domain') {
+            setScanTab('local');
+          } else {
             setView('local');
           }
         } else {
@@ -535,7 +539,7 @@ export function App() {
     };
   }, [processImportedFile]);
 
-  // Initial mount: auto-preload (`npx quantafeed-pqc-scan --ui`) AND handle query params (`?domain=`, `?repo=`, `?user=`, `?compare=`, `?view=`)
+  // Initial mount: auto-preload (`npx quantafeed-pqc-scan --ui`) AND URL query params
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const domainParam = params.get('domain');
@@ -549,9 +553,9 @@ export function App() {
     if (domainParam) {
       handledRoute = true;
       if (demoParam && normalizeHostDisplay(domainParam) === 'acme.example') {
-        void loadDemoAcme();
+        void loadDemoAcme('overview');
       } else {
-        startDomainScan(domainParam, demoParam);
+        startDomainScan(domainParam, demoParam, 'overview');
       }
     } else if (repoParam) {
       handledRoute = true;
@@ -563,8 +567,8 @@ export function App() {
       handledRoute = true;
       const [a, b] = compareParam.split(',');
       setCompareSeed({
-        left: a || 'cloudflare.com',
-        right: b || 'github.com',
+        left: a || 'acme.example',
+        right: b || 'cloudflare.com',
         autoRun: true,
       });
       setView('compare');
@@ -573,7 +577,6 @@ export function App() {
       setView(viewParam);
     }
 
-    // Check /api/local-preload seamlessly (populates Layer 2 when launched via `npx quantafeed-pqc-scan --ui`)
     void fetchLocalPreload().then((preloaded) => {
       if (!preloaded) return;
       setLocalAudit(preloaded);
@@ -592,15 +595,15 @@ export function App() {
       const v = next.get('view');
 
       if (d) {
-        if (isDemo && normalizeHostDisplay(d) === 'acme.example') void loadDemoAcme();
-        else startDomainScan(d, isDemo);
+        if (isDemo && normalizeHostDisplay(d) === 'acme.example') void loadDemoAcme('overview');
+        else startDomainScan(d, isDemo, 'overview');
       } else if (r) {
         void runGithubRepo(r);
       } else if (u) {
         void runGithubUser(u);
       } else if (cmp) {
         const [a, b] = cmp.split(',');
-        setCompareSeed({ left: a || 'cloudflare.com', right: b || 'github.com', autoRun: true });
+        setCompareSeed({ left: a || 'acme.example', right: b || 'cloudflare.com', autoRun: true });
         setView('compare');
       } else if (v === 'guide' || v === 'leaderboard') {
         stopActiveStream();
@@ -615,10 +618,33 @@ export function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Derive consistent live Sidebar badge counts from the active scan
+  const sidebarCounts: SidebarCounts = useMemo(() => {
+    if (!liveScan) return {};
+    const report = liveScan.report;
+    const effectiveLocal = localAudit ?? report?.localAudit ?? null;
+    const model = buildScanModel({
+      domain: liveScan.domain,
+      apex: report?.apex ?? liveScan.apex,
+      subdomains: report?.subdomains ?? liveScan.subdomains,
+      emailDns: report?.emailDns ?? liveScan.emailDns,
+      saasVendors: report?.saasVendors ?? liveScan.saasVendors,
+      localAudit: effectiveLocal,
+    });
+    return {
+      activeDomain: liveScan.domain,
+      isDemo: report?.mode === 'demo',
+      websiteExposed: model.areaStats.website.exposed,
+      emailIssues: model.areaStats.email.exposed,
+      appsExposed: model.areaStats.apps.exposed,
+      codeFindings: model.areaStats.code.exposed,
+    };
+  }, [liveScan, localAudit]);
+
   const daysRemaining = getCnsa2DaysRemaining();
 
   return (
-    <div className="app-shell">
+    <div className="qf-app-shell">
       <input
         ref={fileInputRef}
         type="file"
@@ -628,14 +654,18 @@ export function App() {
         aria-label="Import quantafeed JSON report"
       />
 
-      <Masthead
+      <Sidebar
         activeView={view}
+        activeScanTab={scanTab}
+        counts={sidebarCounts}
         theme={theme}
         onGoHome={() => {
           stopActiveStream();
           setView('home');
           updateUrlQuery({ domain: null, demo: null, repo: null, user: null, compare: null, view: null });
+          window.scrollTo({ top: 0 });
         }}
+        onSelectScanTab={handleSelectScanTab}
         onSelectView={(target) => {
           stopActiveStream();
           setView(target);
@@ -658,244 +688,201 @@ export function App() {
         onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
       />
 
-      <main className={`main-container${view === 'home' ? ' is-home' : ''}`}>
-        {/* Compact search bar on result/guide/leaderboard views (hidden on Home where it lives inside the split hero, and on Compare) */}
-        {view !== 'home' && view !== 'compare' && (
-          <OmniInput
-            key={`compact-${omniSeed}`}
-            compact
-            initialValue={omniSeed}
-            busy={Boolean(liveScan?.streaming || ghUser.loading || ghRepoState.loading)}
-            onSubmitInput={handleOmniSubmit}
-            onSelectPreset={handleSelectPreset}
-          />
-        )}
-
-        {importError && (
-          <div className="inline-error" style={{ marginBottom: 16 }} role="alert">
-            <span>{importError}</span>
-            <button type="button" className="btn btn-xs" onClick={() => setImportError(null)}>
-              Dismiss
-            </button>
-          </div>
-        )}
-
-        {/* HOME LANDING: Matte Carbon Architectural Split + Live Exposure Instrument */}
-        {view === 'home' && (
-          <div className="home-stage">
-            <div className="home-instrument-hero">
-              <div className="home-hero-left">
-                <OmniInput
-                  key="hero"
-                  embedded
-                  initialValue=""
-                  busy={Boolean(liveScan?.streaming || ghUser.loading || ghRepoState.loading)}
-                  onSubmitInput={handleOmniSubmit}
-                  onSelectPreset={handleSelectPreset}
-                />
-              </div>
-              <div className="home-hero-right">
-                <HomeDoorExample onOpenDemo={() => void loadDemoAcme()} />
-              </div>
+      <div className="qf-workspace">
+        <main className="qf-main-stage">
+          {/* Compact universal scan bar on non-Home / non-Compare views so you can always scan another domain */}
+          {view !== 'home' && view !== 'compare' && (
+            <div className="qf-top-search no-print">
+              <OmniInput
+                key={`compact-${omniSeed}`}
+                compact
+                initialValue={omniSeed}
+                busy={Boolean(liveScan?.streaming || ghUser.loading || ghRepoState.loading)}
+                onSubmitInput={handleOmniSubmit}
+                onSelectPreset={handleSelectPreset}
+              />
             </div>
+          )}
 
-            <section className="landing-overview" aria-label="Benchmarks and upgrade timeline">
+          {importError && (
+            <div className="inline-error" style={{ marginBottom: 18 }} role="alert">
+              <span>{importError}</span>
+              <button type="button" className="btn btn-xs" onClick={() => setImportError(null)}>
+                Dismiss
+              </button>
+            </div>
+          )}
+
+          {view === 'home' && (
+            <HomeView
+              busy={Boolean(liveScan?.streaming || ghUser.loading || ghRepoState.loading)}
+              onSubmitInput={handleOmniSubmit}
+              onSelectPreset={handleSelectPreset}
+              onOpenSampleArea={(tab) => void loadDemoAcme(tab)}
+              onOpenLeaderboard={() => {
+                setView('leaderboard');
+                updateUrlQuery({ domain: null, demo: null, repo: null, user: null, compare: null, view: 'leaderboard' });
+                window.scrollTo({ top: 0 });
+              }}
+              onScanDomain={(d) => startDomainScan(d, false, 'overview')}
+            />
+          )}
+
+          {view === 'domain' && liveScan && (
+            <DomainReportView
+              live={liveScan}
+              activeTab={scanTab}
+              localAudit={localAudit}
+              onSelectTab={(tab) => {
+                setScanTab(tab);
+                window.scrollTo({ top: 0 });
+              }}
+              onAttachLocalAudit={(audit) => setLocalAudit(audit)}
+              onTriggerFileImport={() => fileInputRef.current?.click()}
+              onRescanLive={(domain) => startDomainScan(domain, false, scanTab)}
+              onCancelScan={() => {
+                stopActiveStream();
+                setLiveScan((prev) => (prev ? { ...prev, streaming: false } : prev));
+              }}
+              onCompareWith={(a, b) => openCompare(a, b)}
+            />
+          )}
+
+          {view === 'leaderboard' && (
+            <LeaderboardView
+              onLiveRescan={(domain) => startDomainScan(domain, false, 'overview')}
+              onCompareDomain={(a, b) => openCompare(a, b)}
+            />
+          )}
+
+          {view === 'compare' && (
+            <CompareView
+              initialLeft={compareSeed.left}
+              initialRight={compareSeed.right}
+              autoRun={compareSeed.autoRun}
+              onOpenDomain={(d) =>
+                d.toLowerCase() === 'acme.example'
+                  ? void loadDemoAcme('overview')
+                  : startDomainScan(d, false, 'overview')
+              }
+              onSyncUrl={(a, b) =>
+                updateUrlQuery({
+                  compare: `${a},${b}`,
+                  domain: null,
+                  demo: null,
+                  repo: null,
+                  user: null,
+                })
+              }
+            />
+          )}
+
+          {view === 'guide' && (
+            <section aria-label="Why post-quantum encryption matters now">
               <NsaAdvisoryGuide
-                variant="home"
+                variant="guide"
                 daysRemaining={daysRemaining}
-                onScanExample={(domain) => startDomainScan(domain, false)}
+                onScanExample={(domain) => startDomainScan(domain, false, 'overview')}
                 onCompareDomains={(a, b) => openCompare(a, b)}
-                onOpenDemo={() => void loadDemoAcme()}
-                onOpenGuide={() => {
-                  setView('guide');
-                  updateUrlQuery({ domain: null, demo: null, repo: null, user: null, compare: null, view: 'guide' });
-                  window.scrollTo({ top: 0 });
-                }}
+                onOpenDemo={() => void loadDemoAcme('overview')}
               />
             </section>
-          </div>
-        )}
+          )}
 
-        {/* WHY IT MATTERS: the full advisory explainer, moved off the home page */}
-        {view === 'guide' && (
-          <section aria-label="Why post-quantum encryption matters now">
-            <NsaAdvisoryGuide
-              variant="guide"
-              daysRemaining={daysRemaining}
-              onScanExample={(domain) => startDomainScan(domain, false)}
-              onCompareDomains={(a, b) => openCompare(a, b)}
-              onOpenDemo={() => void loadDemoAcme()}
+          {view === 'paste' && pasteResult && <PasteResultView result={pasteResult} />}
+
+          {view === 'github_user' && (
+            <GithubUserView
+              loading={ghUser.loading}
+              username={ghUser.username}
+              result={ghUser.result}
+              error={ghUser.error}
             />
-          </section>
-        )}
+          )}
 
-        {/* LIVE STREAMING / COMPLETED DOMAIN REPORT */}
-        {view === 'domain' && liveScan && (
-          <DomainReportView
-            live={liveScan}
-            localAudit={localAudit}
-            onAttachLocalAudit={(audit) => setLocalAudit(audit)}
-            onTriggerFileImport={() => fileInputRef.current?.click()}
-            onRescanLive={(domain) => startDomainScan(domain, false)}
-            onCancelScan={() => {
-              stopActiveStream();
-              setLiveScan((prev) => (prev ? { ...prev, streaming: false } : prev));
-            }}
-            onCompareWith={(a, b) => openCompare(a, b)}
-          />
-        )}
-
-        {/* 100% IN-BROWSER PASTE INSPECTOR */}
-        {view === 'paste' && pasteResult && <PasteResultView result={pasteResult} />}
-
-        {/* GITHUB @USER PUBLIC SSH KEYS */}
-        {view === 'github_user' && (
-          <GithubUserView
-            loading={ghUser.loading}
-            username={ghUser.username}
-            result={ghUser.result}
-            error={ghUser.error}
-          />
-        )}
-
-        {/* PUBLIC GITHUB REPO AUDIT VIEW */}
-        {view === 'github_repo' && (
-          <div className="report-wrap">
-            <div className="report-meta-bar">
-              <div className="report-domain-heading">
-                <FolderGit2 size={20} strokeWidth={1.6} />
-                <h2 className="report-domain-title">{ghRepoState.repo}</h2>
-                <span className="meta-pill">PUBLIC GITHUB REPO AUDIT</span>
-              </div>
-            </div>
-
-            {ghRepoState.loading && (
-              <div className="panel">
-                <div className="empty-state" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10 }}>
-                  <span className="spinner" />
-                  <span className="mono">
-                    Downloading &amp; scanning tarball for {ghRepoState.repo}…
-                  </span>
+          {view === 'github_repo' && (
+            <div className="area-page-stack">
+              <div className="page-header-row">
+                <div>
+                  <div className="page-h1-wrap">
+                    <FolderGit2 size={20} strokeWidth={1.7} />
+                    <h1 className="page-h1 mono">{ghRepoState.repo}</h1>
+                  </div>
+                  <p className="page-sub">Public GitHub repository post-quantum config &amp; key audit.</p>
                 </div>
               </div>
-            )}
 
-            {ghRepoState.error && (
-              <div className="inline-error" role="alert">
-                <span>{ghRepoState.error}</span>
+              {ghRepoState.loading && (
+                <div className="qf-card-panel">
+                  <div className="clean-empty-state">
+                    <span className="spinner" />
+                    <span className="mono">Scanning {ghRepoState.repo}…</span>
+                  </div>
+                </div>
+              )}
+
+              {ghRepoState.error && (
+                <div className="inline-error" role="alert">
+                  <span>{ghRepoState.error}</span>
+                </div>
+              )}
+
+              {ghRepoState.audit && (
+                <LocalRepoPanel
+                  audit={ghRepoState.audit}
+                  onAttachAudit={(a) => {
+                    setGhRepoState((s) => ({ ...s, audit: a }));
+                    setLocalAudit(a);
+                  }}
+                  onTriggerFileImport={() => fileInputRef.current?.click()}
+                  standalone
+                />
+              )}
+            </div>
+          )}
+
+          {view === 'local' && localAudit && (
+            <div className="area-page-stack">
+              <div className="page-header-row">
+                <div>
+                  <div className="page-h1-wrap">
+                    <Terminal size={20} strokeWidth={1.7} />
+                    <h1 className="page-h1">Code &amp; keys</h1>
+                  </div>
+                  <p className="page-sub">
+                    {isSimple
+                      ? 'Loaded locally from your computer. Enter your domain above to combine.'
+                      : 'Pre-loaded Layer 2 local machine & repository audit from quantafeed CLI.'}
+                  </p>
+                </div>
               </div>
-            )}
 
-            {ghRepoState.audit && (
               <LocalRepoPanel
-                audit={ghRepoState.audit}
-                onAttachAudit={(a) => {
-                  setGhRepoState((s) => ({ ...s, audit: a }));
-                  setLocalAudit(a);
-                }}
+                audit={localAudit}
+                onAttachAudit={(a) => setLocalAudit(a)}
                 onTriggerFileImport={() => fileInputRef.current?.click()}
                 standalone
               />
-            )}
-          </div>
-        )}
-
-        {/* STANDALONE LOCAL AUDIT VIEW (via `npx quantafeed-pqc-scan --ui` preload or dropped JSON) */}
-        {view === 'local' && localAudit && (
-          <div className="report-wrap">
-            <div className="report-meta-bar">
-              <div className="report-domain-heading">
-                <Terminal size={20} strokeWidth={1.6} />
-                <h2 style={{ fontSize: 20 }}>
-                  {isSimple ? 'Local Computer & Code Check' : 'Local Machine & Repository Audit (Layer 2)'}
-                </h2>
-                <span className="meta-pill">PRE-LOADED FROM CLI</span>
-              </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <span style={{ fontSize: 12.5, color: 'var(--ink-secondary)' }}>
-                  {isSimple
-                    ? 'Enter your company website above to view both reports together'
-                    : 'Enter your company domain above to pair Layer 1 + Layer 2'}
-                </span>
-              </div>
             </div>
+          )}
+        </main>
 
-            <LocalRepoPanel
-              audit={localAudit}
-              onAttachAudit={(a) => setLocalAudit(a)}
-              onTriggerFileImport={() => fileInputRef.current?.click()}
-              standalone
-            />
-          </div>
-        )}
-
-        {/* HEAD-TO-HEAD COMPARE VIEW */}
-        {view === 'compare' && (
-          <CompareView
-            initialLeft={compareSeed.left}
-            initialRight={compareSeed.right}
-            autoRun={compareSeed.autoRun}
-            onOpenDomain={(d) => startDomainScan(d, false)}
-            onSyncUrl={(a, b) =>
-              updateUrlQuery({
-                compare: `${a},${b}`,
-                domain: null,
-                demo: null,
-                repo: null,
-                user: null,
-              })
-            }
-          />
-        )}
-
-        {/* TOP TECH & AI CDN ILLUSION LEADERBOARD */}
-        {view === 'leaderboard' && (
-          <LeaderboardView
-            onLiveRescan={(domain) => startDomainScan(domain, false)}
-            onCompareDomain={(a, b) => openCompare(a, b)}
-          />
-        )}
-      </main>
-
-      <footer className="app-footer no-print">
-        <div className="app-footer-inner">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <ShieldCheck size={14} strokeWidth={1.6} />
+        <footer className="qf-footer no-print">
+          <div className="qf-footer-left">
+            <ShieldCheck size={13} strokeWidth={1.7} />
             <span>
-              <strong>quantafeed</strong> ·{' '}
-              {isSimple
-                ? 'Free Quantum Safety Checker'
-                : 'RFC 10024 TLS 1.3 ML-KEM & NSA PP-26-4956 Exposure Metrology'}
+              <strong>QuantaFeed</strong> · Free &amp; open-source · Private keys never leave your device
             </span>
           </div>
-          <nav className="app-footer-links mono" aria-label="Developer and AI agent resources">
-            <a href="/llms.txt" target="_blank" rel="noreferrer">
-              {isSimple ? 'AI Docs' : 'AI Agents · llms.txt'}
-            </a>
-            <span aria-hidden="true">·</span>
-            <a href="/openapi.json" target="_blank" rel="noreferrer">
-              OpenAPI
-            </a>
-            <span aria-hidden="true">·</span>
-            <a href="/sitemap.xml" target="_blank" rel="noreferrer">
-              Sitemap
-            </a>
-            <span aria-hidden="true">·</span>
-            <a
-              href="https://github.com/harsh-mr/check-vuln-in-keys"
-              target="_blank"
-              rel="noreferrer"
-            >
-              GitHub
-            </a>
+          <nav className="qf-footer-links mono" aria-label="Developer resources">
+            <a href="/llms.txt" target="_blank" rel="noreferrer">llms.txt</a>
+            <span>·</span>
+            <a href="/openapi.json" target="_blank" rel="noreferrer">OpenAPI</a>
+            <span>·</span>
+            <a href="https://github.com/harsh-mr/check-vuln-in-keys" target="_blank" rel="noreferrer">GitHub</a>
           </nav>
-          <div className="mono" style={{ fontSize: 11.5 }}>
-            {isSimple
-              ? 'Private keys never leave your computer · Free & open-source'
-              : 'Private keys never leave your device · Open-source CLI & MV3 Extension'}
-          </div>
-        </div>
-      </footer>
+        </footer>
+      </div>
 
       <ExtensionModal
         open={extModalOpen}

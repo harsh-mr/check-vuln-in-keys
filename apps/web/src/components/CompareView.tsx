@@ -1,15 +1,10 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { ArrowLeftRight, ArrowRight, Columns2 } from 'lucide-react';
+import { ArrowRight } from 'lucide-react';
 import type { CompareReport, ExposureReport } from '@quantafeed/core/browser';
-import { fetchCompare } from '../lib/api';
+import { fetchCompare, fetchDemoReport } from '../lib/api';
 import { useAudience } from '../lib/audience';
-import {
-  TOP_BENCHMARKS,
-  computeQuantumScore,
-  isPqcProtected,
-  type QuantumScoreResult,
-} from '../lib/verdict';
-import { VerdictBadge } from './VerdictBadge';
+import { computeQuantumScore, type QuantumScoreResult } from '../lib/verdict';
+import { buildScanModel, gradeToneFromScore, verdictToTone } from '../lib/scan-model';
 
 interface CompareViewProps {
   initialLeft?: string;
@@ -20,30 +15,10 @@ interface CompareViewProps {
 }
 
 const MATCHUPS: [string, string][] = [
+  ['acme.example', 'cloudflare.com'],
   ['google.com', 'stripe.com'],
   ['cloudflare.com', 'github.com'],
-  ['flipkart.com', 'google.com'],
-  ['rbi.org.in', 'uidai.gov.in'],
 ];
-
-const TONE_COLOR: Record<QuantumScoreResult['tone'], string> = {
-  cnsa2: 'var(--status-cnsa2-fg)',
-  hybrid: 'var(--status-hybrid-fg)',
-  interim: 'var(--status-interim-fg)',
-  exposed: 'var(--status-exposed-fg)',
-  inconclusive: 'var(--status-inconclusive-fg)',
-};
-
-function countSafeEndpoints(r: ExposureReport): string {
-  const all = [r.apex, ...r.subdomains];
-  const safe = all.filter((e) => isPqcProtected(e.verdict)).length;
-  return `${safe} / ${all.length}`;
-}
-
-function countSafeVendors(r: ExposureReport): string {
-  const safe = r.saasVendors.filter((v) => isPqcProtected(v.verdict)).length;
-  return `${safe} / ${r.saasVendors.length}`;
-}
 
 function scoreReport(r: ExposureReport): QuantumScoreResult {
   return computeQuantumScore(
@@ -55,10 +30,40 @@ function scoreReport(r: ExposureReport): QuantumScoreResult {
   );
 }
 
+function summarizeDkim(r: ExposureReport, isSimple: boolean): { text: string; tone: 'good' | 'warn' | 'bad' | 'unknown' } {
+  const keys = r.emailDns.dkim;
+  if (keys.length === 0) return { text: isSimple ? 'None found' : 'none', tone: 'unknown' };
+  const worst = keys.find((k) => k.verdict === 'PP_26_4956_EXPOSED') ?? keys[0]!;
+  const tone = verdictToTone(worst.verdict);
+  if (isSimple) {
+    return {
+      text: tone === 'bad' ? 'Weak key' : tone === 'warn' ? 'Interim key' : 'Strong key',
+      tone,
+    };
+  }
+  const desc = worst.keyBits ? `${worst.keyType}-${worst.keyBits}` : worst.keyType;
+  return {
+    text: tone === 'warn' ? `${desc} (stopgap)` : desc,
+    tone,
+  };
+}
+
+function summarizeDnssec(r: ExposureReport, isSimple: boolean): { text: string; tone: 'good' | 'warn' | 'bad' | 'unknown' } {
+  if (!r.emailDns.dnssec.enabled) {
+    return { text: isSimple ? 'Turned off' : 'unsigned', tone: 'bad' };
+  }
+  const tone = verdictToTone(r.emailDns.dnssec.verdict);
+  if (isSimple) {
+    return { text: tone === 'good' ? 'Protected' : 'Older lock', tone };
+  }
+  const alg = r.emailDns.dnssec.algorithms[0]?.name?.replace(/^ECDSA Curve /, 'ECDSA ') ?? 'Signed';
+  return { text: alg, tone };
+}
+
 export function CompareView({
-  initialLeft = 'flipkart.com',
-  initialRight = 'google.com',
-  autoRun = false,
+  initialLeft = 'acme.example',
+  initialRight = 'cloudflare.com',
+  autoRun = true,
   onOpenDomain,
   onSyncUrl,
 }: CompareViewProps) {
@@ -69,6 +74,37 @@ export function CompareView({
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<CompareReport | null>(null);
 
+  const runCompare = async (a: string, b: string) => {
+    const cleanA = a.trim().toLowerCase();
+    const cleanB = b.trim().toLowerCase();
+    if (!cleanA || !cleanB) return;
+    setLoading(true);
+    setError(null);
+    onSyncUrl?.(cleanA, cleanB);
+    try {
+      // Instant built-in sample matchup when comparing acme.example vs cloudflare.com
+      if (
+        (cleanA === 'acme.example' && cleanB === 'cloudflare.com') ||
+        (cleanA === 'cloudflare.com' && cleanB === 'acme.example')
+      ) {
+        const [acme, cf] = await Promise.all([
+          fetchDemoReport('acme'),
+          fetchDemoReport('cloudflare'),
+        ]);
+        const left = cleanA === 'acme.example' ? acme : cf;
+        const right = cleanA === 'acme.example' ? cf : acme;
+        setResult({ left, right, comparedAt: new Date().toISOString() });
+      } else {
+        const data = await fetchCompare(cleanA, cleanB);
+        setResult(data);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Comparison scan failed');
+    } finally {
+      setLoading(false);
+    }
+  };
+
   useEffect(() => {
     setDomainA(initialLeft);
     setDomainB(initialRight);
@@ -78,144 +114,96 @@ export function CompareView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoRun, initialLeft, initialRight]);
 
-  const runCompare = async (a: string, b: string) => {
-    const cleanA = a.trim();
-    const cleanB = b.trim();
-    if (!cleanA || !cleanB) return;
-    setLoading(true);
-    setError(null);
-    onSyncUrl?.(cleanA, cleanB);
-    try {
-      const data = await fetchCompare(cleanA, cleanB);
-      setResult(data);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Comparison scan failed');
-    } finally {
-      setLoading(false);
-    }
-  };
-
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
     void runCompare(domainA, domainB);
   };
 
-  const handleSwap = () => {
-    const nextA = domainB;
-    const nextB = domainA;
-    setDomainA(nextA);
-    setDomainB(nextB);
-    if (result) {
-      void runCompare(nextA, nextB);
-    }
-  };
-
   const leftScore = result ? scoreReport(result.left) : null;
   const rightScore = result ? scoreReport(result.right) : null;
-  const scoreDiff =
-    leftScore && rightScore ? leftScore.score - rightScore.score : 0;
+
+  const leftModel = result
+    ? buildScanModel({
+        domain: result.left.domain,
+        apex: result.left.apex,
+        subdomains: result.left.subdomains,
+        emailDns: result.left.emailDns,
+        saasVendors: result.left.saasVendors,
+        localAudit: result.left.localAudit ?? null,
+      })
+    : null;
+  const rightModel = result
+    ? buildScanModel({
+        domain: result.right.domain,
+        apex: result.right.apex,
+        subdomains: result.right.subdomains,
+        emailDns: result.right.emailDns,
+        saasVendors: result.right.saasVendors,
+        localAudit: result.right.localAudit ?? null,
+      })
+    : null;
+
+  const leftTone = leftScore ? gradeToneFromScore(leftScore.score) : 'warn';
+  const rightTone = rightScore ? gradeToneFromScore(rightScore.score) : 'good';
+
+  const leftDkim = result ? summarizeDkim(result.left, isSimple) : null;
+  const rightDkim = result ? summarizeDkim(result.right, isSimple) : null;
+  const leftDnssec = result ? summarizeDnssec(result.left, isSimple) : null;
+  const rightDnssec = result ? summarizeDnssec(result.right, isSimple) : null;
 
   return (
-    <div className="report-wrap">
-      <div className="report-meta-bar">
-        <div className="report-domain-heading">
-          <Columns2 size={20} strokeWidth={1.6} />
-          <h2 style={{ fontSize: 20 }}>
+    <div className="area-page-stack">
+      {/* Header + Inline Compare Controls */}
+      <div className="page-header-row">
+        <div>
+          <h1 className="page-h1">Compare</h1>
+          <p className="page-sub">
             {isSimple
-              ? 'Compare Two Websites Side-by-Side'
-              : 'Head-to-Head Post-Quantum Benchmark'}
-          </h2>
+              ? 'See how two websites stack up side by side.'
+              : 'Head-to-head quantum exposure across website, email, and connected apps.'}
+          </p>
         </div>
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-          {MATCHUPS.map(([a, b]) => (
-            <button
-              key={`${a}-${b}`}
-              type="button"
-              className="preset-chip"
-              onClick={() => {
-                setDomainA(a);
-                setDomainB(b);
-                void runCompare(a, b);
-              }}
-            >
-              {a} vs {b}
-            </button>
-          ))}
-        </div>
-      </div>
 
-      <div className="compare-controls-card">
-        <form className="compare-controls" onSubmit={handleSubmit}>
+        <form className="compare-inline-form no-print" onSubmit={handleSubmit}>
           <input
             type="text"
-            className="text-input mono"
-            style={{ flex: 1, minWidth: 160 }}
+            className="compare-domain-input mono"
             value={domainA}
             onChange={(e) => setDomainA(e.target.value)}
-            placeholder="your-company.com"
+            placeholder="acme.example"
             aria-label="First domain"
           />
-          <button
-            type="button"
-            className="btn btn-xs"
-            onClick={handleSwap}
-            title="Swap websites"
-            aria-label="Swap left and right domains"
-          >
-            <ArrowLeftRight size={13} strokeWidth={1.7} />
-          </button>
+          <span className="compare-vs-label">vs</span>
           <input
             type="text"
-            className="text-input mono"
-            style={{ flex: 1, minWidth: 160 }}
+            className="compare-domain-input mono"
             value={domainB}
             onChange={(e) => setDomainB(e.target.value)}
-            placeholder="google.com"
-            aria-label="Benchmark or second domain"
+            placeholder="cloudflare.com"
+            aria-label="Second domain"
           />
-          <button type="submit" className="btn btn-primary btn-sm" disabled={loading}>
-            {loading ? (
-              <>
-                <span className="spinner" />
-                <span>Comparing Live…</span>
-              </>
-            ) : (
-              <span>Compare Live</span>
-            )}
+          <button type="submit" className="omni-scan-btn compact" disabled={loading}>
+            {loading ? '…' : 'Compare'}
           </button>
         </form>
+      </div>
 
-        <div className="compare-bench-row">
-          <span className="compare-bench-label mono">
-            {isSimple
-              ? `Benchmark ${domainA || 'your site'} against a top site:`
-              : `Quick peer benchmark for ${domainA || 'left target'}:`}
-          </span>
-          <div className="compare-bench-pills">
-            {TOP_BENCHMARKS.map((bench) => (
-              <button
-                key={bench.domain}
-                type="button"
-                className="compare-bench-btn"
-                disabled={loading}
-                onClick={() => {
-                  const leftTarget =
-                    domainA.trim().toLowerCase() === bench.domain
-                      ? 'flipkart.com'
-                      : domainA.trim() || 'flipkart.com';
-                  setDomainA(leftTarget);
-                  setDomainB(bench.domain);
-                  void runCompare(leftTarget, bench.domain);
-                }}
-              >
-                <span className="mono">{bench.domain}</span>
-                <span className="compare-bench-grade mono">
-                  {bench.grade} · {bench.score}
-                </span>
-              </button>
-            ))}
-          </div>
-        </div>
+      {/* Quick Preset Matchups */}
+      <div className="omni-presets no-print" style={{ marginTop: -8 }}>
+        {MATCHUPS.map(([a, b]) => (
+          <button
+            key={`${a}-${b}`}
+            type="button"
+            className="omni-preset-pill mono"
+            onClick={() => {
+              setDomainA(a);
+              setDomainB(b);
+              void runCompare(a, b);
+            }}
+          >
+            {a} vs {b}
+          </button>
+        ))}
       </div>
 
       {error && (
@@ -225,303 +213,215 @@ export function CompareView({
       )}
 
       {loading && !result && (
-        <div className="panel">
-          <div
-            className="empty-state"
-            style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10 }}
-          >
+        <div className="qf-card-panel">
+          <div className="clean-empty-state">
             <span className="spinner" />
             <span className="mono">
-              Running parallel RFC 10024 TLS, subdomain, DNSSEC &amp; SaaS scans for {domainA} vs{' '}
-              {domainB}…
+              Comparing {domainA} vs {domainB}…
             </span>
           </div>
         </div>
       )}
 
-      {result && leftScore && rightScore && (
+      {result && leftScore && rightScore && leftModel && rightModel && (
         <>
-          {/* SCORED HEAD-TO-HEAD HERO SCOREBOARD */}
-          <section className="compare-scoreboard" aria-label="Head-to-head quantum score summary">
-            <div
-              className={`compare-score-card${scoreDiff > 0 ? ' leader' : ''}`}
-              data-tone={leftScore.tone}
-            >
-              <div className="compare-card-top">
-                <div>
-                  <div className="compare-card-domain mono">{result.left.domain}</div>
-                  <div className="compare-card-cdn">
-                    {result.left.cdnIllusion.cdnDetected ?? 'Direct / Origin'}
-                  </div>
-                </div>
+          {/* 1. BIG SCOREBOARD SPLIT CARD (Matches Compare.png) */}
+          <section className="compare-hero-card" aria-label="Score comparison">
+            <div className="compare-hero-half">
+              <div className="compare-hero-top">
+                <span className="compare-hero-domain mono">{result.left.domain}</span>
                 <button
                   type="button"
-                  className="btn btn-xs"
+                  className="qf-link-btn subtle no-print"
                   onClick={() => onOpenDomain(result.left.domain)}
                 >
-                  <span>Full Report</span>
-                  <ArrowRight size={11} />
+                  <span>Report</span>
+                  <ArrowRight size={12} />
                 </button>
               </div>
-
-              <div className="compare-score-readout">
-                <span className="compare-grade-pill">{leftScore.grade}</span>
-                <div>
-                  <div className="compare-score-pts mono">
-                    <strong>{leftScore.score}</strong> <span>/ 100</span>
-                  </div>
-                  <div className="compare-score-algo mono">
-                    {result.left.apex.wire?.negotiatedGroup?.name ?? 'Unverified'}
-                  </div>
-                </div>
-                <VerdictBadge verdict={result.left.overallVerdict} />
+              <div className="compare-hero-score-row tabular">
+                <span className={`compare-hero-grade tone-${leftTone}`}>{leftScore.grade}</span>
+                <span className="compare-hero-pts mono">
+                  <strong>{leftScore.score}</strong> / 100
+                </span>
               </div>
-
-              <div className="score-bar-track score-bar-lg">
+              <div className="compare-hero-bar-track" aria-hidden="true">
                 <div
-                  className="score-bar-fill"
-                  style={{ width: `${leftScore.score}%`, background: TONE_COLOR[leftScore.tone] }}
+                  className={`compare-hero-bar-fill is-${leftTone}`}
+                  style={{ width: `${leftScore.score}%` }}
                 />
               </div>
             </div>
 
-            <div className="compare-delta-center">
-              <div className="compare-delta-num mono">
-                {scoreDiff === 0 ? 'Tie' : `+${Math.abs(scoreDiff)} pts`}
-              </div>
-              <div className="compare-delta-winner">
-                {scoreDiff === 0
-                  ? 'Matched quantum readiness'
-                  : `${scoreDiff > 0 ? result.left.domain : result.right.domain} leads`}
-              </div>
-            </div>
-
-            <div
-              className={`compare-score-card${scoreDiff < 0 ? ' leader' : ''}`}
-              data-tone={rightScore.tone}
-            >
-              <div className="compare-card-top">
-                <div>
-                  <div className="compare-card-domain mono">{result.right.domain}</div>
-                  <div className="compare-card-cdn">
-                    {result.right.cdnIllusion.cdnDetected ?? 'Direct / Origin'}
-                  </div>
-                </div>
+            <div className="compare-hero-half">
+              <div className="compare-hero-top">
+                <span className="compare-hero-domain mono">{result.right.domain}</span>
                 <button
                   type="button"
-                  className="btn btn-xs"
+                  className="qf-link-btn subtle no-print"
                   onClick={() => onOpenDomain(result.right.domain)}
                 >
-                  <span>Full Report</span>
-                  <ArrowRight size={11} />
+                  <span>Report</span>
+                  <ArrowRight size={12} />
                 </button>
               </div>
-
-              <div className="compare-score-readout">
-                <span className="compare-grade-pill">{rightScore.grade}</span>
-                <div>
-                  <div className="compare-score-pts mono">
-                    <strong>{rightScore.score}</strong> <span>/ 100</span>
-                  </div>
-                  <div className="compare-score-algo mono">
-                    {result.right.apex.wire?.negotiatedGroup?.name ?? 'Unverified'}
-                  </div>
-                </div>
-                <VerdictBadge verdict={result.right.overallVerdict} />
+              <div className="compare-hero-score-row tabular">
+                <span className={`compare-hero-grade tone-${rightTone}`}>{rightScore.grade}</span>
+                <span className="compare-hero-pts mono">
+                  <strong>{rightScore.score}</strong> / 100
+                </span>
               </div>
-
-              <div className="score-bar-track score-bar-lg">
+              <div className="compare-hero-bar-track" aria-hidden="true">
                 <div
-                  className="score-bar-fill"
-                  style={{ width: `${rightScore.score}%`, background: TONE_COLOR[rightScore.tone] }}
+                  className={`compare-hero-bar-fill is-${rightTone}`}
+                  style={{ width: `${rightScore.score}%` }}
                 />
               </div>
             </div>
           </section>
 
-          {/* DETAILED SIDE-BY-SIDE METRIC MATRIX */}
-          <div className="compare-grid">
-            {/* Header Row */}
-            <div className="compare-cell header-cell label-cell">METRIC</div>
-            <div className="compare-cell header-cell mono">{result.left.domain}</div>
-            <div className="compare-cell header-cell mono">{result.right.domain}</div>
+          {/* 2. DIVERGING BUTTERFLY CHART: EXPOSED BY AREA (Matches Compare.png) */}
+          <section className="qf-card-panel butterfly-card" aria-label="Exposed by area">
+            <div className="area-summary-head">
+              <h2 className="area-summary-title">
+                {isSimple ? 'Needs upgrade, by area' : 'Exposed, by area'}
+              </h2>
+              <p className="area-summary-sub">Shorter is better.</p>
+            </div>
 
-            {/* 4 Transparent Score Factors */}
-            {leftScore.factors.map((lf, idx) => {
-              const rf = rightScore.factors[idx]!;
-              const lPct = Math.round((lf.points / lf.maxPoints) * 100);
-              const rPct = Math.round((rf.points / rf.maxPoints) * 100);
-              const barColor = (pct: number) =>
-                pct >= 85
-                  ? 'var(--status-cnsa2-fg)'
-                  : pct >= 55
-                    ? 'var(--status-interim-fg)'
-                    : 'var(--status-exposed-fg)';
-              return (
-                <div key={lf.label} className="compare-row-contents">
-                  <div className="compare-cell label-cell">
-                    {isSimple ? lf.simpleLabel : lf.label}
-                  </div>
-                  <div className="compare-cell">
-                    <div className="compare-factor-head mono">
-                      <strong>
-                        {lf.points} / {lf.maxPoints}
-                      </strong>
-                      <span className="compare-factor-note">{lf.detail}</span>
-                    </div>
-                    <div className="score-bar-track" style={{ marginTop: 6 }}>
-                      <div
-                        className="score-bar-fill"
-                        style={{ width: `${lPct}%`, background: barColor(lPct) }}
-                      />
+            <div className="butterfly-grid">
+              <div className="butterfly-col-head left mono">{result.left.domain}</div>
+              <div className="butterfly-col-head center" />
+              <div className="butterfly-col-head right mono">{result.right.domain}</div>
+
+              {(
+                [
+                  ['Website', leftModel.areaStats.website.pct, rightModel.areaStats.website.pct],
+                  ['Email', leftModel.areaStats.email.pct, rightModel.areaStats.email.pct],
+                  ['Apps', leftModel.areaStats.apps.pct, rightModel.areaStats.apps.pct],
+                ] as const
+              ).map(([label, lPct, rPct]) => (
+                <div key={label} className="butterfly-row-contents">
+                  <div className="butterfly-side left">
+                    <span className="butterfly-pct mono tabular">{lPct}%</span>
+                    <div className="butterfly-track left">
+                      {lPct === 0 ? (
+                        <span className="butterfly-zero-tick" />
+                      ) : (
+                        <span
+                          className="butterfly-bar is-bad"
+                          style={{ width: `${Math.max(4, lPct)}%` }}
+                        />
+                      )}
                     </div>
                   </div>
-                  <div className="compare-cell">
-                    <div className="compare-factor-head mono">
-                      <strong>
-                        {rf.points} / {rf.maxPoints}
-                      </strong>
-                      <span className="compare-factor-note">{rf.detail}</span>
+                  <div className="butterfly-label">{label}</div>
+                  <div className="butterfly-side right">
+                    <div className="butterfly-track right">
+                      {rPct === 0 ? (
+                        <span className="butterfly-zero-tick" />
+                      ) : (
+                        <span
+                          className="butterfly-bar is-bad"
+                          style={{ width: `${Math.max(4, rPct)}%` }}
+                        />
+                      )}
                     </div>
-                    <div className="score-bar-track" style={{ marginTop: 6 }}>
-                      <div
-                        className="score-bar-fill"
-                        style={{ width: `${rPct}%`, background: barColor(rPct) }}
-                      />
-                    </div>
+                    <span className="butterfly-pct mono tabular">{rPct}%</span>
                   </div>
                 </div>
-              );
-            })}
+              ))}
+            </div>
+          </section>
 
-            {/* Front Door / Edge */}
-            <div className="compare-cell label-cell">
-              {isSimple ? 'Encryption Proof' : 'Edge Key Exchange'}
-            </div>
-            <div className="compare-cell">
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                <VerdictBadge verdict={result.left.cdnIllusion.edgeVerdict} />
-                <span className="mono" style={{ fontSize: 12 }}>
-                  {result.left.apex.wire?.negotiatedGroup
-                    ? `${result.left.apex.wire.negotiatedGroup.hex} ${result.left.apex.wire.negotiatedGroup.name}`
-                    : '—'}
-                </span>
-              </div>
-              {result.left.cdnIllusion.cdnDetected && (
-                <div style={{ fontSize: 11.5, color: 'var(--ink-muted)', marginTop: 4 }}>
-                  CDN: {result.left.cdnIllusion.cdnDetected}
-                </div>
-              )}
-            </div>
-            <div className="compare-cell">
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                <VerdictBadge verdict={result.right.cdnIllusion.edgeVerdict} />
-                <span className="mono" style={{ fontSize: 12 }}>
-                  {result.right.apex.wire?.negotiatedGroup
-                    ? `${result.right.apex.wire.negotiatedGroup.hex} ${result.right.apex.wire.negotiatedGroup.name}`
-                    : '—'}
-                </span>
-              </div>
-              {result.right.cdnIllusion.cdnDetected && (
-                <div style={{ fontSize: 11.5, color: 'var(--ink-muted)', marginTop: 4 }}>
-                  CDN: {result.right.cdnIllusion.cdnDetected}
-                </div>
-              )}
-            </div>
+          {/* 3. CLEAN 4-ROW COMPARISON MATRIX (Matches Compare.png) */}
+          <section className="qf-table-card" aria-label="Detailed comparison">
+            <div className="table-scroll">
+              <table className="qf-clean-table compare-spec-table">
+                <tbody>
+                  <tr>
+                    <td className="cell-muted">
+                      {isSimple ? 'Homepage protection' : 'Homepage key exchange'}
+                    </td>
+                    <td>
+                      <span
+                        className={`cell-algo tone-${verdictToTone(result.left.apex.verdict)}${isSimple ? '' : ' mono'}`}
+                      >
+                        {isSimple
+                          ? verdictToTone(result.left.apex.verdict) === 'good'
+                            ? 'Quantum-safe'
+                            : 'Older lock'
+                          : result.left.apex.wire?.negotiatedGroup?.name ?? 'Unverified'}
+                      </span>
+                    </td>
+                    <td>
+                      <span
+                        className={`cell-algo tone-${verdictToTone(result.right.apex.verdict)}${isSimple ? '' : ' mono'}`}
+                      >
+                        {isSimple
+                          ? verdictToTone(result.right.apex.verdict) === 'good'
+                            ? 'Quantum-safe'
+                            : 'Older lock'
+                          : result.right.apex.wire?.negotiatedGroup?.name ?? 'Unverified'}
+                      </span>
+                    </td>
+                  </tr>
 
-            {/* CDN Illusion Gap */}
-            <div className="compare-cell label-cell">
-              {isSimple ? 'Homepage vs. Rest' : 'CDN Illusion Gap'}
-            </div>
-            <div className="compare-cell">
-              <span className="meta-pill">
-                {result.left.cdnIllusion.hasIllusion
-                  ? isSimple
-                    ? 'Gap found'
-                    : 'GAP DETECTED'
-                  : isSimple
-                    ? 'Consistent'
-                    : 'ALIGNED'}
-              </span>
-              <div style={{ fontSize: 12, color: 'var(--ink-secondary)', marginTop: 4 }}>
-                {result.left.cdnIllusion.headline}
-              </div>
-            </div>
-            <div className="compare-cell">
-              <span className="meta-pill">
-                {result.right.cdnIllusion.hasIllusion
-                  ? isSimple
-                    ? 'Gap found'
-                    : 'GAP DETECTED'
-                  : isSimple
-                    ? 'Consistent'
-                    : 'ALIGNED'}
-              </span>
-              <div style={{ fontSize: 12, color: 'var(--ink-secondary)', marginTop: 4 }}>
-                {result.right.cdnIllusion.headline}
-              </div>
-            </div>
+                  <tr>
+                    <td className="cell-muted">
+                      {isSimple ? 'Pages needing upgrade' : 'Addresses exposed'}
+                    </td>
+                    <td>
+                      <span
+                        className={`cell-algo mono tone-${leftModel.areaStats.website.exposed > 0 ? 'bad' : 'good'}`}
+                      >
+                        {leftModel.areaStats.website.exposed} of {leftModel.areaStats.website.total}
+                      </span>
+                    </td>
+                    <td>
+                      <span
+                        className={`cell-algo mono tone-${rightModel.areaStats.website.exposed > 0 ? 'bad' : 'good'}`}
+                      >
+                        {rightModel.areaStats.website.exposed} of {rightModel.areaStats.website.total}
+                      </span>
+                    </td>
+                  </tr>
 
-            {/* Subdomains PQC Ratio */}
-            <div className="compare-cell label-cell">
-              {isSimple ? 'Web Addresses Safe' : 'Endpoints PQC'}
-            </div>
-            <div className="compare-cell mono" style={{ fontWeight: 600 }}>
-              {countSafeEndpoints(result.left)}{' '}
-              <span style={{ fontWeight: 400, color: 'var(--ink-muted)' }}>
-                ({result.left.cdnIllusion.exposedEndpoints} {isSimple ? 'older' : 'exposed'})
-              </span>
-            </div>
-            <div className="compare-cell mono" style={{ fontWeight: 600 }}>
-              {countSafeEndpoints(result.right)}{' '}
-              <span style={{ fontWeight: 400, color: 'var(--ink-muted)' }}>
-                ({result.right.cdnIllusion.exposedEndpoints} {isSimple ? 'older' : 'exposed'})
-              </span>
-            </div>
+                  <tr>
+                    <td className="cell-muted">
+                      {isSimple ? 'Email signing key' : 'DKIM key'}
+                    </td>
+                    <td>
+                      <span className={`cell-algo tone-${leftDkim?.tone ?? 'unknown'}${isSimple ? '' : ' mono'}`}>
+                        {leftDkim?.text}
+                      </span>
+                    </td>
+                    <td>
+                      <span className={`cell-algo tone-${rightDkim?.tone ?? 'unknown'}${isSimple ? '' : ' mono'}`}>
+                        {rightDkim?.text}
+                      </span>
+                    </td>
+                  </tr>
 
-            {/* Email & DNSSEC */}
-            <div className="compare-cell label-cell">
-              {isSimple ? 'Email & Domain' : 'Email & DNSSEC'}
+                  <tr>
+                    <td className="cell-muted">
+                      {isSimple ? 'Domain lookup lock' : 'DNSSEC'}
+                    </td>
+                    <td>
+                      <span className={`cell-algo tone-${leftDnssec?.tone ?? 'unknown'}${isSimple ? '' : ' mono'}`}>
+                        {leftDnssec?.text}
+                      </span>
+                    </td>
+                    <td>
+                      <span className={`cell-algo tone-${rightDnssec?.tone ?? 'unknown'}${isSimple ? '' : ' mono'}`}>
+                        {rightDnssec?.text}
+                      </span>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
             </div>
-            <div className="compare-cell">
-              <VerdictBadge verdict={result.left.emailDns.verdict} />
-              <div className="mono" style={{ fontSize: 11.5, color: 'var(--ink-muted)', marginTop: 4 }}>
-                {isSimple
-                  ? `Domain lock ${result.left.emailDns.dnssec.enabled ? 'on' : 'off'} · Private mail ${result.left.emailDns.mtaSts.mode ?? 'off'}`
-                  : `DNSSEC ${result.left.emailDns.dnssec.enabled ? 'signed' : 'unsigned'} · MTA-STS ${result.left.emailDns.mtaSts.mode ?? 'missing'}`}
-              </div>
-            </div>
-            <div className="compare-cell">
-              <VerdictBadge verdict={result.right.emailDns.verdict} />
-              <div className="mono" style={{ fontSize: 11.5, color: 'var(--ink-muted)', marginTop: 4 }}>
-                {isSimple
-                  ? `Domain lock ${result.right.emailDns.dnssec.enabled ? 'on' : 'off'} · Private mail ${result.right.emailDns.mtaSts.mode ?? 'off'}`
-                  : `DNSSEC ${result.right.emailDns.dnssec.enabled ? 'signed' : 'unsigned'} · MTA-STS ${result.right.emailDns.mtaSts.mode ?? 'missing'}`}
-              </div>
-            </div>
-
-            {/* SaaS Vendors */}
-            <div className="compare-cell label-cell">
-              {isSimple ? 'Connected Apps' : 'SaaS Vendors PQC'}
-            </div>
-            <div className="compare-cell mono" style={{ fontWeight: 600 }}>
-              {countSafeVendors(result.left)}{' '}
-              <span style={{ fontWeight: 400, color: 'var(--ink-muted)' }}>
-                ({result.left.cdnIllusion.exposedVendors} 3P {isSimple ? 'older' : 'exposed'})
-              </span>
-            </div>
-            <div className="compare-cell mono" style={{ fontWeight: 600 }}>
-              {countSafeVendors(result.right)}{' '}
-              <span style={{ fontWeight: 400, color: 'var(--ink-muted)' }}>
-                ({result.right.cdnIllusion.exposedVendors} 3P {isSimple ? 'older' : 'exposed'})
-              </span>
-            </div>
-
-            {/* Priority Fixes */}
-            <div className="compare-cell label-cell">Priority Fixes</div>
-            <div className="compare-cell mono">{result.left.priorityRemediations.length}</div>
-            <div className="compare-cell mono">{result.right.priorityRemediations.length}</div>
-          </div>
+          </section>
         </>
       )}
     </div>

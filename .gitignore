@@ -11,3 +11,5 @@ packages/cli/LICENSE
 *.tgz
 **/.impeccable/build/
 **/.impeccable/reference/
+**/.impeccable/config.local.json
+**/.impeccable/design-full.md

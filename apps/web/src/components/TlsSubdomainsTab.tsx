@@ -1,25 +1,16 @@
 import { Fragment, useState } from 'react';
-import {
-  AlertTriangle,
-  ChevronDown,
-  ChevronRight,
-  Lock,
-  Terminal,
-} from 'lucide-react';
+import { AlertTriangle, ChevronDown, ChevronRight, Terminal } from 'lucide-react';
 import type { CertInfo, TlsEndpointResult } from '@quantafeed/core/browser';
+import { useAudience } from '../lib/audience';
+import { friendlyHostName, statusLabel, verdictToTone } from '../lib/scan-model';
+import { AreaSummaryCard, type SummaryBarRow, type SummaryTone } from './AreaSummaryCard';
 import { CopyButton, VerdictBadge } from './VerdictBadge';
 
 interface TlsSubdomainsTabProps {
+  domain: string;
   apex?: TlsEndpointResult;
   subdomains: TlsEndpointResult[];
   streaming?: boolean;
-}
-
-function formatCertSummary(ep: TlsEndpointResult): string {
-  const leaf = ep.cert?.leaf;
-  if (!leaf) return ep.error ? '—' : 'Pending…';
-  if (leaf.curve) return `${leaf.keyAlgorithm} (${leaf.curve})`;
-  return `${leaf.keyAlgorithm} ${leaf.keyBits}-bit`;
 }
 
 function CertChainNode({ cert, index, total }: { cert: CertInfo; index: number; total: number }) {
@@ -60,22 +51,38 @@ function CertChainNode({ cert, index, total }: { cert: CertInfo; index: number; 
           {cert.validFrom.slice(0, 10)} → {cert.validTo.slice(0, 10)}
         </span>
       </div>
-      {cert.note && (
-        <div style={{ fontSize: 11.5, color: 'var(--ink-muted)' }}>{cert.note}</div>
-      )}
+      {cert.note && <div style={{ fontSize: 11.5, color: 'var(--ink-muted)' }}>{cert.note}</div>}
     </div>
   );
 }
 
-export function TlsSubdomainsTab({ apex, subdomains, streaming }: TlsSubdomainsTabProps) {
+function oldProtocolText(ep: TlsEndpointResult, isSimple: boolean): string {
+  const w = ep.wire;
+  if (!w) return ep.errorCode ? 'unreachable' : '—';
+  const ver = w.negotiatedVersion ?? '';
+  if (/1\.2/.test(ver) && !/1\.3/.test(ver)) {
+    return isSimple ? 'Old version only' : 'TLS 1.2 only';
+  }
+  if (w.tls12Supported) {
+    return isSimple ? 'Old fallback on' : 'TLS 1.2 allowed';
+  }
+  return isSimple ? 'Modern only' : 'TLS 1.3 only';
+}
+
+export function TlsSubdomainsTab({ domain, apex, subdomains, streaming }: TlsSubdomainsTabProps) {
+  const { isSimple } = useAudience();
+  const [expandedHosts, setExpandedHosts] = useState<Set<string>>(() => new Set());
+
   const endpoints: TlsEndpointResult[] = [
     ...(apex ? [apex] : []),
     ...subdomains,
   ];
-  const [expandedHosts, setExpandedHosts] = useState<Set<string>>(
-    () => new Set(apex ? [`${apex.host}:${apex.port}`] : []),
+
+  // Sort outdated first so attention goes straight to problems (matching Website.png)
+  const toneOrder: Record<SummaryTone, number> = { bad: 0, warn: 1, unknown: 2, good: 3 };
+  const sorted = [...endpoints].sort(
+    (a, b) => toneOrder[verdictToTone(a.verdict)] - toneOrder[verdictToTone(b.verdict)],
   );
-  const [filterMode, setFilterMode] = useState<'all' | 'exposed' | 'pqc'>('all');
 
   const toggleHost = (rowKey: string) => {
     setExpandedHosts((prev) => {
@@ -86,317 +93,302 @@ export function TlsSubdomainsTab({ apex, subdomains, streaming }: TlsSubdomainsT
     });
   };
 
-  const filtered = endpoints.filter((ep) => {
-    if (filterMode === 'exposed') return ep.verdict === 'PP_26_4956_EXPOSED';
-    if (filterMode === 'pqc')
-      return ep.verdict === 'CNSA_2_READY' || ep.verdict === 'RFC_10024_HYBRID';
-    return true;
-  });
-
   if (endpoints.length === 0) {
     return (
-      <div className="panel">
-        <div className="empty-state">
+      <div className="qf-card-panel">
+        <div className="clean-empty-state">
           {streaming
-            ? 'Probing apex and discovered subdomains over raw TLS 1.3 RFC 10024 ClientHello…'
-            : 'No TLS endpoints were probed.'}
+            ? isSimple
+              ? `Checking ${domain} and hidden web addresses…`
+              : `Probing ${domain} and discovered subdomains over TLS 1.3 RFC 10024…`
+            : 'No web addresses were probed.'}
         </div>
       </div>
     );
   }
 
+  const exposedCount = endpoints.filter((e) => verdictToTone(e.verdict) === 'bad').length;
+  const unitTones: SummaryTone[] = sorted.map((e) => verdictToTone(e.verdict));
+
+  // Build breakdown bars: Technical = key exchange groups, Simple = plain-English status buckets
+  let bars: SummaryBarRow[] = [];
+  if (isSimple) {
+    const safe = unitTones.filter((t) => t === 'good').length;
+    const warn = unitTones.filter((t) => t === 'warn').length;
+    const bad = unitTones.filter((t) => t === 'bad').length;
+    const unk = unitTones.filter((t) => t === 'unknown').length;
+    bars = [
+      { key: 'good', label: 'Quantum-safe', pct: Math.round((safe / endpoints.length) * 100), tone: 'good' },
+      ...(warn > 0
+        ? [{ key: 'warn', label: 'Halfway', pct: Math.round((warn / endpoints.length) * 100), tone: 'warn' as SummaryTone }]
+        : []),
+      { key: 'bad', label: 'Needs upgrade', pct: Math.round((bad / endpoints.length) * 100), tone: 'bad' },
+      ...(unk > 0
+        ? [{ key: 'unk', label: 'Not checked', pct: Math.round((unk / endpoints.length) * 100), tone: 'unknown' as SummaryTone }]
+        : []),
+    ];
+  } else {
+    const groupMap = new Map<string, { count: number; tone: SummaryTone }>();
+    for (const ep of endpoints) {
+      const name = ep.wire?.negotiatedGroup?.name ?? (ep.errorCode ? 'unreachable' : 'none');
+      const tone = verdictToTone(ep.verdict);
+      const cur = groupMap.get(name);
+      if (cur) cur.count += 1;
+      else groupMap.set(name, { count: 1, tone });
+    }
+    bars = Array.from(groupMap.entries())
+      .sort((a, b) => b[1].count - a[1].count)
+      .slice(0, 5)
+      .map(([name, info]) => ({
+        key: name,
+        label: name,
+        pct: Math.round((info.count / endpoints.length) * 100),
+        tone: info.tone,
+        mono: true,
+      }));
+  }
+
   return (
-    <div className="panel">
-      <div className="panel-header">
-        <div className="panel-title">
-          <Lock size={14} strokeWidth={1.6} />
-          <span>TLS 1.3 &amp; Subdomain Wire Metrology</span>
-          <span className="meta-pill">{endpoints.length} endpoints</span>
-        </div>
-        <div className="no-print" style={{ display: 'flex', gap: 4 }}>
-          {(['all', 'exposed', 'pqc'] as const).map((mode) => (
-            <button
-              key={mode}
-              type="button"
-              className={`btn btn-xs${filterMode === mode ? ' btn-primary' : ''}`}
-              aria-pressed={filterMode === mode}
-              onClick={() => setFilterMode(mode)}
-            >
-              {mode === 'all' ? 'All' : mode === 'exposed' ? 'Exposed Only' : 'Quantum-Safe'}
-            </button>
-          ))}
-        </div>
-      </div>
+    <div className="area-page-stack">
+      <AreaSummaryCard
+        leftTitle={isSimple ? 'Pages needing upgrade' : 'Outdated addresses'}
+        leftSubtitle={
+          isSimple
+            ? 'Web addresses still using older encryption locks.'
+            : 'Key exchange that quantum computers can break.'
+        }
+        metricNum={exposedCount}
+        metricTotal={endpoints.length}
+        iconKind="globe"
+        unitTones={unitTones}
+        rightTitle={isSimple ? 'Protection status' : 'Key exchange in use'}
+        rightSubtitle={
+          isSimple
+            ? 'Share of checked pages at each safety level.'
+            : 'Share of addresses using each method.'
+        }
+        bars={bars}
+      />
 
-      <div className="table-scroll">
-        <table className="metro-table">
-          <thead>
-            <tr>
-              <th style={{ width: 28 }} aria-label="Expand" />
-              <th>Host</th>
-              <th>Role</th>
-              <th>Verdict</th>
-              <th>Negotiated Group</th>
-              <th>Cert Key</th>
-              <th style={{ textAlign: 'right' }}>Latency</th>
-            </tr>
-          </thead>
-          <tbody>
-            {filtered.map((ep) => {
-              const rowKey = `${ep.host}:${ep.port}`;
-              const isOpen = expandedHosts.has(rowKey);
-              const wire = ep.wire;
-              const certs = ep.cert
-                ? [ep.cert.leaf, ...ep.cert.chain.filter((c) => c.subject !== ep.cert?.leaf.subject)]
-                : [];
+      <section className="qf-table-card" aria-label="Checked web addresses">
+        <div className="qf-table-card-head">
+          <h2 className="qf-table-card-title">{isSimple ? 'Web pages' : 'Addresses'}</h2>
+        </div>
 
-              return (
-                <Fragment key={rowKey}>
-                  <tr
-                    className={`clickable-row${isOpen ? ' expanded-parent' : ''}`}
-                    onClick={() => toggleHost(rowKey)}
-                  >
-                    <td style={{ paddingRight: 0, color: 'var(--ink-muted)' }}>
-                      <button
-                        type="button"
-                        className="row-expand-btn"
-                        aria-expanded={isOpen}
-                        aria-label={`${isOpen ? 'Collapse' : 'Expand'} raw TLS wire proof for ${ep.host}`}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          toggleHost(rowKey);
-                        }}
-                      >
-                        {isOpen ? (
-                          <ChevronDown size={14} strokeWidth={1.8} />
+        <div className="table-scroll">
+          <table className="qf-clean-table">
+            <thead>
+              <tr>
+                <th>{isSimple ? 'Page' : 'Address'}</th>
+                <th>{isSimple ? 'Current lock' : 'Now'}</th>
+                <th>{isSimple ? 'Upgrade to' : 'Change to'}</th>
+                <th>{isSimple ? 'Legacy fallback' : 'Old protocol'}</th>
+                <th>Status</th>
+                <th className="col-chevron" aria-label="Details" />
+              </tr>
+            </thead>
+            <tbody>
+              {sorted.map((ep) => {
+                const rowKey = `${ep.host}:${ep.port}`;
+                const isOpen = expandedHosts.has(rowKey);
+                const tone = verdictToTone(ep.verdict);
+                const wire = ep.wire;
+                const certs = ep.cert
+                  ? [ep.cert.leaf, ...ep.cert.chain.filter((c) => c.subject !== ep.cert?.leaf.subject)]
+                  : [];
+
+                const nowText = isSimple
+                  ? tone === 'good'
+                    ? 'Quantum-safe'
+                    : tone === 'warn'
+                      ? 'Halfway lock'
+                      : tone === 'bad'
+                        ? 'Older lock'
+                        : 'Not reachable'
+                  : wire?.negotiatedGroup?.name ?? ep.errorCode ?? '—';
+
+                const changeText =
+                  tone === 'good' || tone === 'unknown'
+                    ? ''
+                    : isSimple
+                      ? 'Quantum-safe'
+                      : 'X25519MLKEM768';
+
+                return (
+                  <Fragment key={rowKey}>
+                    <tr
+                      className={`qf-data-row${isOpen ? ' is-open' : ''}`}
+                      onClick={() => toggleHost(rowKey)}
+                    >
+                      <td>
+                        {isSimple ? (
+                          <div className="cell-primary-stack">
+                            <span className="cell-strong">{friendlyHostName(ep.host, domain)}</span>
+                            <span className="cell-sub mono">{ep.host}</span>
+                          </div>
                         ) : (
-                          <ChevronRight size={14} strokeWidth={1.8} />
-                        )}
-                      </button>
-                    </td>
-                    <td>
-                      <div className="mono" style={{ fontWeight: 500 }}>
-                        {ep.host}
-                        {ep.port !== 443 ? `:${ep.port}` : ''}
-                      </div>
-                      {ep.cdnProvider && (
-                        <div style={{ fontSize: 11.5, color: 'var(--ink-muted)' }}>
-                          CDN: {ep.cdnProvider}
-                        </div>
-                      )}
-                    </td>
-                    <td>
-                      <span className="meta-pill">{ep.role.toUpperCase()}</span>
-                    </td>
-                    <td>
-                      <VerdictBadge verdict={ep.verdict} />
-                    </td>
-                    <td>
-                      {wire?.negotiatedGroup ? (
-                        <div className="mono" style={{ fontSize: 12.5 }}>
-                          <span style={{ color: 'var(--ink-muted)', marginRight: 6 }}>
-                            {wire.negotiatedGroup.hex}
+                          <span className="cell-strong mono">
+                            {ep.host}
+                            {ep.port !== 443 ? `:${ep.port}` : ''}
                           </span>
-                          <span style={{ fontWeight: 500 }}>{wire.negotiatedGroup.name}</span>
-                        </div>
-                      ) : ep.error ? (
-                        <span style={{ fontSize: 12, color: 'var(--ink-muted)' }}>
-                          {ep.errorCode ?? 'probe error'}
+                        )}
+                      </td>
+                      <td>
+                        <span className={`cell-algo tone-${tone}${isSimple ? '' : ' mono'}`}>
+                          {nowText}
                         </span>
-                      ) : (
-                        <span className="mono" style={{ color: 'var(--ink-muted)' }}>
-                          —
+                      </td>
+                      <td>
+                        {changeText ? (
+                          <span className={`cell-algo tone-good${isSimple ? '' : ' mono'}`}>
+                            {changeText}
+                          </span>
+                        ) : (
+                          <span className="cell-muted">—</span>
+                        )}
+                      </td>
+                      <td className="cell-muted">{oldProtocolText(ep, isSimple)}</td>
+                      <td>
+                        <span className={`qf-status-pill is-${tone}`}>
+                          {statusLabel(tone, isSimple)}
                         </span>
-                      )}
-                      {wire && (
-                        <div className="mono" style={{ fontSize: 11, color: 'var(--ink-muted)' }}>
-                          {wire.negotiatedVersion}
-                          {wire.tls12Supported ? ' · TLS 1.2 accepted' : ''}
-                          {wire.middleboxDropDetected ? ' · middlebox drop' : ''}
-                        </div>
-                      )}
-                    </td>
-                    <td className="mono" style={{ fontSize: 12 }}>
-                      {formatCertSummary(ep)}
-                    </td>
-                    <td className="mono" style={{ textAlign: 'right', color: 'var(--ink-secondary)' }}>
-                      {wire ? `${wire.latencyMs} ms` : '—'}
-                    </td>
-                  </tr>
-
-                  {isOpen && (
-                    <tr className="wire-proof-row">
-                      <td colSpan={7}>
-                        <div className="wire-proof-drawer">
-                          <div style={{ fontSize: 12.5, color: 'var(--ink-secondary)' }}>
-                            <strong style={{ color: 'var(--ink-primary)' }}>Assessment: </strong>
-                            {ep.summary}
-                            {ep.error && (
-                              <span style={{ color: 'var(--status-exposed-fg)', marginLeft: 8 }}>
-                                ({ep.error})
-                              </span>
-                            )}
-                          </div>
-
-                          <div className="wire-proof-grid">
-                            {/* Left: Raw TLS Wire Proof */}
-                            <div className="wire-box">
-                              <div className="wire-box-title">
-                                <span>Raw TLS 1.3 Wire Proof</span>
-                                {wire?.resolvedIp && (
-                                  <span className="mono">
-                                    {wire.resolvedIp}:{wire.port}
-                                  </span>
-                                )}
-                              </div>
-
-                              {wire ? (
-                                <div className="kv-list">
-                                  <div className="kv-key">Protocol</div>
-                                  <div className="kv-val mono">
-                                    {wire.negotiatedVersion}
-                                    {wire.negotiatedCipher ? ` · ${wire.negotiatedCipher}` : ''}
-                                  </div>
-
-                                  <div className="kv-key">Negotiated Group</div>
-                                  <div className="kv-val mono">
-                                    {wire.negotiatedGroup
-                                      ? `${wire.negotiatedGroup.hex} ${wire.negotiatedGroup.name} (${wire.negotiatedGroup.category})`
-                                      : 'None negotiated'}
-                                  </div>
-
-                                  <div className="kv-key">Offered Groups</div>
-                                  <div className="kv-val">
-                                    <div className="group-chip-list">
-                                      {wire.offeredGroups.map((g) => (
-                                        <span key={g} className="group-chip">
-                                          {g}
-                                        </span>
-                                      ))}
-                                    </div>
-                                  </div>
-
-                                  <div className="kv-key">Supported PQC</div>
-                                  <div className="kv-val">
-                                    {wire.supportedPqcGroups.length > 0 ? (
-                                      <div className="group-chip-list">
-                                        {wire.supportedPqcGroups.map((g) => (
-                                          <span
-                                            key={g.hex}
-                                            className={`group-chip ${
-                                              g.category === 'cnsa2_pure' ||
-                                              g.category === 'cnsa2_hybrid'
-                                                ? 'cnsa2'
-                                                : 'pqc'
-                                            }`}
-                                          >
-                                            {g.hex} {g.name}
-                                          </span>
-                                        ))}
-                                      </div>
-                                    ) : (
-                                      <span className="mono" style={{ color: 'var(--status-exposed-fg)' }}>
-                                        None (0 PQC groups accepted)
-                                      </span>
-                                    )}
-                                  </div>
-
-                                  <div className="kv-key">Classical Fallback</div>
-                                  <div className="kv-val">
-                                    {wire.supportedClassicalGroups.length > 0 ? (
-                                      <div className="group-chip-list">
-                                        {wire.supportedClassicalGroups.map((g) => (
-                                          <span key={g.hex} className="group-chip">
-                                            {g.hex} {g.name}
-                                          </span>
-                                        ))}
-                                      </div>
-                                    ) : (
-                                      <span className="mono">None observed</span>
-                                    )}
-                                  </div>
-
-                                  <div className="kv-key">HRR / Middlebox</div>
-                                  <div className="kv-val mono">
-                                    HRR: {wire.hrrTriggered ? 'Triggered' : 'Direct'} · Middlebox Drop:{' '}
-                                    {wire.middleboxDropDetected ? 'DETECTED' : 'No'}
-                                  </div>
-
-                                  <div className="kv-key">TLS 1.2 Downgrade</div>
-                                  <div className="kv-val mono">
-                                    {wire.tls12Supported ? 'Accepted (consider TLS 1.3-only)' : 'Disabled'}
-                                    {wire.tls12WeakCiphers && wire.tls12WeakCiphers.length > 0
-                                      ? ` · Weak: ${wire.tls12WeakCiphers.join(', ')}`
-                                      : ''}
-                                  </div>
-                                </div>
-                              ) : (
-                                <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, color: 'var(--ink-muted)' }}>
-                                  <AlertTriangle size={14} strokeWidth={1.6} />
-                                  <span>{ep.error ?? 'No wire trace captured for this host.'}</span>
-                                </div>
-                              )}
-                            </div>
-
-                            {/* Right: Full X.509 Certificate Chain */}
-                            <div className="wire-box">
-                              <div className="wire-box-title">
-                                <span>X.509 Certificate Chain</span>
-                                {ep.cert && (
-                                  <span className="mono">
-                                    {certs.length} cert{certs.length === 1 ? '' : 's'}
-                                  </span>
-                                )}
-                              </div>
-
-                              {certs.length > 0 ? (
-                                <div className="cert-chain">
-                                  {certs.map((c, idx) => (
-                                    <CertChainNode
-                                      key={`${c.subject}-${idx}`}
-                                      cert={c}
-                                      index={idx}
-                                      total={certs.length}
-                                    />
-                                  ))}
-                                </div>
-                              ) : (
-                                <div style={{ fontSize: 12.5, color: 'var(--ink-muted)' }}>
-                                  {ep.cert?.error ?? 'Certificate chain unavailable.'}
-                                </div>
-                              )}
-                            </div>
-                          </div>
-
-                          {wire?.opensslReproCmd && (
-                            <div className="repro-bar">
-                              <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-                                <Terminal
-                                  size={13}
-                                  strokeWidth={1.6}
-                                  style={{ color: 'var(--ink-muted)', flexShrink: 0 }}
-                                />
-                                <code className="repro-cmd">{wire.opensslReproCmd}</code>
-                              </div>
-                              <div className="no-print" style={{ flexShrink: 0 }}>
-                                <CopyButton
-                                  text={wire.opensslReproCmd}
-                                  label="Copy OpenSSL Repro"
-                                  className="btn btn-xs"
-                                />
-                              </div>
-                            </div>
-                          )}
-                        </div>
+                      </td>
+                      <td className="col-chevron">
+                        <button
+                          type="button"
+                          className="row-chevron-btn"
+                          aria-expanded={isOpen}
+                          aria-label={`${isOpen ? 'Collapse' : 'Expand'} details for ${ep.host}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            toggleHost(rowKey);
+                          }}
+                        >
+                          {isOpen ? <ChevronDown size={14} strokeWidth={1.8} /> : <ChevronRight size={14} strokeWidth={1.8} />}
+                        </button>
                       </td>
                     </tr>
-                  )}
-                </Fragment>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+
+                    {isOpen && (
+                      <tr className="wire-proof-row">
+                        <td colSpan={6}>
+                          <div className="wire-proof-drawer">
+                            <div style={{ fontSize: 12.5, color: 'var(--ink-secondary)' }}>
+                              <strong style={{ color: 'var(--ink-primary)' }}>Assessment: </strong>
+                              {ep.summary}
+                              {ep.cdnProvider && (
+                                <span className="mono" style={{ marginLeft: 8, color: 'var(--ink-muted)' }}>
+                                  · CDN: {ep.cdnProvider}
+                                </span>
+                              )}
+                              {ep.error && (
+                                <span style={{ color: 'var(--status-exposed-fg)', marginLeft: 8 }}>
+                                  ({ep.error})
+                                </span>
+                              )}
+                            </div>
+
+                            <div className="wire-proof-grid">
+                              <div className="wire-box">
+                                <div className="wire-box-title">
+                                  <span>Raw TLS 1.3 Wire Proof</span>
+                                  {wire?.resolvedIp && (
+                                    <span className="mono">
+                                      {wire.resolvedIp}:{wire.port} · {wire.latencyMs} ms
+                                    </span>
+                                  )}
+                                </div>
+
+                                {wire ? (
+                                  <div className="kv-list">
+                                    <div className="kv-key">Protocol</div>
+                                    <div className="kv-val mono">
+                                      {wire.negotiatedVersion}
+                                      {wire.negotiatedCipher ? ` · ${wire.negotiatedCipher}` : ''}
+                                    </div>
+
+                                    <div className="kv-key">Negotiated Group</div>
+                                    <div className="kv-val mono">
+                                      {wire.negotiatedGroup
+                                        ? `${wire.negotiatedGroup.hex} ${wire.negotiatedGroup.name}`
+                                        : 'None negotiated'}
+                                    </div>
+
+                                    <div className="kv-key">Supported PQC</div>
+                                    <div className="kv-val">
+                                      {wire.supportedPqcGroups.length > 0 ? (
+                                        <div className="group-chip-list">
+                                          {wire.supportedPqcGroups.map((g) => (
+                                            <span key={g.hex} className="group-chip pqc">
+                                              {g.hex} {g.name}
+                                            </span>
+                                          ))}
+                                        </div>
+                                      ) : (
+                                        <span className="mono" style={{ color: 'var(--status-exposed-fg)' }}>
+                                          None (0 PQC groups accepted)
+                                        </span>
+                                      )}
+                                    </div>
+
+                                    <div className="kv-key">TLS 1.2 Downgrade</div>
+                                    <div className="kv-val mono">
+                                      {wire.tls12Supported ? 'Accepted (consider TLS 1.3-only)' : 'Disabled'}
+                                    </div>
+                                  </div>
+                                ) : (
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, color: 'var(--ink-muted)' }}>
+                                    <AlertTriangle size={14} strokeWidth={1.6} />
+                                    <span>{ep.error ?? 'No wire trace captured for this host.'}</span>
+                                  </div>
+                                )}
+                              </div>
+
+                              <div className="wire-box">
+                                <div className="wire-box-title">
+                                  <span>X.509 Certificate Chain</span>
+                                  {ep.cert && (
+                                    <span className="mono">
+                                      {certs.length} cert{certs.length === 1 ? '' : 's'}
+                                    </span>
+                                  )}
+                                </div>
+                                {certs.length > 0 ? (
+                                  <div className="cert-chain">
+                                    {certs.map((c, idx) => (
+                                      <CertChainNode key={`${c.subject}-${idx}`} cert={c} index={idx} total={certs.length} />
+                                    ))}
+                                  </div>
+                                ) : (
+                                  <div style={{ fontSize: 12.5, color: 'var(--ink-muted)' }}>
+                                    {ep.cert?.error ?? 'Certificate chain unavailable.'}
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+
+                            {wire?.opensslReproCmd && (
+                              <div className="repro-bar">
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                                  <Terminal size={13} strokeWidth={1.6} style={{ color: 'var(--ink-muted)', flexShrink: 0 }} />
+                                  <code className="repro-cmd">{wire.opensslReproCmd}</code>
+                                </div>
+                                <div className="no-print" style={{ flexShrink: 0 }}>
+                                  <CopyButton text={wire.opensslReproCmd} label="Copy OpenSSL" className="btn btn-xs" />
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </section>
     </div>
   );
 }

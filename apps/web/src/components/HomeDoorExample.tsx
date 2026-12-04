@@ -6,7 +6,7 @@ import { copyToClipboard } from '../lib/exporters';
 interface SampleSurfaceRow {
   id: string;
   host: string;
-  simpleRole: string;
+  simpleLabel: string;
   techRole: string;
   tone: 'good' | 'bad';
   segments: number;
@@ -25,23 +25,23 @@ const SAMPLE_ROWS: readonly SampleSurfaceRow[] = [
   {
     id: 'apex',
     host: 'acme.example',
-    simpleRole: 'Homepage',
+    simpleLabel: 'Main website',
     techRole: 'Edge',
     tone: 'good',
     segments: 5,
-    simpleExplain: 'Your website provider upgraded your homepage automatically. Front-door visitors are protected.',
-    simpleFix: 'No action needed here — focus on the services behind it.',
+    simpleExplain: 'Upgraded automatically by your website provider.',
+    simpleFix: 'No action needed here.',
     techExplain: 'TLS 1.3 · X25519MLKEM768 (0x11ec) negotiated at Cloudflare edge.',
     techFix: 'RFC 10024 hybrid ML-KEM active on apex.',
   },
   {
     id: 'www',
     host: 'www',
-    simpleRole: 'Web pages',
+    simpleLabel: 'Web pages',
     techRole: 'Edge',
     tone: 'good',
     segments: 5,
-    simpleExplain: 'Protected by the same automatic upgrade as your main homepage.',
+    simpleExplain: 'Protected by the same automatic upgrade as your homepage.',
     simpleFix: 'No action needed.',
     techExplain: 'TLS 1.3 · X25519MLKEM768 (0x11ec) via CDN proxy.',
     techFix: 'Compliant with RFC 10024.',
@@ -49,48 +49,48 @@ const SAMPLE_ROWS: readonly SampleSurfaceRow[] = [
   {
     id: 'api',
     host: 'api',
-    simpleRole: 'App & data',
+    simpleLabel: 'Customer app',
     techRole: 'Origin',
     tone: 'bad',
     segments: 2,
-    simpleExplain: 'Customer data behind your app still uses an older lock that needs upgrading.',
-    simpleFix: 'Turn on modern locks in your cloud load balancer settings — zero downtime.',
+    simpleExplain: 'Customer data behind your app still uses an older lock.',
+    simpleFix: 'Turn on modern locks in your cloud settings — zero downtime.',
     techExplain: 'TLS 1.3 · X25519 classical only (AWS ALB legacy policy, NSA PP-26-4956 flagged).',
     techFix: 'Attach ELBSecurityPolicy-TLS13-1-2-PQ-2025-09 on HTTPS listener.',
   },
   {
     id: 'auth',
     host: 'auth',
-    simpleRole: 'Login page',
+    simpleLabel: 'Login page',
     techRole: 'Auth',
     tone: 'bad',
     segments: 2,
-    simpleExplain: 'Account sign-ins and sessions still run on older encryption behind the scenes.',
-    simpleFix: 'Update the web server setting with a 1-line change — works with every browser.',
+    simpleExplain: 'Account sign-ins still run on older encryption.',
+    simpleFix: '1-line web server update — works with every browser.',
     techExplain: 'TLS 1.3 · secp256r1 only (Nginx 1.24 / OpenSSL 3.0, NSA PP-26-4956 flagged).',
     techFix: 'Upgrade to Nginx 1.27.3+ / OpenSSL 3.5+ and set ssl_ecdh_curve X25519MLKEM768:X25519.',
   },
   {
     id: 'vpn',
     host: 'vpn',
-    simpleRole: 'Team access',
+    simpleLabel: 'Team access',
     techRole: 'VPN',
     tone: 'bad',
     segments: 2,
-    simpleExplain: 'Remote team connections still rely on an older lock without a quantum-safe backup key.',
-    simpleFix: 'Add an extra pre-shared key or schedule a gateway update.',
+    simpleExplain: 'Remote team access relies on an older lock.',
+    simpleFix: 'Add a backup key or schedule a gateway update.',
     techExplain: 'Classical Curve25519 / legacy TLS without PresharedKey or ML-KEM.',
     techFix: 'Add 256-bit PresharedKey on WireGuard peers or front gateway with hybrid ML-KEM.',
   },
   {
     id: 'mail',
     host: 'mail',
-    simpleRole: 'Email',
+    simpleLabel: 'Company email',
     techRole: 'Mail',
     tone: 'bad',
     segments: 2,
-    simpleExplain: 'Company email uses an older mail key and lacks strict private-delivery rules.',
-    simpleFix: 'Rotate your email signing key and turn on strict mail delivery rules.',
+    simpleExplain: 'Email uses an older signing key and loose delivery rules.',
+    simpleFix: 'Rotate your email key and enable private delivery rules.',
     techExplain: 'STARTTLS P-256 · Weak RSA-1024 DKIM selector "s1" · Missing MTA-STS enforce.',
     techFix: 'Rotate DKIM to 2048-bit+ and publish an enforcing _mta-sts policy.',
   },
@@ -113,7 +113,7 @@ export function HomeDoorExample({ onOpenDemo }: HomeDoorExampleProps) {
   const [copiedPrompt, setCopiedPrompt] = useState(false);
 
   const score = 55;
-  const radius = 40;
+  const radius = 45;
   const circumference = 2 * Math.PI * radius;
   const dashLength = (score / 100) * circumference;
 
@@ -128,26 +128,26 @@ export function HomeDoorExample({ onOpenDemo }: HomeDoorExampleProps) {
   return (
     <section className="home-figure-card" aria-label="Interactive sample company score">
       <div className="figure-header">
-        <div className="figure-ring-wrap" aria-label="Sample score 55 out of 100">
-          <svg width="98" height="98" viewBox="0 0 98 98" aria-hidden="true">
+        <div className="figure-ring-wrap" aria-label="Sample score 55 out of 100, Grade C">
+          <svg width="108" height="108" viewBox="0 0 108 108" aria-hidden="true">
             <circle
-              cx="49"
-              cy="49"
+              cx="54"
+              cy="54"
               r={radius}
               fill="none"
               stroke="var(--border-strong)"
-              strokeWidth="7"
+              strokeWidth="8"
             />
             <circle
-              cx="49"
-              cy="49"
+              cx="54"
+              cy="54"
               r={radius}
               fill="none"
-              stroke="var(--ink-primary)"
-              strokeWidth="7"
+              stroke="var(--status-interim-fg)"
+              strokeWidth="8"
               strokeLinecap="butt"
               strokeDasharray={`${dashLength.toFixed(1)} ${circumference.toFixed(1)}`}
-              transform="rotate(-90 49 49)"
+              transform="rotate(-90 54 54)"
               className="figure-ring-arc"
             />
           </svg>
@@ -161,6 +161,7 @@ export function HomeDoorExample({ onOpenDemo }: HomeDoorExampleProps) {
           <div className="figure-title-row">
             <div className="figure-title-left">
               <span className="figure-domain">acme.example</span>
+              <span className="figure-grade-badge">Grade C</span>
               <span className="figure-sample-tag">
                 {isSimple ? 'Sample' : 'Demo'}
               </span>
@@ -204,7 +205,9 @@ export function HomeDoorExample({ onOpenDemo }: HomeDoorExampleProps) {
                 aria-expanded={open}
                 onClick={() => setExpandedId((cur) => (cur === row.id ? null : row.id))}
               >
-                <span className="figure-row-host">{row.host}</span>
+                <span className="figure-row-host">
+                  {isSimple ? row.simpleLabel : row.host}
+                </span>
                 <span className="figure-row-right">
                   <span className="figure-dot" data-tone={row.tone} aria-hidden="true" />
                   <span className="figure-strength" aria-hidden="true">
@@ -216,8 +219,14 @@ export function HomeDoorExample({ onOpenDemo }: HomeDoorExampleProps) {
                       />
                     ))}
                   </span>
-                  <span className="figure-role-pill">
-                    {isSimple ? row.simpleRole : row.techRole}
+                  <span
+                    className={`figure-role-pill${isSimple ? ` status-${row.tone}` : ''}`}
+                  >
+                    {isSimple
+                      ? row.tone === 'good'
+                        ? 'Safe'
+                        : 'Upgrade'
+                      : row.techRole}
                   </span>
                   <span className="figure-caret" aria-hidden="true">
                     {open ? (
@@ -256,9 +265,7 @@ export function HomeDoorExample({ onOpenDemo }: HomeDoorExampleProps) {
             ? isSimple
               ? 'Copied fix instructions for AI'
               : 'AI Fix Prompt copied'
-            : isSimple
-              ? 'Copy AI Fix Prompt'
-              : 'Copy AI Fix Prompt'}
+            : 'Copy AI Fix Prompt'}
         </span>
       </button>
     </section>

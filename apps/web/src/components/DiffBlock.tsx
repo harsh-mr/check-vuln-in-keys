@@ -52,99 +52,377 @@ function extractHost(text: string): string | null {
   return candidate;
 }
 
-/**
- * Translates engineering remediation titles & summaries into 100% jargon-free
- * plain English for Simple mode. Clicking "Show fix" or switching to Technical
- * reveals the exact raw config diff and protocol details.
- */
-function plainSimpleFinding(item: RemediationDiff): { title: string; summary: string } {
-  const hay = `${item.title} ${item.summary} ${item.stack}`.toLowerCase();
-  const host = extractHost(item.title) ?? extractHost(item.summary);
-  const hostSuffix = host ? ` on ${host}` : '';
-
-  if (/dkim/.test(hay)) {
-    return {
-      title: `Replace weak email signing key${hostSuffix}`,
-      summary: 'An older email key makes it easier for attackers to forge company emails.',
-    };
-  }
-  if (/mta-sts/.test(hay)) {
-    return {
-      title: `Turn on strict private email delivery${hostSuffix}`,
-      summary: 'Makes sure incoming company emails always travel over encrypted connections.',
-    };
-  }
-  if (/dnssec/.test(hay)) {
-    return {
-      title: `Lock down domain lookup records${hostSuffix}`,
-      summary: 'Stops attackers from silently redirecting visitors or company emails.',
-    };
-  }
-  if (/wireguard|presharedkey|vpn/.test(hay)) {
-    return {
-      title: `Add extra quantum-safe lock to remote team access${hostSuffix}`,
-      summary: 'Remote staff connections currently rely on an older lock without a backup key.',
-    };
-  }
-  if (/jwt|es256|rs256|hs256|token/.test(hay)) {
-    return {
-      title: 'Upgrade login session signing in app code',
-      summary: 'Account login tokens still use an older signature lock flagged for upgrade.',
-    };
-  }
-  if (/aws|alb|cloudfront|terraform|load balancer|listener/.test(hay)) {
-    return {
-      title: host
-        ? `Upgrade cloud load balancer encryption on ${host}`
-        : 'Update cloud load balancer template in code',
-      summary: 'Switch to your cloud provider’s modern quantum-safe security setting — zero downtime.',
-    };
-  }
-  if (/nginx|caddy|haproxy|envoy|openssl|x25519mlkem|prime256v1|secp256r1|ssl_ecdh|curve/.test(hay)) {
-    return {
-      title: host
-        ? `Upgrade web server encryption on ${host}`
-        : 'Update web server config file in code',
-      summary: 'This setup still uses an older lock. A 1-line setting update protects visitors with zero downtime.',
-    };
-  }
-  if (/ssh|authorized_keys|kexalgorithms/.test(hay)) {
-    return {
-      title: 'Update developer server login keys',
-      summary: 'Developer access settings still prefer older encryption locks.',
-    };
-  }
-  if (/dockerfile|base image|rustls|node-rsa|elliptic|crypto\/tls/.test(hay)) {
-    return {
-      title: 'Update older encryption library in app code',
-      summary: 'Software packages in your repository use an older security version that should be updated.',
-    };
-  }
-  if (/private key|committed/.test(hay)) {
-    return {
-      title: 'Remove exposed secret key from repository',
-      summary: 'A secret key file was found in code and should be removed and replaced immediately.',
-    };
-  }
-  if (/tls 1\.2|tls 1\.3|tlsv1|classical|p-256|x25519|ed25519|rsa-2048|rsa-1024/.test(hay)) {
-    return {
-      title: `Upgrade encryption lock${hostSuffix}`,
-      summary: 'Still using an older lock that should be upgraded to quantum-safe protection.',
-    };
-  }
-  return {
-    title: `Upgrade older security setting${hostSuffix}`,
-    summary: 'Flagged for upgrade to modern quantum-safe protection — open below to hand steps to your developer.',
-  };
+function shortTargetLabel(host: string | null, domain: string): string | null {
+  if (!host) return null;
+  const lower = host.toLowerCase();
+  const suffix = `.${domain.toLowerCase()}`;
+  if (lower.endsWith(suffix)) return host.slice(0, -suffix.length);
+  return host;
 }
 
-const SIMPLE_PRIORITY: Record<ThreatClock, { label: string; tone: 'bad' | 'warn' | 'unknown' | 'good' }> = {
+function extractDkimSelector(text: string): string | null {
+  const quoted = text.match(/selector\s+"([^"]+)"/i);
+  if (quoted?.[1]) return `key ${quoted[1]}`;
+  const dotted = text.match(/\b([a-z0-9_-]+)\._domainkey\b/i);
+  if (dotted?.[1]) return `key ${dotted[1]}`;
+  return null;
+}
+
+type SimpleTone = 'bad' | 'warn' | 'unknown' | 'good';
+
+const SIMPLE_PRIORITY: Record<ThreatClock, { label: string; tone: SimpleTone }> = {
   immediate_ecc256: { label: 'Fix first', tone: 'bad' },
   hndl_kex: { label: 'Fix soon', tone: 'warn' },
   cnsa2_2027: { label: 'Before 2027', tone: 'warn' },
   pki_staged: { label: 'Plan later', tone: 'unknown' },
   none: { label: 'Done', tone: 'good' },
 };
+
+export interface SimpleFixMeta {
+  groupKey: string;
+  title: string;
+  pluralTitle: (count: number) => string;
+  summary: string;
+  target: string | null;
+  priority: { label: string; tone: SimpleTone };
+}
+
+/**
+ * Translates engineering remediation findings into accurate, 100% jargon-free
+ * Simple-mode categories that never contradict green quantum-safe hosts and
+ * collapse duplicate host findings cleanly.
+ */
+export function classifySimpleFinding(item: RemediationDiff, domain: string): SimpleFixMeta {
+  const hay = `${item.title} ${item.summary} ${item.stack}`.toLowerCase();
+  const host = extractHost(item.title) ?? extractHost(item.summary);
+  const shortHost = shortTargetLabel(host, domain);
+  const basePriority = SIMPLE_PRIORITY[item.clock];
+
+  // 1. Optional government-grade upgrade on an already-protected hybrid host
+  if (item.verdict === 'RFC_10024_HYBRID' || (/already protects|strict national security|ml-kem-1024/.test(hay) && item.severity === 'info')) {
+    return {
+      groupKey: 'cnsa2_optional',
+      title: 'Optional government-grade upgrade',
+      pluralTitle: () => 'Optional government-grade upgrades',
+      summary: 'Already quantum-safe for normal traffic; optional step for strict federal rules.',
+      target: shortHost,
+      priority: { label: 'Plan later', tone: 'unknown' },
+    };
+  }
+
+  // 2. Staged WebPKI leaf certificate (not urgent today — CA ecosystem rolling out)
+  if (/webpki|staged for ml-dsa|leaf certificate/.test(hay) && item.severity === 'info') {
+    return {
+      groupKey: 'cert_staged',
+      title: 'Plan future certificate update',
+      pluralTitle: () => 'Plan future certificate updates',
+      summary: 'Safe today; certificate providers are still rolling out quantum certificates.',
+      target: shortHost,
+      priority: { label: 'Plan later', tone: 'unknown' },
+    };
+  }
+
+  // 3. TLS 1.2 legacy fallback (modern browsers are already safe; legacy clients fall back)
+  if (/phase out tls 1\.2|tls 1\.2|legacy tls 1\.2|weak non-pfs|cbc ciphers/.test(hay)) {
+    return {
+      groupKey: 'tls12_fallback',
+      title: 'Turn off older fallback connections',
+      pluralTitle: () => 'Turn off older fallback connections',
+      summary: 'Modern visitors are already safe; disable older fallback connections when legacy clients allow.',
+      target: shortHost,
+      priority: { label: 'Fix soon', tone: 'warn' },
+    };
+  }
+
+  // 4. Email & domain settings
+  if (/dkim/.test(hay)) {
+    const sel = extractDkimSelector(`${item.title} ${item.summary}`);
+    return {
+      groupKey: 'dkim_weak',
+      title: 'Replace weak email signing key',
+      pluralTitle: (n) => `Replace ${n} weak email signing keys`,
+      summary: 'Older email keys make it easier for attackers to spoof company emails.',
+      target: sel ?? shortHost,
+      priority: basePriority,
+    };
+  }
+  if (/mta-sts/.test(hay)) {
+    return {
+      groupKey: 'mta_sts',
+      title: 'Turn on private email delivery',
+      pluralTitle: () => 'Turn on private email delivery',
+      summary: 'Ensures incoming company email always travels over encrypted connections.',
+      target: shortHost,
+      priority: basePriority,
+    };
+  }
+  if (/dnssec/.test(hay)) {
+    return {
+      groupKey: 'dnssec',
+      title: 'Lock down domain lookup records',
+      pluralTitle: () => 'Lock down domain lookup records',
+      summary: 'Prevents attackers from silently redirecting visitors or company email.',
+      target: shortHost,
+      priority: basePriority,
+    };
+  }
+
+  // 5. Remote access / VPN
+  if (/wireguard|presharedkey|vpn/.test(hay)) {
+    return {
+      groupKey: 'vpn_psk',
+      title: 'Add backup lock to team access',
+      pluralTitle: () => 'Add backup lock to team access',
+      summary: 'Remote staff connections rely on an older lock without a backup key.',
+      target: shortHost,
+      priority: basePriority,
+    };
+  }
+
+  // 6. Login tokens / JWT
+  if (/jwt|es256|rs256|hs256|token/.test(hay)) {
+    return {
+      groupKey: 'jwt_signing',
+      title: 'Upgrade login session signing',
+      pluralTitle: () => 'Upgrade login session signing',
+      summary: 'Account login tokens still use an older signature lock.',
+      target: shortHost,
+      priority: basePriority,
+    };
+  }
+
+  // 7. Exposed secret key
+  if (/private key|committed/.test(hay)) {
+    return {
+      groupKey: 'private_key',
+      title: 'Remove exposed secret key from code',
+      pluralTitle: (n) => `Remove ${n} exposed secret keys from code`,
+      summary: 'A secret key file was found in code and should be removed and replaced immediately.',
+      target: shortHost,
+      priority: { label: 'Fix first', tone: 'bad' },
+    };
+  }
+
+  // 8. Cloud load balancer / Terraform
+  const isCodeStack = /repo|terraform|file|config|\.tf|\.conf|code|local/.test(item.stack.toLowerCase());
+  if (/aws|alb|cloudfront|terraform|load balancer|listener/.test(hay)) {
+    return {
+      groupKey: isCodeStack && !host ? 'cloud_lb_code' : 'cloud_lb_live',
+      title: isCodeStack && !host ? 'Update cloud template in code' : 'Upgrade cloud load balancer lock',
+      pluralTitle: () => (isCodeStack && !host ? 'Update cloud templates in code' : 'Upgrade cloud load balancer locks'),
+      summary: 'Switch to your cloud provider’s modern quantum-safe security setting — zero downtime.',
+      target: shortHost,
+      priority: basePriority,
+    };
+  }
+
+  // 9. Web server / Nginx / Caddy / HAProxy / Envoy
+  if (/nginx|caddy|haproxy|envoy|openssl|x25519mlkem|prime256v1|secp256r1|ssl_ecdh|curve/.test(hay)) {
+    return {
+      groupKey: isCodeStack && !host ? 'web_server_code' : 'web_server_live',
+      title: isCodeStack && !host ? 'Update web server config in code' : 'Upgrade web server encryption',
+      pluralTitle: () => (isCodeStack && !host ? 'Update web server configs in code' : 'Upgrade web server encryption'),
+      summary: 'A 1-line server setting update protects visitors with zero downtime.',
+      target: shortHost,
+      priority: basePriority,
+    };
+  }
+
+  // 10. Developer SSH keys
+  if (/ssh|authorized_keys|kexalgorithms/.test(hay)) {
+    return {
+      groupKey: 'ssh_keys',
+      title: 'Update developer login keys',
+      pluralTitle: () => 'Update developer login keys',
+      summary: 'Developer server access settings still prefer older locks.',
+      target: shortHost,
+      priority: basePriority,
+    };
+  }
+
+  // 11. Code dependencies
+  if (/dockerfile|base image|rustls|node-rsa|elliptic|crypto\/tls/.test(hay)) {
+    return {
+      groupKey: 'code_libs',
+      title: 'Update older security library in code',
+      pluralTitle: (n) => `Update ${n} older security libraries in code`,
+      summary: 'Software packages in your repository use an older security version.',
+      target: shortHost,
+      priority: basePriority,
+    };
+  }
+
+  // 12. Classical web / cert fallback
+  if (/certificate|x\.509/.test(hay)) {
+    return {
+      groupKey: 'cert_weak',
+      title: 'Replace weak website certificate',
+      pluralTitle: () => 'Replace weak website certificates',
+      summary: 'Website certificate uses an outdated key size and should be reissued.',
+      target: shortHost,
+      priority: basePriority,
+    };
+  }
+
+  return {
+    groupKey: 'web_lock',
+    title: 'Upgrade older encryption lock',
+    pluralTitle: () => 'Upgrade older encryption locks',
+    summary: 'Still using an older lock that should be upgraded to quantum-safe protection.',
+    target: shortHost,
+    priority: basePriority,
+  };
+}
+
+export interface SimpleFixGroup {
+  key: string;
+  meta: SimpleFixMeta;
+  items: RemediationDiff[];
+  targets: string[];
+}
+
+const TONE_RANK: Record<SimpleTone, number> = {
+  bad: 0,
+  warn: 1,
+  unknown: 2,
+  good: 3,
+};
+
+export function groupSimpleRemediations(
+  items: RemediationDiff[],
+  domain: string,
+): SimpleFixGroup[] {
+  const byKey = new Map<string, SimpleFixGroup>();
+  for (const item of items) {
+    const meta = classifySimpleFinding(item, domain);
+    const existing = byKey.get(meta.groupKey);
+    if (!existing) {
+      byKey.set(meta.groupKey, {
+        key: meta.groupKey,
+        meta,
+        items: [item],
+        targets: meta.target ? [meta.target] : [],
+      });
+    } else {
+      existing.items.push(item);
+      if (meta.target && !existing.targets.includes(meta.target)) {
+        existing.targets.push(meta.target);
+      }
+      if (TONE_RANK[meta.priority.tone] < TONE_RANK[existing.meta.priority.tone]) {
+        existing.meta = { ...existing.meta, priority: meta.priority };
+      }
+    }
+  }
+  return Array.from(byKey.values()).sort(
+    (a, b) => TONE_RANK[a.meta.priority.tone] - TONE_RANK[b.meta.priority.tone],
+  );
+}
+
+export function SimpleFixGroupRow({
+  group,
+  domain = 'your-site.com',
+}: {
+  group: SimpleFixGroup;
+  domain?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const primary = group.items[0]!;
+  const area = areaFor(primary, true);
+  const AreaIcon = area.icon;
+  const heading =
+    group.items.length > 1 ? group.meta.pluralTitle(group.items.length) : group.meta.title;
+
+  const patchToCopy = primary.after ?? primary.command ?? primary.summary;
+  const copyLabel = primary.after ? 'Copy Patch' : primary.command ? 'Copy Command' : 'Copy Fix';
+  const agentPrompt = buildSingleFindingAgentPrompt(domain, primary);
+  const beforeLines = primary.before ? primary.before.split('\n') : [];
+  const afterLines = primary.after ? primary.after.split('\n') : [];
+  const commandLines = primary.command ? primary.command.split('\n') : [];
+  const hasCode = beforeLines.length > 0 || afterLines.length > 0 || commandLines.length > 0;
+
+  const shownTargets = group.targets.slice(0, 4);
+  const extraTargets = group.targets.length - shownTargets.length;
+
+  return (
+    <article className="fix-card" data-tone={group.meta.priority.tone}>
+      <div className="fix-row">
+        <span className="fix-icon" aria-hidden="true" title={area.label}>
+          <AreaIcon size={17} strokeWidth={1.8} />
+        </span>
+        <div className="fix-main">
+          <div className="fix-title-line">
+            <h3 className="fix-title">{heading}</h3>
+            {shownTargets.length > 0 && (
+              <div className="fix-targets">
+                {shownTargets.map((t) => (
+                  <span key={t} className="fix-target-chip">
+                    {t}
+                  </span>
+                ))}
+                {extraTargets > 0 && (
+                  <span className="fix-target-chip">+{extraTargets}</span>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+        <span className="fix-priority">
+          <span className="fix-priority-dot" aria-hidden="true" />
+          {group.meta.priority.label}
+        </span>
+        <button
+          type="button"
+          className="fix-toggle no-print"
+          aria-expanded={open}
+          onClick={() => setOpen((v) => !v)}
+        >
+          <span>{open ? 'Hide' : 'Show fix'}</span>
+          {open ? <ChevronDown size={14} strokeWidth={1.8} /> : <ChevronRight size={14} strokeWidth={1.8} />}
+        </button>
+      </div>
+
+      {open && (
+        <div className="fix-expanded-body">
+          <p className="fix-expanded-summary">{group.meta.summary}</p>
+          {hasCode && (
+            <div className="diff-frame" role="region" aria-label={`Fix steps for ${heading}`}>
+              <div className="diff-frame-bar no-print">
+                <span className="diff-frame-label mono">
+                  <Terminal size={12} strokeWidth={1.7} />
+                  <span>{primary.stack}</span>
+                </span>
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  <CopyButton text={agentPrompt} label="Copy for Agent" className="btn btn-xs diff-copy-btn" />
+                  <CopyButton text={patchToCopy} label={copyLabel} className="btn btn-xs diff-copy-btn" />
+                </div>
+              </div>
+              <div className="diff-container">
+                {beforeLines.map((line, i) => (
+                  <div key={`b-${i}`} className="diff-line del">
+                    <span className="diff-sigil" aria-hidden="true">−</span>
+                    <span>{line}</span>
+                  </div>
+                ))}
+                {afterLines.map((line, i) => (
+                  <div key={`a-${i}`} className="diff-line add">
+                    <span className="diff-sigil" aria-hidden="true">+</span>
+                    <span>{line}</span>
+                  </div>
+                ))}
+                {commandLines.map((line, i) => (
+                  <div key={`c-${i}`} className="diff-line cmd">
+                    <span className="diff-sigil" aria-hidden="true">$</span>
+                    <span>{line}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+    </article>
+  );
+}
 
 export function DiffBlock({
   item,
@@ -162,10 +440,25 @@ export function DiffBlock({
   const commandLines = item.command ? item.command.split('\n') : [];
   const hasCode = beforeLines.length > 0 || afterLines.length > 0 || commandLines.length > 0;
 
-  // Simple mode: plain title + summary + priority first; the config change is one click away.
+  // Simple mode: compact single-group row via SimpleFixGroupRow (zero excess prose).
   const { isSimple } = useAudience();
   const [expanded, setExpanded] = useState<boolean | null>(null);
   const showCode = hasCode && (expanded ?? !isSimple);
+
+  if (isSimple) {
+    const meta = classifySimpleFinding(item, domain);
+    return (
+      <SimpleFixGroupRow
+        group={{
+          key: item.id,
+          meta,
+          items: [item],
+          targets: meta.target ? [meta.target] : [],
+        }}
+        domain={domain}
+      />
+    );
+  }
 
   const codeFrame = showCode ? (
         <div className="diff-frame" role="region" aria-label={`Remediation diff for ${item.title}`}>
@@ -201,49 +494,6 @@ export function DiffBlock({
           </div>
         </div>
   ) : null;
-
-  // Simple mode: one glanceable row (area icon, priority dot, plain title) — developer diff one click away.
-  if (isSimple) {
-    const area = areaFor(item, true);
-    const AreaIcon = area.icon;
-    const priority = SIMPLE_PRIORITY[item.clock];
-    const simpleCopy = plainSimpleFinding(item);
-    return (
-      <article className="fix-card" data-tone={priority.tone}>
-        <div className="fix-row">
-          <span className="fix-icon" aria-hidden="true" title={area.label}>
-            <AreaIcon size={18} strokeWidth={1.8} />
-          </span>
-          <div className="fix-main">
-            <h3 className="fix-title">{simpleCopy.title}</h3>
-            <p className="fix-summary" title={simpleCopy.summary}>
-              {simpleCopy.summary}
-            </p>
-          </div>
-          <span className="fix-priority">
-            <span className="fix-priority-dot" aria-hidden="true" />
-            {priority.label}
-          </span>
-          {hasCode ? (
-            <button
-              type="button"
-              className="fix-toggle no-print"
-              aria-expanded={showCode}
-              onClick={() => setExpanded(!showCode)}
-            >
-              <span>{showCode ? 'Hide fix' : 'Show fix'}</span>
-              {showCode ? <ChevronDown size={14} strokeWidth={1.8} /> : <ChevronRight size={14} strokeWidth={1.8} />}
-            </button>
-          ) : (
-            <div className="no-print">
-              <CopyButton text={patchToCopy} label={copyLabel} className="btn btn-xs" />
-            </div>
-          )}
-        </div>
-        {codeFrame}
-      </article>
-    );
-  }
 
   return (
     <article className={`remediation-card${isSimple ? ' simple' : ''}`}>

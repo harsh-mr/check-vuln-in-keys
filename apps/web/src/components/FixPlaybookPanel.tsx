@@ -1,6 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
 import {
-  Bot,
   Clock,
   Check,
   CheckCircle2,
@@ -381,27 +380,21 @@ export function FixPlaybookPanel({
             <div className="agent-card-copy">
               <h3 className="agent-title">
                 {needsUpgrade
-                  ? 'Let an AI coding tool make these fixes'
-                  : `${report.domain} is already strong. Keep it that way.`}
+                  ? 'Fix with an AI coding tool'
+                  : `${report.domain} is already strong`}
               </h3>
               <ol className="agent-flow" aria-label="How it works">
                 <li>
-                  <span className="agent-flow-icon" aria-hidden="true">
-                    <Copy size={17} strokeWidth={1.8} />
-                  </span>
-                  <span>Copy the prompt</span>
+                  <span className="agent-flow-num" aria-hidden="true">1</span>
+                  <span>Copy prompt</span>
                 </li>
                 <li>
-                  <span className="agent-flow-icon" aria-hidden="true">
-                    <Bot size={17} strokeWidth={1.8} />
-                  </span>
-                  <span>Paste into Claude Code, Cursor or Codex</span>
+                  <span className="agent-flow-num" aria-hidden="true">2</span>
+                  <span>Paste in Cursor or Claude Code</span>
                 </li>
                 <li>
-                  <span className="agent-flow-icon" aria-hidden="true">
-                    <CheckCircle2 size={17} strokeWidth={1.8} />
-                  </span>
-                  <span>Run the check it gives you</span>
+                  <span className="agent-flow-num" aria-hidden="true">3</span>
+                  <span>Verify live</span>
                 </li>
               </ol>
             </div>
@@ -428,7 +421,7 @@ export function FixPlaybookPanel({
               onClick={() => void handleCopyAgentPrompt()}
             >
               {agentCopied ? <Check size={13} strokeWidth={2} /> : <Copy size={13} strokeWidth={1.7} />}
-              <span>{agentCopied ? 'Copied!' : 'Copy Prompt for AI Agent'}</span>
+              <span>{agentCopied ? 'Copied!' : 'Copy AI Fix Prompt'}</span>
             </button>
             <button
               type="button"
@@ -438,7 +431,7 @@ export function FixPlaybookPanel({
               }
             >
               <Download size={12} strokeWidth={1.7} />
-              <span>{isSimple ? 'Download Fix Plan' : 'Download FIX_QUANTUM.md'}</span>
+              <span>{isSimple ? 'Download Plan' : 'Download FIX_QUANTUM.md'}</span>
             </button>
             <button
               type="button"
@@ -446,7 +439,7 @@ export function FixPlaybookPanel({
               onClick={() => setShowPromptPreview((v) => !v)}
             >
               {showPromptPreview ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
-              <span>{showPromptPreview ? 'Hide Prompt' : 'Preview Prompt'}</span>
+              <span>{showPromptPreview ? 'Hide' : 'Preview'}</span>
             </button>
           </div>
         </div>
@@ -491,7 +484,7 @@ export function FixPlaybookPanel({
                     onClick={() => openRecipe(step.targetStack!)}
                   >
                     {isSimple
-                      ? 'Show setup steps ↓'
+                      ? 'Setup steps ↓'
                       : `Show ${STACK_RECIPES.find((r) => r.id === step.targetStack)?.label} config ↓`}
                   </button>
                 )}
@@ -530,13 +523,11 @@ export function FixPlaybookPanel({
                 {isSimple ? 'Developer setup steps' : 'Self-serve server & cloud fix recipes'}
               </span>
             </h4>
-            <div className="stack-recipe-sub">
-              {isSimple
-                ? showRecipes
-                  ? activeRecipe.simpleSummary
-                  : 'Ready-made server and cloud settings you can forward to your developer.'
-                : activeRecipe.techSummary}
-            </div>
+            {(!isSimple || showRecipes) && (
+              <div className="stack-recipe-sub">
+                {isSimple ? activeRecipe.simpleSummary : activeRecipe.techSummary}
+              </div>
+            )}
           </div>
           {showRecipes ? (
             <span className="meta-pill">{activeRecipe.minVersion}</span>
@@ -549,7 +540,7 @@ export function FixPlaybookPanel({
               onClick={() => setRecipesOpen(!showRecipes)}
             >
               {showRecipes ? <ChevronUp size={12} strokeWidth={1.8} /> : <ChevronDown size={12} strokeWidth={1.8} />}
-              <span>{showRecipes ? 'Hide setup steps' : 'Show developer steps'}</span>
+              <span>{showRecipes ? 'Hide' : 'Show steps'}</span>
             </button>
           )}
         </div>

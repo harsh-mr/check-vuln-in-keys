@@ -1,23 +1,24 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { Fragment, useEffect, useState, type FormEvent } from 'react';
 import {
-  FileCode2,
+  Check,
+  ChevronDown,
+  ChevronRight,
   FolderGit2,
-  KeyRound,
-  Lock,
   RefreshCw,
-  ShieldCheck,
-  Terminal,
   Upload,
-  Wrench,
 } from 'lucide-react';
-import type { LocalAndRepoAudit } from '@quantafeed/core/browser';
+import type { LocalAndRepoAudit, RemediationDiff } from '@quantafeed/core/browser';
 import {
   fetchGithubRepoAudit,
   generateSyncCode,
   subscribeSyncStream,
 } from '../lib/api';
+import { useAudience } from '../lib/audience';
+import { copyToClipboard } from '../lib/exporters';
+import { statusLabel, verdictToTone } from '../lib/scan-model';
+import { AreaSummaryCard, type SummaryBarRow, type SummaryTone } from './AreaSummaryCard';
 import { DiffBlock } from './DiffBlock';
-import { ClockBadge, CopyButton, VerdictBadge } from './VerdictBadge';
+import { CopyButton } from './VerdictBadge';
 
 interface LocalRepoPanelProps {
   audit: LocalAndRepoAudit | null;
@@ -26,26 +27,60 @@ interface LocalRepoPanelProps {
   standalone?: boolean;
 }
 
+interface UnifiedCodeRow {
+  id: string;
+  file: string;
+  simpleLabel: string;
+  now: string;
+  simpleNow: string;
+  changeTo: string;
+  simpleChangeTo: string;
+  type: string;
+  tone: SummaryTone;
+  message: string;
+  snippet?: string;
+  remediation?: RemediationDiff;
+}
+
+function friendlyCategory(cat: string): string {
+  const c = cat.toLowerCase();
+  if (c.includes('terraform') || c.includes('aws') || c.includes('cloud')) return 'Terraform';
+  if (c.includes('vpn') || c.includes('wireguard')) return 'VPN';
+  if (c.includes('ssh')) return 'SSH';
+  if (c.includes('tls') || c.includes('nginx') || c.includes('caddy') || c.includes('server')) return 'Server config';
+  if (c.includes('jwt') || c.includes('code') || c.includes('app') || c.includes('crypto')) return 'App code';
+  return 'Server config';
+}
+
+function inferChangeTarget(alg: string, message: string): string {
+  const hay = `${alg} ${message}`.toLowerCase();
+  if (/alb|elb|terraform/.test(hay)) return 'ALB PQ 2025-09';
+  if (/es256|rs256|jwt/.test(hay)) return 'ES384';
+  if (/psk|wireguard/.test(hay)) return 'PresharedKey';
+  if (/ssh|curve25519/.test(hay)) return 'mlkem768x25519';
+  return 'X25519MLKEM768';
+}
+
 export function LocalRepoPanel({
   audit,
   onAttachAudit,
   onTriggerFileImport,
   standalone = false,
 }: LocalRepoPanelProps) {
+  const { isSimple } = useAudience();
   const [syncCode, setSyncCode] = useState<string>(() => generateSyncCode());
   const [syncState, setSyncState] = useState<'listening' | 'received' | 'offline'>('listening');
   const [repoInput, setRepoInput] = useState('');
   const [repoLoading, setRepoLoading] = useState(false);
   const [repoError, setRepoError] = useState<string | null>(null);
   const [showBridge, setShowBridge] = useState(!audit);
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [cliCopied, setCliCopied] = useState(false);
 
   useEffect(() => {
-    if (audit) {
-      setShowBridge(false);
-    }
+    if (audit) setShowBridge(false);
   }, [audit]);
 
-  // Listen to live ephemeral CLI sync stream whenever bridge is open
   useEffect(() => {
     if (!showBridge) return;
     setSyncState('listening');
@@ -55,9 +90,7 @@ export function LocalRepoPanel({
         setSyncState('received');
         onAttachAudit(incoming);
       },
-      () => {
-        setSyncState('offline');
-      },
+      () => setSyncState('offline'),
     );
     return unsubscribe;
   }, [syncCode, showBridge, onAttachAudit]);
@@ -79,19 +112,232 @@ export function LocalRepoPanel({
   };
 
   const syncCommand = `npx quantafeed-pqc-scan --sync ${syncCode}`;
+  const localCmd = 'npx quantafeed-pqc-scan --local';
+
+  // Build unified Findings rows (codeFindings + sshKeys) matching Code & keys.png
+  const rows: UnifiedCodeRow[] = [];
+  if (audit) {
+    for (const cf of audit.codeFindings) {
+      const tone = verdictToTone(cf.verdict);
+      const shortFile = cf.file.split('/').slice(-1)[0] ?? cf.file;
+      const type = friendlyCategory(cf.category);
+      const change = inferChangeTarget(cf.algorithm, cf.message);
+      rows.push({
+        id: cf.id,
+        file: `${shortFile}:${cf.line}`,
+        simpleLabel: `${type} (${shortFile})`,
+        now: cf.algorithm,
+        simpleNow: tone === 'bad' ? 'Older setting' : 'Interim setting',
+        changeTo: change,
+        simpleChangeTo: 'Quantum-safe',
+        type,
+        tone,
+        message: cf.message,
+        snippet: cf.snippet,
+        remediation: cf.remediation,
+      });
+    }
+    for (const k of audit.sshKeys) {
+      const isPrivate = k.source === 'private_unread';
+      const tone: SummaryTone = isPrivate ? 'unknown' : verdictToTone(k.verdict);
+      rows.push({
+        id: `ssh-${k.file}-${k.source}`,
+        file: k.file,
+        simpleLabel: isPrivate ? 'Private SSH key' : 'SSH config / key',
+        now: isPrivate ? 'private' : k.keyType,
+        simpleNow: isPrivate ? 'Private (never read)' : tone === 'bad' ? 'Older key' : 'Modern key',
+        changeTo: isPrivate || tone === 'good' ? '' : 'mlkem768x25519',
+        simpleChangeTo: isPrivate || tone === 'good' ? '' : 'Modern SSH',
+        type: 'SSH',
+        tone,
+        message: k.note,
+        remediation: k.remediation,
+      });
+    }
+  }
+
+  const toneOrder: Record<SummaryTone, number> = { bad: 0, warn: 1, unknown: 2, good: 3 };
+  const sortedRows = [...rows].sort((a, b) => toneOrder[a.tone] - toneOrder[b.tone]);
+  const outdatedCount = rows.filter((r) => r.tone === 'bad').length;
+  const unitTones = sortedRows.map((r) => r.tone);
+
+  // Findings by type breakdown bars
+  const typeCounts = new Map<string, number>();
+  for (const r of rows) {
+    const bucket = r.type === 'Terraform' ? 'Server config' : r.type;
+    typeCounts.set(bucket, (typeCounts.get(bucket) ?? 0) + 1);
+  }
+  const typeBars: SummaryBarRow[] = Array.from(typeCounts.entries()).map(([label, count]) => ({
+    key: label,
+    label,
+    pct: rows.length > 0 ? Math.round((count / rows.length) * 100) : 0,
+    tone: 'bad',
+  }));
+
+  const handleCopyLocal = async () => {
+    if (await copyToClipboard(localCmd)) {
+      setCliCopied(true);
+      window.setTimeout(() => setCliCopied(false), 1600);
+    }
+  };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-      {/* Seamless 3-Way Bridge (visible when no audit yet, or toggled to replace/attach another) */}
+    <div className="area-page-stack">
+      {audit && (
+        <>
+          <AreaSummaryCard
+            leftTitle={isSimple ? 'Code & key items to update' : 'Outdated findings'}
+            leftSubtitle={
+              isSimple
+                ? 'Settings and keys found in your own files.'
+                : 'Lines to change in your own code.'
+            }
+            metricNum={outdatedCount}
+            metricTotal={rows.length}
+            iconKind="code"
+            unitTones={unitTones}
+            rightTitle="Findings by type"
+            rightSubtitle="Share of all findings."
+            bars={typeBars}
+          />
+
+          <section className="qf-table-card" aria-label="Code and key findings">
+            <div className="qf-table-card-head">
+              <h2 className="qf-table-card-title">Findings</h2>
+              <div className="qf-table-card-meta no-print">
+                <span className="cell-muted mono">{audit.filesScanned} files scanned</span>
+                {!standalone && (
+                  <button
+                    type="button"
+                    className="qf-pill-btn sm"
+                    onClick={() => setShowBridge((v) => !v)}
+                  >
+                    {showBridge ? 'Hide attach options' : 'Attach repo / JSON'}
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {sortedRows.length === 0 ? (
+              <div className="clean-empty-state">
+                No outdated encryption configs or keys found across {audit.filesScanned} scanned files.
+              </div>
+            ) : (
+              <div className="table-scroll">
+                <table className="qf-clean-table">
+                  <thead>
+                    <tr>
+                      <th>{isSimple ? 'Item' : 'File'}</th>
+                      <th>Now</th>
+                      <th>{isSimple ? 'Upgrade to' : 'Change to'}</th>
+                      <th>Type</th>
+                      <th>Status</th>
+                      <th className="col-chevron" aria-label="Details" />
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {sortedRows.map((row) => {
+                      const isOpen = expandedId === row.id;
+                      return (
+                        <Fragment key={row.id}>
+                          <tr
+                            className={`qf-data-row${isOpen ? ' is-open' : ''}`}
+                            onClick={() => setExpandedId(isOpen ? null : row.id)}
+                          >
+                            <td>
+                              {isSimple ? (
+                                <div className="cell-primary-stack">
+                                  <span className="cell-strong">{row.simpleLabel}</span>
+                                  <span className="cell-sub mono">{row.file}</span>
+                                </div>
+                              ) : (
+                                <span className="cell-strong mono">{row.file}</span>
+                              )}
+                            </td>
+                            <td>
+                              <span className={`cell-algo tone-${row.tone}${isSimple ? '' : ' mono'}`}>
+                                {isSimple ? row.simpleNow : row.now}
+                              </span>
+                            </td>
+                            <td>
+                              {(isSimple ? row.simpleChangeTo : row.changeTo) ? (
+                                <span className={`cell-algo tone-good${isSimple ? '' : ' mono'}`}>
+                                  {isSimple ? row.simpleChangeTo : row.changeTo}
+                                </span>
+                              ) : (
+                                <span className="cell-muted">—</span>
+                              )}
+                            </td>
+                            <td className="cell-muted">{row.type}</td>
+                            <td>
+                              <span className={`qf-status-pill is-${row.tone}`}>
+                                {statusLabel(row.tone, isSimple)}
+                              </span>
+                            </td>
+                            <td className="col-chevron">
+                              <button
+                                type="button"
+                                className="row-chevron-btn"
+                                aria-expanded={isOpen}
+                                aria-label={`${isOpen ? 'Collapse' : 'Expand'} finding details for ${row.file}`}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setExpandedId(isOpen ? null : row.id);
+                                }}
+                              >
+                                {isOpen ? <ChevronDown size={14} strokeWidth={1.8} /> : <ChevronRight size={14} strokeWidth={1.8} />}
+                              </button>
+                            </td>
+                          </tr>
+
+                          {isOpen && (
+                            <tr className="wire-proof-row">
+                              <td colSpan={6}>
+                                <div className="wire-proof-drawer">
+                                  <p style={{ fontSize: 13, color: 'var(--ink-secondary)' }}>{row.message}</p>
+                                  {row.snippet && (
+                                    <pre className="code-snippet-box mono">{row.snippet}</pre>
+                                  )}
+                                  {row.remediation && <DiffBlock item={row.remediation} />}
+                                </div>
+                              </td>
+                            </tr>
+                          )}
+                        </Fragment>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+        </>
+      )}
+
+      {/* Dashed Scan-Your-Own-Laptop Banner (matches Code & keys.png) */}
+      <div className="laptop-cta-card no-print">
+        <div>
+          <div className="laptop-cta-title">Scan your own laptop</div>
+          <p className="laptop-cta-sub">Runs locally. Keys never leave your machine.</p>
+        </div>
+        <div className="laptop-cta-right">
+          <code className="laptop-cmd-box mono">{localCmd}</code>
+          <button type="button" className="qf-pill-btn" onClick={() => void handleCopyLocal()}>
+            {cliCopied ? <Check size={12} strokeWidth={2} /> : null}
+            <span>{cliCopied ? 'Copied' : 'Copy'}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* 3-Way Attach Bridge (visible when no audit yet, or toggled open) */}
       {showBridge && (
         <div className="bridge-grid no-print">
-          {/* Way A: Drag & Drop JSON (100% browser local) */}
           <div className="bridge-card">
             <div className="bridge-step-num">OPTION A · 100% IN-BROWSER</div>
             <div className="bridge-card-title">Drop quantafeed-report.json</div>
             <p className="bridge-card-desc">
-              Run <span className="mono">npx quantafeed-pqc-scan</span> offline, then drop the JSON file
-              anywhere in this window. Merged locally in your browser — zero bytes uploaded.
+              Run <span className="mono">npx quantafeed-pqc-scan</span> offline, then drop the JSON
+              file anywhere in this window. Zero bytes uploaded.
             </p>
             <div
               className="dropzone-box"
@@ -102,34 +348,22 @@ export function LocalRepoPanel({
                 if (e.key === 'Enter' || e.key === ' ') onTriggerFileImport();
               }}
             >
-              <Upload size={18} strokeWidth={1.6} style={{ color: 'var(--accent)', marginBottom: 4 }} />
+              <Upload size={17} strokeWidth={1.7} style={{ color: 'var(--brand-coral)', marginBottom: 4 }} />
               <div style={{ fontSize: 12.5, fontWeight: 500 }}>Click to import JSON</div>
               <div className="mono" style={{ fontSize: 11, color: 'var(--ink-muted)' }}>
                 quantafeed-report.json
               </div>
             </div>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
-              <code className="mono" style={{ fontSize: 11, color: 'var(--ink-secondary)' }}>
-                npx quantafeed-pqc-scan --json --out quantafeed-report.json
-              </code>
-              <CopyButton
-                text="npx quantafeed-pqc-scan --json --out quantafeed-report.json"
-                label="Copy"
-                className="btn btn-xs"
-              />
-            </div>
           </div>
 
-          {/* Way B: Live Ephemeral CLI Sync */}
           <div className="bridge-card">
             <div className="bridge-step-num">OPTION B · LIVE EPHEMERAL SYNC</div>
-            <div className="bridge-card-title">Stream from Terminal via SSE</div>
+            <div className="bridge-card-title">Stream from terminal</div>
             <p className="bridge-card-desc">
-              Push metadata-only findings directly into this open tab. CLI displays a Pre-Upload
-              Privacy Manifest before sending; 30-min memory TTL, zero disk persistence.
+              Push metadata-only findings into this open tab. Private keys are never read or sent.
             </p>
             <div className="repro-bar" style={{ padding: '7px 10px' }}>
-              <code className="repro-cmd" style={{ fontSize: 12 }}>
+              <code className="repro-cmd" style={{ fontSize: 11.5 }}>
                 {syncCommand}
               </code>
               <CopyButton text={syncCommand} label="Copy" className="btn btn-xs" />
@@ -140,10 +374,10 @@ export function LocalRepoPanel({
                 {syncState === 'received' && <span className="sync-dot" />}
                 <span>
                   {syncState === 'listening'
-                    ? `Listening on session ${syncCode}`
+                    ? `Listening on ${syncCode}`
                     : syncState === 'received'
                       ? 'Synced from CLI'
-                      : 'Start local API for live sync'}
+                      : 'CLI sync ready'}
                 </span>
               </div>
               <button
@@ -157,13 +391,11 @@ export function LocalRepoPanel({
             </div>
           </div>
 
-          {/* Way C: Public GitHub Repo Attach */}
           <div className="bridge-card">
-            <div className="bridge-step-num">OPTION C · ZERO-INSTALL REPO SCAN</div>
-            <div className="bridge-card-title">Attach Public GitHub Repo</div>
+            <div className="bridge-step-num">OPTION C · PUBLIC GITHUB REPO</div>
+            <div className="bridge-card-title">Scan a public repository</div>
             <p className="bridge-card-desc">
-              Audit Nginx, Caddy, Terraform, Kubernetes, WireGuard, JWTs, Dockerfiles, and crypto
-              dependencies directly from a public repository tarball.
+              Check Nginx, Caddy, Terraform, WireGuard, JWTs, and crypto configs from a public repo.
             </p>
             <form onSubmit={handleRepoSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               <input
@@ -171,271 +403,21 @@ export function LocalRepoPanel({
                 className="text-input mono"
                 value={repoInput}
                 onChange={(e) => setRepoInput(e.target.value)}
-                placeholder="owner/repo or github.com/owner/repo"
+                placeholder="owner/repo"
                 aria-label="Public GitHub repository"
               />
               <button
                 type="submit"
-                className="btn btn-primary btn-sm"
+                className="qf-btn-white"
                 disabled={repoLoading || !repoInput.trim()}
               >
-                <FolderGit2 size={14} strokeWidth={1.6} />
-                <span>{repoLoading ? 'Scanning Tarball…' : 'Scan & Attach Repo'}</span>
+                <FolderGit2 size={13} strokeWidth={1.7} />
+                <span>{repoLoading ? 'Scanning…' : 'Scan & attach repo'}</span>
               </button>
             </form>
-            {repoError && (
-              <div style={{ fontSize: 12, color: 'var(--status-exposed-fg)' }}>{repoError}</div>
-            )}
+            {repoError && <div style={{ fontSize: 12, color: 'var(--status-exposed-fg)' }}>{repoError}</div>}
           </div>
         </div>
-      )}
-
-      {/* Loaded Layer 2 Audit Results */}
-      {audit && (
-        <>
-          <div className="privacy-bar">
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-              <ShieldCheck size={15} strokeWidth={1.8} />
-              <span>{audit.privacyGuarantee}</span>
-              <span className="meta-pill">SOURCE: {audit.source.toUpperCase()}</span>
-              <span className="meta-pill">TARGET: {audit.targetLabel}</span>
-              <span className="meta-pill">{audit.filesScanned} FILES SCANNED</span>
-            </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <VerdictBadge verdict={audit.verdict} />
-              {!standalone && (
-                <button
-                  type="button"
-                  className="btn btn-xs no-print"
-                  onClick={() => setShowBridge((v) => !v)}
-                >
-                  {showBridge ? 'Hide Bridge' : 'Replace / Attach Another'}
-                </button>
-              )}
-            </div>
-          </div>
-
-          {audit.partial && (
-            <div className="port25-notice" role="status">
-              <strong>Partial Repository Scan:</strong>{' '}
-              <span>
-                {audit.truncatedReason ??
-                  `Stopped after ${audit.filesScanned} files due to scan limits; run \`npx quantafeed-pqc-scan\` locally for full coverage.`}
-              </span>
-            </div>
-          )}
-
-          {/* 1. Local Toolchain PQC Support Matrix */}
-          {audit.tools.length > 0 && (
-            <section className="panel">
-              <div className="panel-header">
-                <div className="panel-title">
-                  <Wrench size={14} strokeWidth={1.6} />
-                  <span>Local Toolchain PQC Support Matrix</span>
-                  <span className="meta-pill">{audit.tools.length} tools</span>
-                </div>
-              </div>
-              <div className="table-scroll">
-                <table className="metro-table">
-                  <thead>
-                    <tr>
-                      <th>Tool</th>
-                      <th>Installed</th>
-                      <th>Min PQC Version</th>
-                      <th>Verdict</th>
-                      <th>Notes / Upgrade</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {audit.tools.map((t) => (
-                      <tr key={t.tool}>
-                        <td className="mono" style={{ fontWeight: 600 }}>
-                          {t.tool}
-                        </td>
-                        <td className="mono">
-                          {t.installed ? t.version ?? 'installed' : 'not installed'}
-                          {t.tlsBackend && (
-                            <div style={{ fontSize: 11, color: 'var(--ink-muted)' }}>
-                              {t.tlsBackend}
-                            </div>
-                          )}
-                        </td>
-                        <td className="mono" style={{ color: 'var(--ink-secondary)' }}>
-                          {t.minPqcVersion}
-                        </td>
-                        <td>
-                          <VerdictBadge verdict={t.verdict} />
-                        </td>
-                        <td>
-                          <div style={{ fontSize: 12.5, color: 'var(--ink-secondary)' }}>
-                            {t.note}
-                          </div>
-                          {t.upgradeCommand && (
-                            <div
-                              style={{
-                                marginTop: 6,
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: 6,
-                                padding: '2px 7px',
-                                background: 'var(--bg-code)',
-                                border: '1px solid var(--border-hairline)',
-                                borderRadius: 3,
-                              }}
-                            >
-                              <Terminal size={11} style={{ color: 'var(--ink-muted)' }} />
-                              <code className="mono" style={{ fontSize: 11.5 }}>
-                                {t.upgradeCommand}
-                              </code>
-                              <CopyButton
-                                text={t.upgradeCommand}
-                                label="Copy"
-                                className="btn btn-xs btn-ghost"
-                              />
-                            </div>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </section>
-          )}
-
-          {/* 2. ~/.ssh Public Key & Config Audit */}
-          {audit.sshKeys.length > 0 && (
-            <section className="panel">
-              <div className="panel-header">
-                <div className="panel-title">
-                  <KeyRound size={14} strokeWidth={1.6} />
-                  <span>SSH Public Key &amp; Config Inventory</span>
-                  <span className="meta-pill">{audit.sshKeys.length} entries</span>
-                </div>
-                <span style={{ fontSize: 12, color: 'var(--ink-muted)' }}>
-                  Private key files are never opened or read
-                </span>
-              </div>
-              <div className="table-scroll">
-                <table className="metro-table">
-                  <thead>
-                    <tr>
-                      <th>File / Entry</th>
-                      <th>Source</th>
-                      <th>Key Type</th>
-                      <th>Verdict</th>
-                      <th>Guidance</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {audit.sshKeys.map((k, idx) => (
-                      <tr key={`${k.file}-${idx}`}>
-                        <td>
-                          <div className="mono" style={{ fontWeight: 500 }}>
-                            {k.file}
-                          </div>
-                          {k.comment && (
-                            <div className="mono" style={{ fontSize: 11, color: 'var(--ink-muted)' }}>
-                              {k.comment}
-                            </div>
-                          )}
-                        </td>
-                        <td>
-                          <span className="meta-pill">
-                            {k.source === 'private_unread' && (
-                              <Lock size={10} strokeWidth={1.8} />
-                            )}
-                            <span>{k.source}</span>
-                          </span>
-                        </td>
-                        <td className="mono" style={{ fontSize: 12 }}>
-                          {k.keyType}
-                          {k.bits ? ` (${k.bits}-bit)` : ''}
-                        </td>
-                        <td>
-                          <VerdictBadge verdict={k.verdict} />
-                        </td>
-                        <td style={{ fontSize: 12.5, color: 'var(--ink-secondary)' }}>
-                          {k.note}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </section>
-          )}
-
-          {/* 3. Code & Infrastructure Findings */}
-          <section className="panel">
-            <div className="panel-header">
-              <div className="panel-title">
-                <FileCode2 size={14} strokeWidth={1.6} />
-                <span>Codebase &amp; Infrastructure Findings</span>
-                <span className="meta-pill">{audit.codeFindings.length} findings</span>
-              </div>
-            </div>
-            {audit.codeFindings.length === 0 ? (
-              <div className="empty-state">
-                No classical 256-bit ECC, legacy TLS, WireGuard PSK, or weak crypto configs detected
-                across {audit.filesScanned} scanned files.
-              </div>
-            ) : (
-              <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-                {audit.codeFindings.map((cf) => (
-                  <div
-                    key={cf.id}
-                    style={{
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: 8,
-                      paddingBottom: 14,
-                      borderBottom: '1px solid var(--border-hairline)',
-                    }}
-                  >
-                    <div
-                      style={{
-                        display: 'flex',
-                        flexWrap: 'wrap',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: 8,
-                      }}
-                    >
-                      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 7 }}>
-                        <VerdictBadge verdict={cf.verdict} />
-                        <span className="meta-pill">{cf.category.toUpperCase()}</span>
-                        <span className="mono" style={{ fontWeight: 600, fontSize: 13 }}>
-                          {cf.file}:{cf.line}
-                        </span>
-                        <span className="meta-pill">{cf.algorithm}</span>
-                      </div>
-                      <ClockBadge clock={cf.clock} />
-                    </div>
-                    <p style={{ fontSize: 13, color: 'var(--ink-secondary)' }}>{cf.message}</p>
-                    {cf.snippet && (
-                      <pre
-                        className="mono"
-                        style={{
-                          margin: 0,
-                          padding: '7px 11px',
-                          background: 'var(--bg-code)',
-                          border: '1px solid var(--border-hairline)',
-                          borderRadius: 4,
-                          fontSize: 12,
-                          overflowX: 'auto',
-                        }}
-                      >
-                        {cf.snippet}
-                      </pre>
-                    )}
-                    <DiffBlock item={cf.remediation} />
-                  </div>
-                ))}
-              </div>
-            )}
-          </section>
-        </>
       )}
     </div>
   );

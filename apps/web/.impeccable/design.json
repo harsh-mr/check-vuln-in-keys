@@ -1,56 +1,50 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-04T14:54:00.000Z",
+  "generatedAt": "2026-12-04T15:44:00.000Z",
   "title": "Design System: QuantaFeed",
   "extensions": {
     "colorMeta": {
-      "primary-action": {
+      "brand-coral": {
         "role": "primary",
-        "displayName": "Pure White Action",
-        "canonical": "#FFFFFF",
-        "tonalRamp": ["#1C1D20", "#383A40", "#5A5D66", "#7D808C", "#A4A7B2", "#C9CBD4", "#E6E6EB", "#FFFFFF"]
+        "displayName": "QuantaFeed Coral",
+        "canonical": "#F05A4E",
+        "tonalRamp": ["#3B1210", "#6B1F1B", "#9E2E27", "#CB3B30", "#E04A3E", "#F05A4E", "#F87D73", "#FDECEB"]
       },
       "carbon-ground": {
         "role": "neutral",
-        "displayName": "Matte Carbon Ground",
-        "canonical": "#141416",
-        "tonalRamp": ["#09090B", "#111214", "#141416", "#18191C", "#1D1E21", "#232428", "#2B2C32", "#3A3B44"]
+        "displayName": "Deep Carbon Ground",
+        "canonical": "#0E0E10",
+        "tonalRamp": ["#09090B", "#0E0E10", "#131316", "#161619", "#1D1E22", "#23242A", "#32343D", "#4A4D59"]
       },
-      "carbon-chassis": {
+      "carbon-surface": {
         "role": "neutral",
-        "displayName": "Instrument Chassis",
-        "canonical": "#1D1E21",
-        "tonalRamp": ["#111214", "#141416", "#18191C", "#1D1E21", "#232428", "#27282D", "#32333B", "#454752"]
-      },
-      "obsidian-bar": {
-        "role": "neutral",
-        "displayName": "Obsidian CTA Bar",
-        "canonical": "#000000",
-        "tonalRamp": ["#000000", "#0B0B0D", "#141416", "#1D1E21", "#2B2C32", "#4A4C56", "#848594", "#F4F4F6"]
+        "displayName": "Instrument Surface",
+        "canonical": "#161619",
+        "tonalRamp": ["#0E0E10", "#131316", "#161619", "#191A1E", "#1D1E22", "#222329", "#32343D", "#484B58"]
       },
       "ink-primary": {
         "role": "neutral",
-        "displayName": "Luminous Ink",
-        "canonical": "#F4F4F6",
-        "tonalRamp": ["#1D1E21", "#3A3B44", "#5F6170", "#848594", "#A6A7B2", "#CACBD4", "#E4E4EA", "#F4F4F6"]
+        "displayName": "Crisp Ink",
+        "canonical": "#F3F3F6",
+        "tonalRamp": ["#1D1E22", "#32343D", "#585B68", "#767885", "#A2A4B0", "#C8CAD4", "#E2E3EA", "#F3F3F6"]
       },
       "signal-safe": {
         "role": "semantic",
         "displayName": "Quantum-Safe Emerald",
-        "canonical": "#10B981",
-        "tonalRamp": ["#062B20", "#084D38", "#0B7A4B", "#0E9F6E", "#10B981", "#34D399", "#6EE7B7", "#D1FAE5"]
+        "canonical": "#22C58B",
+        "tonalRamp": ["#062B20", "#084D38", "#0C8A5A", "#15A973", "#22C58B", "#4DD8A7", "#8AE7C6", "#D9F9EC"]
       },
       "signal-interim": {
         "role": "semantic",
         "displayName": "Interim Amber",
-        "canonical": "#F59E0B",
-        "tonalRamp": ["#331D04", "#5C3506", "#8A4F08", "#B46909", "#D97706", "#F59E0B", "#FBBF24", "#FEF3C7"]
+        "canonical": "#F5B73B",
+        "tonalRamp": ["#331D04", "#5C3506", "#8A4F08", "#B87708", "#DC971D", "#F5B73B", "#F9CD6E", "#FEF4DA"]
       },
       "signal-exposed": {
         "role": "semantic",
-        "displayName": "Needs-Upgrade Crimson",
-        "canonical": "#EF4444",
-        "tonalRamp": ["#360B0D", "#661418", "#991B1B", "#C42029", "#DC2626", "#EF4444", "#F87171", "#FEE2E2"]
+        "displayName": "Exposed Coral",
+        "canonical": "#F05A4E",
+        "tonalRamp": ["#360B0D", "#661418", "#9E2E27", "#CF342B", "#E04A3E", "#F05A4E", "#F87D73", "#FDEEEE"]
       }
     },
     "typographyMeta": {

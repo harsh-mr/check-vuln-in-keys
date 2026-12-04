@@ -265,7 +265,7 @@ export function NsaAdvisoryGuide({
           </div>
           <p className="home-rail-note">
             {isSimple
-              ? `Nothing is broken today — the first government milestone starts Jan 1, 2027 (${daysRemaining} days away), with full transition through 2035.`
+              ? `Nothing is broken today — upgrades start Jan 1, 2027 (${daysRemaining} days) through 2035.`
               : `${daysRemaining} days to Jan 1, 2027 CNSA 2.0 acquisitions milestone (2027–2035 transition · NSA PP-26-4956).`}
           </p>
           {onOpenGuide && (
