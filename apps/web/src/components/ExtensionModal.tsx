@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Award, Bookmark, Puzzle, ShieldCheck, X } from 'lucide-react';
+import { Award, Bookmark, Download, ExternalLink, Puzzle, ShieldCheck, X } from 'lucide-react';
 import { buildBadgeHtml, buildBadgeMarkdown } from '../lib/exporters';
 import { CopyButton } from './VerdictBadge';
 
@@ -17,7 +17,8 @@ export function ExtensionModal({ open, defaultDomain, onClose }: ExtensionModalP
     if (defaultDomain) setBadgeDomain(defaultDomain);
   }, [defaultDomain]);
 
-  const origin = typeof window !== 'undefined' ? window.location.origin : 'http://localhost:5173';
+  const origin =
+    typeof window !== 'undefined' ? window.location.origin : 'https://www.quantafeed.com';
   const bookmarkletHref = `javascript:(function(){window.open('${origin}/?domain='+encodeURIComponent(location.hostname),'_blank','noopener');})();`;
 
   // Assign javascript: URL via DOM ref to avoid React's unsafe URL warning while providing a real draggable bookmarklet.
@@ -99,13 +100,36 @@ export function ExtensionModal({ open, defaultDomain, onClose }: ExtensionModalP
                 <Puzzle size={14} strokeWidth={1.7} />
                 <span>2. Chrome / Brave / Arc / Edge Extension (Manifest V3)</span>
               </div>
-              <span className="meta-pill">packages/extension</span>
+              <span className="meta-pill">CHECK-ON-CLICK DEFAULT</span>
             </div>
             <p style={{ fontSize: 12.5, color: 'var(--ink-secondary)' }}>
-              Displays real-time toolbar PQC badges while browsing and exposes{' '}
-              <strong>every background third-party server</strong> the active page communicates with
-              (hostnames only — never URLs, paths, or cookies).
+              Click the toolbar icon on any tab to inspect its TLS 1.3 ML-KEM handshake and X-Ray{' '}
+              <strong>every background third-party server</strong> the page talks to (hostnames
+              only — never URLs, paths, or cookies). Zero background network calls unless you enable{' '}
+              <em>Auto-check while browsing</em> in Settings.
             </p>
+
+            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+              <a
+                href="/quantafeed-extension.zip"
+                download="quantafeed-extension.zip"
+                className="btn btn-primary btn-sm"
+                style={{ textDecoration: 'none' }}
+              >
+                <Download size={13} strokeWidth={1.8} />
+                <span>Download Extension (.zip)</span>
+              </a>
+              <a
+                href="https://github.com/harsh-mr/check-vuln-in-keys/tree/main/packages/extension"
+                target="_blank"
+                rel="noreferrer"
+                className="btn btn-xs"
+                style={{ textDecoration: 'none' }}
+              >
+                <span>View Source</span>
+                <ExternalLink size={11} strokeWidth={1.7} />
+              </a>
+            </div>
 
             {/* Visual Preview of Toolbar Badges */}
             <div className="ext-preview-bar">
@@ -140,18 +164,21 @@ export function ExtensionModal({ open, defaultDomain, onClose }: ExtensionModalP
               }}
             >
               <li>
+                Click <strong>Download Extension (.zip)</strong> above and unzip the{' '}
+                <code className="mono">quantafeed-extension</code> folder.
+              </li>
+              <li>
                 Open <code className="mono">chrome://extensions</code> (or{' '}
                 <code className="mono">brave://extensions</code> /{' '}
-                <code className="mono">edge://extensions</code>) and enable{' '}
-                <strong>Developer mode</strong>.
+                <code className="mono">edge://extensions</code>), enable{' '}
+                <strong>Developer mode</strong>, click <strong>Load unpacked</strong>, and select
+                the unzipped folder.
               </li>
               <li>
-                Click <strong>Load unpacked</strong> and select the{' '}
-                <code className="mono">packages/extension</code> folder from this repository.
-              </li>
-              <li>
-                Pin <strong>quantafeed</strong> to your toolbar — toggle <em>Check on click only</em>{' '}
-                or customize your local API URL anytime inside the popup settings.
+                Pin <strong>quantafeed</strong> to your toolbar and click it on any website to see
+                its live lock + background servers (or click <em>Open Full Company Report →</em>).
+                You can also point Settings to a local <code className="mono">npx quantafeed --ui</code>{' '}
+                scanner.
               </li>
             </ol>
           </section>

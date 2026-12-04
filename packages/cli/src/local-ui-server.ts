@@ -43,6 +43,7 @@ const MIME_TYPES: Record<string, string> = {
   '.md': 'text/markdown; charset=utf-8',
   '.xml': 'application/xml; charset=utf-8',
   '.webmanifest': 'application/manifest+json; charset=utf-8',
+  '.zip': 'application/zip',
   '.map': 'application/json; charset=utf-8',
 };
 

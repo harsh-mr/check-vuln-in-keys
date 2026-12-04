@@ -37,6 +37,7 @@ function isPqcSafe(verdict) {
 
 const els = {
   refreshBtn: document.getElementById('refreshBtn'),
+  loadingState: document.getElementById('loadingState'),
   unsupportedState: document.getElementById('unsupportedState'),
   offlineState: document.getElementById('offlineState'),
   offlineHost: document.getElementById('offlineHost'),
@@ -70,6 +71,7 @@ let currentApexDomain = '';
 let currentWebBase = 'https://www.quantafeed.com';
 
 function hideAllSections() {
+  els.loadingState.classList.add('hidden');
   els.unsupportedState.classList.add('hidden');
   els.offlineState.classList.add('hidden');
   els.primaryCard.classList.add('hidden');
@@ -108,7 +110,8 @@ function renderPrimary(host, result) {
 
 function renderXrayEmpty() {
   els.xrayCount.textContent = '0';
-  els.xraySummaryRow.textContent = 'No third-party background hosts observed yet on this tab.';
+  els.xraySummaryRow.textContent =
+    'No background servers captured yet on this tab — reload the page once to capture every third-party host.';
   els.xrayMeterFill.style.width = '0%';
   els.xrayList.innerHTML = '';
   els.xrayCard.classList.remove('hidden');
@@ -159,9 +162,11 @@ function renderXrayResults(results) {
 
 async function loadPopup(forceRefresh = false) {
   hideAllSections();
+  els.loadingState.classList.remove('hidden');
   const res = await chrome.runtime.sendMessage({
     type: forceRefresh ? 'REFRESH_TAB' : 'GET_TAB_STATE',
   });
+  els.loadingState.classList.add('hidden');
 
   if (!res || !res.ok) {
     els.offlineHost.textContent = 'Extension Error';

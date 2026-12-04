@@ -423,15 +423,21 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       }
 
       if (msg.type === 'UPDATE_SETTINGS') {
+        const sanitizeHttpUrl = (raw, fallback) => {
+          if (typeof raw !== 'string' || !raw.trim()) return fallback;
+          try {
+            const parsed = new URL(raw.trim());
+            if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return fallback;
+            return parsed.origin + parsed.pathname.replace(/\/+$/, '');
+          } catch {
+            return fallback;
+          }
+        };
         const next = {
           autoCheck:
             typeof msg.autoCheck === 'boolean' ? msg.autoCheck : settings.autoCheck,
-          apiBase: msg.apiBase
-            ? String(msg.apiBase).trim().replace(/\/+$/, '')
-            : settings.apiBase,
-          webBase: msg.webBase
-            ? String(msg.webBase).trim().replace(/\/+$/, '')
-            : settings.webBase,
+          apiBase: sanitizeHttpUrl(msg.apiBase, settings.apiBase),
+          webBase: sanitizeHttpUrl(msg.webBase, settings.webBase),
         };
         await chrome.storage.local.set(next);
 

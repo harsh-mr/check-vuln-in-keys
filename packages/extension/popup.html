@@ -36,6 +36,17 @@
       </header>
 
       <main class="popup-main">
+        <!-- Initial Probing / Loading State (eliminates blank popup flash) -->
+        <section id="loadingState" class="card">
+          <div class="loading-row">
+            <span class="spinner" aria-hidden="true"></span>
+            <div>
+              <div class="kicker">INSPECTING ACTIVE TAB</div>
+              <div class="verdict-title" style="margin-bottom: 0;">Checking TLS 1.3 ML-KEM handshake…</div>
+            </div>
+          </div>
+        </section>
+
         <!-- Unsupported / Non-HTTP Tab State -->
         <section id="unsupportedState" class="card hidden">
           <div class="kicker">ACTIVE TAB</div>
@@ -120,10 +131,10 @@
             <span>
               <strong>Auto-check while browsing</strong>
               <span id="autoCheckHint" class="sub-hint">
-                Uncheck for "Check on click only" mode
+                Check on click only — zero background probes
               </span>
             </span>
-            <input id="autoCheckInput" type="checkbox" checked />
+            <input id="autoCheckInput" type="checkbox" />
           </label>
 
           <label class="field-row">
