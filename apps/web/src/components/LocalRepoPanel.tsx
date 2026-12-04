@@ -14,7 +14,7 @@ import {
   subscribeSyncStream,
 } from '../lib/api';
 import { useAudience } from '../lib/audience';
-import { copyToClipboard } from '../lib/exporters';
+import { buildLocalAuditAgentPrompt, copyToClipboard } from '../lib/exporters';
 import { statusLabel, verdictToTone } from '../lib/scan-model';
 import { AreaSummaryCard, type SummaryBarRow, type SummaryTone } from './AreaSummaryCard';
 import { DiffBlock } from './DiffBlock';
@@ -112,7 +112,7 @@ export function LocalRepoPanel({
   };
 
   const syncCommand = `npx quantafeed-pqc-scan --sync ${syncCode}`;
-  const localCmd = 'npx quantafeed-pqc-scan --local';
+  const localCmd = 'npx quantafeed-pqc-scan';
 
   // Build unified Findings rows (codeFindings + sshKeys) matching Code & keys.png
   const rows: UnifiedCodeRow[] = [];
@@ -206,6 +206,14 @@ export function LocalRepoPanel({
               <h2 className="qf-table-card-title">Findings</h2>
               <div className="qf-table-card-meta no-print">
                 <span className="cell-muted mono">{audit.filesScanned} files scanned</span>
+                {sortedRows.length > 0 && (
+                  <CopyButton
+                    text={buildLocalAuditAgentPrompt(audit)}
+                    label="Copy AI prompt"
+                    copiedLabel="Copied prompt"
+                    className="qf-pill-btn sm strong"
+                  />
+                )}
                 {!standalone && (
                   <button
                     type="button"
@@ -298,7 +306,9 @@ export function LocalRepoPanel({
                                   {row.snippet && (
                                     <pre className="code-snippet-box mono">{row.snippet}</pre>
                                   )}
-                                  {row.remediation && <DiffBlock item={row.remediation} />}
+                                  {row.remediation && (
+                                    <DiffBlock item={row.remediation} domain={audit.targetLabel} />
+                                  )}
                                 </div>
                               </td>
                             </tr>

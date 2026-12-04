@@ -121,7 +121,7 @@ export function GithubUserView({ loading, username, result, error }: GithubUserV
       {uniqueRemediations.length > 0 ? (
         <div className="remediation-list">
           {uniqueRemediations.map((rem) => (
-            <DiffBlock key={rem.id} item={rem} />
+            <DiffBlock key={rem.id} item={rem} domain={`@${result.username}`} />
           ))}
         </div>
       ) : (

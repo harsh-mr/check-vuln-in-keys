@@ -396,7 +396,7 @@ export function FixPlanView({
                             </span>
                             <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                               <CopyButton
-                                text={buildSingleFindingAgentPrompt(domain, primary)}
+                                text={buildSingleFindingAgentPrompt(domain, primary, item.items, item.simpleTargets)}
                                 label="Copy for Agent"
                                 className="btn btn-xs diff-copy-btn"
                               />

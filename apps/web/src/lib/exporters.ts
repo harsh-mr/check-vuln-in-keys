@@ -73,23 +73,63 @@ export function buildAgentFixPrompt(
   const exposedEndpoints = allEndpoints.filter(
     (e) => e.verdict === 'PP_26_4956_EXPOSED' || e.verdict === 'CNSA_1_INTERIM',
   );
+  const tls12FallbackHosts = allEndpoints.filter(
+    (e) => isPqcProtected(e.verdict) && e.wire?.tls12Supported,
+  );
   const exposedVendors = report.saasVendors.filter(
     (v) => v.verdict === 'PP_26_4956_EXPOSED',
   );
   const mergedLocal = localAudit ?? report.localAudit ?? null;
 
+  const weakDkim = report.emailDns.dkim.filter(
+    (k) => k.verdict === 'PP_26_4956_EXPOSED' || k.verdict === 'CNSA_1_INTERIM',
+  );
+  const dnssecExposed =
+    !report.emailDns.dnssec.enabled ||
+    report.emailDns.dnssec.verdict === 'PP_26_4956_EXPOSED';
+  const dnssecPrimaryAlg = report.emailDns.dnssec.algorithms[0];
+  const mtaStsNeedsWork = report.emailDns.mtaSts.mode !== 'enforce';
+  const emailNeedsWork = dnssecExposed || mtaStsNeedsWork || weakDkim.length > 0;
+
+  const outdatedTools =
+    mergedLocal?.tools.filter(
+      (t) => t.installed && (t.verdict === 'PP_26_4956_EXPOSED' || t.verdict === 'CNSA_1_INTERIM'),
+    ) ?? [];
+  const exposedSshKeys =
+    mergedLocal?.sshKeys.filter(
+      (k) =>
+        k.source !== 'private_unread' &&
+        (k.verdict === 'PP_26_4956_EXPOSED' || k.verdict === 'CNSA_1_INTERIM'),
+    ) ?? [];
+
+  const allWebProtected =
+    allEndpoints.length > 0 && exposedEndpoints.length === 0 && isPqcProtected(report.apex.verdict);
+
   const lines: string[] = [
-    `# Post-Quantum Cryptography Upgrade Task — ${report.domain}`,
-    '',
-    `You are helping upgrade **${report.domain}** toward **IETF RFC 10024** hybrid Post-Quantum TLS 1.3 (\`X25519MLKEM768\`) and **NSA Advisory PP-26-4956 (Dec 2, 2026)** readiness without breaking existing users or legacy clients.`,
-    '',
-    `## Current QuantaFeed Audit Snapshot`,
-    `- **Quantum Safety Score:** ${score.verified ? `${score.score}/100 (Grade ${score.grade})` : 'Unverified'} → Target: **Grade A / A+ (90+)**`,
-    `- **Front Door (${report.apex.host}):** ${report.apex.wire?.negotiatedGroup ? `${report.apex.wire.negotiatedGroup.name} (${report.apex.wire.negotiatedGroup.hex})` : report.apex.verdict}${report.cdnIllusion.cdnDetected ? ` via ${report.cdnIllusion.cdnDetected}` : ''}`,
-    `- **TLS 1.2 Fallback Allowed:** ${report.apex.wire?.tls12Supported ? 'Yes (keep only if legacy clients require it, otherwise plan phase-out)' : 'No (TLS 1.3 enforced)'}`,
-    `- **Email & DNS:** DNSSEC ${report.emailDns.dnssec.enabled ? 'enabled' : 'unsigned'} · MTA-STS ${report.emailDns.mtaSts.mode ?? 'missing'} · ${report.emailDns.dkim.length} DKIM selector(s)`,
+    `# Post-Quantum Cryptography ${allWebProtected ? 'Hardening' : 'Upgrade'} Task — ${report.domain}`,
     '',
   ];
+
+  if (report.mode === 'demo') {
+    lines.push(
+      `> Note: Generated from the QuantaFeed offline sample report (\`${report.domain}\`). Replace \`${report.domain}\` with your real domain if using this as a template.`,
+      '',
+    );
+  }
+
+  lines.push(
+    allWebProtected
+      ? `All checked web endpoints on **${report.domain}** already negotiate post-quantum TLS 1.3 (\`X25519MLKEM768\` / \`MLKEM1024\`). You are helping close the remaining email, DNS, protocol-hardening, or local/code findings under **NSA Advisory PP-26-4956 (Dec 2, 2026)** without breaking existing users or legacy clients.`
+      : `You are helping upgrade **${report.domain}** toward **IETF RFC 10024** hybrid Post-Quantum TLS 1.3 (\`X25519MLKEM768\`) and **NSA Advisory PP-26-4956 (Dec 2, 2026)** readiness without breaking existing users or legacy clients.`,
+    '',
+    `## Current QuantaFeed Audit Snapshot`,
+    `- **Quantum Safety Score:** ${score.verified ? `${score.score}/100 (Grade ${score.grade})` : 'Unverified'}${score.verified && score.score < 90 ? ' → Target: **Grade A / A+ (90+)**' : ''}`,
+    `- **Front Door (${report.apex.host}):** ${report.apex.wire?.negotiatedGroup ? `${report.apex.wire.negotiatedGroup.name} (${report.apex.wire.negotiatedGroup.hex})` : report.apex.verdict}${report.cdnIllusion.cdnDetected ? ` via ${report.cdnIllusion.cdnDetected}` : ''}`,
+    `- **Web Endpoints:** ${allEndpoints.filter((e) => isPqcProtected(e.verdict)).length}/${allEndpoints.length} quantum-safe (${exposedEndpoints.length} needing upgrade)`,
+    `- **TLS 1.2 Fallback:** ${report.apex.wire?.tls12Supported ? 'Allowed (keep only if legacy clients require it, otherwise plan phase-out)' : 'Disabled (TLS 1.3 enforced)'}`,
+    `- **Email & DNS:** DNSSEC ${report.emailDns.dnssec.enabled ? (dnssecPrimaryAlg ? `signed (${dnssecPrimaryAlg.name}, Alg ${dnssecPrimaryAlg.id})` : 'signed') : 'unsigned'} · MTA-STS ${report.emailDns.mtaSts.mode ?? 'missing'} · ${report.emailDns.dkim.length} DKIM selector(s)${weakDkim.length > 0 ? ` (${weakDkim.length} needing rotation)` : ''}`,
+    '',
+  );
 
   if (exposedEndpoints.length > 0) {
     lines.push(`## Exposed Web Endpoints / Subdomains (${exposedEndpoints.length})`);
@@ -102,12 +142,62 @@ export function buildAgentFixPrompt(
       );
     }
     lines.push('');
+  } else if (tls12FallbackHosts.length > 0) {
+    lines.push(`## Optional TLS 1.2 Fallback Phase-Out (${tls12FallbackHosts.length} already-PQC hosts)`);
+    lines.push(
+      `- Hosts still accepting TLS 1.2 alongside quantum-safe TLS 1.3: ${tls12FallbackHosts.slice(0, 8).map((e) => `\`${e.host}\``).join(', ')}`,
+      '',
+    );
+  }
+
+  if (emailNeedsWork) {
+    lines.push(`## Email & DNS Findings`);
+    for (const dk of weakDkim) {
+      lines.push(
+        `- **DKIM \`${dk.recordName}\`** — ${dk.keyType}${dk.keyBits ? ` ${dk.keyBits}-bit` : ''} (${dk.verdict === 'PP_26_4956_EXPOSED' ? 'rotate to RSA >= 2048-bit / 3072-bit' : 'interim — plan ML-DSA when mail providers support it'})`,
+      );
+    }
+    if (!report.emailDns.dnssec.enabled) {
+      lines.push(
+        `- **DNSSEC (\`${report.domain}\`)** — unsigned; enable DNSSEC with ECDSA P-384 (Algorithm 14) or P-256 (Algorithm 13) and publish DS record at registrar.`,
+      );
+    } else if (report.emailDns.dnssec.verdict === 'PP_26_4956_EXPOSED') {
+      lines.push(
+        `- **DNSSEC (\`${report.domain}\`)** — currently signed with ${dnssecPrimaryAlg ? `${dnssecPrimaryAlg.name} (Alg ${dnssecPrimaryAlg.id})` : '256-bit ECC'}; plan rollover to ECDSA P-384 (Algorithm 14) as CNSA 1.0 interim floor.`,
+      );
+    }
+    if (mtaStsNeedsWork) {
+      lines.push(
+        `- **MTA-STS (\`_mta-sts.${report.domain}\`)** — currently \`${report.emailDns.mtaSts.mode ?? 'missing'}\`; publish \`_mta-sts.${report.domain}\` TXT + \`https://mta-sts.${report.domain}/.well-known/mta-sts.txt\` in \`mode: testing\`, verify TLS-RPT, then switch to \`mode: enforce\`.`,
+      );
+    }
+    lines.push('');
   }
 
   if (mergedLocal && mergedLocal.codeFindings.length > 0) {
     lines.push(`## Codebase / Config Findings (${mergedLocal.codeFindings.length})`);
     for (const f of mergedLocal.codeFindings.slice(0, 15)) {
       lines.push(`- \`${f.file}:${f.line}\` [${f.category} / ${f.algorithm}] — ${f.message}`);
+    }
+    lines.push('');
+  }
+
+  if (exposedSshKeys.length > 0) {
+    lines.push(`## SSH Public Keys & Config Findings (${exposedSshKeys.length})`);
+    for (const k of exposedSshKeys.slice(0, 10)) {
+      lines.push(
+        `- \`${k.file}\` (${k.keyType}${k.bits ? ` ${k.bits}-bit` : ''}) — ${k.note}`,
+      );
+    }
+    lines.push('');
+  }
+
+  if (outdatedTools.length > 0) {
+    lines.push(`## Local / Server Toolchain Upgrades (${outdatedTools.length})`);
+    for (const t of outdatedTools) {
+      lines.push(
+        `- \`${t.tool}\` installed \`${t.version ?? 'unknown'}\` → upgrade to \`${t.minPqcVersion}\`${t.upgradeCommand ? ` (\`${t.upgradeCommand}\`)` : ''}`,
+      );
     }
     lines.push('');
   }
@@ -122,31 +212,140 @@ export function buildAgentFixPrompt(
     lines.push('');
   }
 
-  lines.push(
-    `## Instructions For You (Coding Agent)`,
-    `1. **Locate infrastructure & TLS configs** in this repository (Nginx, Envoy, Caddy, HAProxy, Terraform/CloudFront/ALB, Kubernetes Ingress, Dockerfiles, Go/Node TLS servers) serving \`${report.domain}\`${exposedEndpoints.length > 0 ? ` and specifically: ${exposedEndpoints.map((e) => `\`${e.host}\``).join(', ')}` : ''}.`,
-    `2. **Enable RFC 10024 hybrid ML-KEM key exchange (zero-downtime):**`,
-    `   - Prefer \`X25519MLKEM768\` first, keeping \`X25519\` / \`secp384r1\` as fallback so older browsers and clients never break.`,
-    `   - For CNSA 2.0 / government targets, also include \`SecP384r1MLKEM1024\` or \`MLKEM1024\`.`,
-    `   - Check base image / runtime versions first (OpenSSL >= 3.5, Nginx >= 1.27.3, Go >= 1.24, Caddy >= 2.10, Envoy >= 1.33, OpenSSH >= 10.0).`,
+  // Build tailored step-by-step instructions
+  const instructions: string[] = [];
+  let stepNum = 1;
+
+  if (exposedEndpoints.length > 0) {
+    instructions.push(
+      `${stepNum++}. **Locate infrastructure & TLS configs** in this repository (Nginx, Envoy, Caddy, HAProxy, Terraform/CloudFront/ALB, Cloudflare, Kubernetes Ingress, Dockerfiles, Go/Node TLS servers) serving ${exposedEndpoints.map((e) => `\`${e.host}\``).join(', ')}.`,
+      `${stepNum++}. **Enable RFC 10024 hybrid ML-KEM key exchange (zero-downtime):**`,
+      `   - Prefer \`X25519MLKEM768\` first, keeping \`X25519\` / \`secp384r1\` as fallback so older browsers and clients never break.`,
+      `   - For CNSA 2.0 / government targets, also include \`SecP384r1MLKEM1024\` or \`MLKEM1024\`.`,
+      `   - Verify runtime support first (OpenSSL >= 3.5, Nginx >= 1.27.3, Go >= 1.24, Caddy >= 2.10, Envoy >= 1.33, OpenSSH >= 10.0).`,
+    );
+  } else if (tls12FallbackHosts.length > 0) {
+    instructions.push(
+      `${stepNum++}. **Optional TLS 1.2 hardening:** Check client telemetry before raising minimum TLS version to \`TLS 1.3\` on ${tls12FallbackHosts.slice(0, 5).map((e) => `\`${e.host}\``).join(', ')}; if legacy clients still require TLS 1.2, restrict TLS 1.2 ciphers to ECDHE + AES-GCM / ChaCha20-Poly1305 (no CBC/RSA-KEX).`,
+    );
+  }
+
+  if (mergedLocal && (mergedLocal.codeFindings.length > 0 || exposedSshKeys.length > 0)) {
+    instructions.push(
+      `${stepNum++}. **Patch listed code/config findings directly** in the files above (keep minimal, reviewable diffs and preserve backward compatibility where needed).`,
+    );
+  }
+
+  if (emailNeedsWork) {
+    instructions.push(
+      `${stepNum++}. **Harden Email & DNS (IaC first, otherwise provide exact DNS/provider steps):**`,
+      `   - Check if DNS/email records for \`${report.domain}\` are managed via Terraform/Cloudflare/Route53 IaC in this repo. If not managed in code, output the exact copy-paste DNS/mail-provider steps instead of searching indefinitely.`,
+    );
+    if (weakDkim.length > 0) {
+      instructions.push(
+        `   - Rotate weak DKIM selector(s): ${weakDkim.map((k) => `\`${k.recordName}\``).join(', ')} to RSA >= 2048-bit (or 3072-bit where supported by the mail provider) using dual-selector zero-downtime rollover.`,
+      );
+    }
+    if (mtaStsNeedsWork) {
+      instructions.push(
+        `   - Roll out MTA-STS for \`${report.domain}\` (\`mode: testing\` → monitor TLS-RPT → \`mode: enforce\`).`,
+      );
+    }
+  }
+
+  instructions.push(
+    `${stepNum++}. **Safety guardrails:** Never read, print, log, or commit private key files (\`id_*\` without \`.pub\`, \`*.key\`, \`-----BEGIN ... PRIVATE KEY-----\`). Keep diffs minimal and reviewable.`,
   );
 
-  if (!report.emailDns.dnssec.enabled || report.emailDns.mtaSts.mode !== 'enforce') {
-    lines.push(
-      `3. **Harden Email & DNS (staged rollout):**`,
-      `   - ${report.emailDns.dnssec.enabled ? 'DNSSEC is already signed.' : `Prepare DNSSEC enablement (ECDSA P-256 Alg 13 or P-384 Alg 14) in our DNS IaC/registrar for \`${report.domain}\`.`}`,
-      `   - ${report.emailDns.mtaSts.mode === 'enforce' ? 'MTA-STS is already enforced.' : `Publish \`_mta-sts.${report.domain}\` TXT record and \`https://mta-sts.${report.domain}/.well-known/mta-sts.txt\` starting in \`mode: testing\`, then move to \`mode: enforce\`.`}`,
+  // Build exact, CDN-illusion-proof verification commands
+  const verifyTargets = exposedEndpoints.length > 0 ? exposedEndpoints.slice(0, 6) : [report.apex];
+  const verifyCmds: string[] = [];
+  for (const ep of verifyTargets) {
+    verifyCmds.push(
+      `openssl s_client -connect ${ep.host}:${ep.port} -servername ${ep.host} -tls1_3 -groups X25519MLKEM768 </dev/null 2>&1 | grep -iE 'Protocol|Peer Temp Key|Server Temp Key|Group'`,
     );
-  } else {
-    lines.push(`3. **Email & DNS:** DNSSEC and MTA-STS are already strong — verify no regressions.`);
+  }
+  if (weakDkim.length > 0) {
+    verifyCmds.push(`dig TXT ${weakDkim[0]!.recordName} +short`);
+  }
+  if (dnssecExposed) {
+    verifyCmds.push(`dig +dnssec DNSKEY ${report.domain} +short`);
+  }
+  if (mtaStsNeedsWork) {
+    verifyCmds.push(`curl -sS https://mta-sts.${report.domain}/.well-known/mta-sts.txt`);
+  }
+  verifyCmds.push(`npx quantafeed-pqc-scan domain ${report.domain}`);
+  if (allWebProtected) {
+    verifyCmds.push(`# Optional CI regression gate:\nnpx quantafeed-pqc-scan domain ${report.domain} --ci --fail-on exposed`);
+  }
+
+  instructions.push(
+    `${stepNum++}. **Include live verification in your final summary** using these commands:`,
+    '```bash',
+    ...verifyCmds,
+    '```',
+  );
+
+  lines.push(`## Instructions For You (Coding Agent)`, ...instructions);
+
+  return lines.join('\n');
+}
+
+/**
+ * Generates a tailored AI coding agent prompt for a standalone GitHub repository
+ * or local machine CLI audit (Layer 2 without a paired domain scan).
+ */
+export function buildLocalAuditAgentPrompt(audit: LocalAndRepoAudit): string {
+  const outdatedTools = audit.tools.filter(
+    (t) => t.installed && (t.verdict === 'PP_26_4956_EXPOSED' || t.verdict === 'CNSA_1_INTERIM'),
+  );
+  const exposedSshKeys = audit.sshKeys.filter(
+    (k) =>
+      k.source !== 'private_unread' &&
+      (k.verdict === 'PP_26_4956_EXPOSED' || k.verdict === 'CNSA_1_INTERIM'),
+  );
+
+  const lines: string[] = [
+    `# Post-Quantum Cryptography Repo & Key Upgrade Task — ${audit.targetLabel}`,
+    '',
+    `You are upgrading **${audit.targetLabel}** for **IETF RFC 10024** hybrid Post-Quantum TLS 1.3 and **NSA Advisory PP-26-4956 (Dec 2, 2026)** readiness.`,
+    `- **Files scanned:** ${audit.filesScanned} · **Code findings:** ${audit.codeFindings.length} · **SSH entries:** ${audit.sshKeys.length}`,
+    '',
+  ];
+
+  if (audit.codeFindings.length > 0) {
+    lines.push(`## Codebase & Config Findings (${audit.codeFindings.length})`);
+    for (const f of audit.codeFindings.slice(0, 20)) {
+      lines.push(`- \`${f.file}:${f.line}\` [${f.category} / ${f.algorithm}] — ${f.message}`);
+    }
+    lines.push('');
+  }
+
+  if (exposedSshKeys.length > 0) {
+    lines.push(`## SSH Public Key & Config Findings (${exposedSshKeys.length})`);
+    for (const k of exposedSshKeys.slice(0, 10)) {
+      lines.push(`- \`${k.file}\` (${k.keyType}${k.bits ? ` ${k.bits}-bit` : ''}) — ${k.note}`);
+    }
+    lines.push('');
+  }
+
+  if (outdatedTools.length > 0) {
+    lines.push(`## Toolchain Upgrades (${outdatedTools.length})`);
+    for (const t of outdatedTools) {
+      lines.push(
+        `- \`${t.tool}\` installed \`${t.version ?? 'unknown'}\` → \`${t.minPqcVersion}\`${t.upgradeCommand ? ` (\`${t.upgradeCommand}\`)` : ''}`,
+      );
+    }
+    lines.push('');
   }
 
   lines.push(
-    `4. **Safety guardrails:** Never read, print, log, or commit private key files (\`id_*\`, \`*.key\`, \`*.pem\` private blocks). Keep diffs minimal and reviewable.`,
-    `5. **Include verification commands in your final summary** so I can prove the upgrade live:`,
+    `## Instructions For You (Coding Agent)`,
+    `1. Open each file listed above and apply minimal, zero-downtime post-quantum upgrades (prefer \`X25519MLKEM768\` with \`X25519:secp384r1\` fallback for TLS; \`ES384\` for interim JWT signing; \`PresharedKey\` for WireGuard peers; \`mlkem768x25519-sha256\` in SSH configs).`,
+    `2. **Safety guardrails:** Never read, print, log, or commit private key files (\`id_*\` without \`.pub\`, \`*.key\`, \`-----BEGIN ... PRIVATE KEY-----\`).`,
+    `3. Run tests / config validation (e.g. \`nginx -t\`, \`terraform validate\`, unit tests) and re-verify offline with:`,
     '```bash',
-    `openssl s_client -connect ${report.domain}:443 -tls1_3 -groups X25519MLKEM768 </dev/null 2>&1 | grep -iE 'Protocol|Peer Temp Key|Server Temp Key|Group'`,
-    `npx quantafeed-pqc-scan domain ${report.domain}`,
+    `npx quantafeed-pqc-scan`,
     '```',
   );
 
@@ -154,16 +353,34 @@ export function buildAgentFixPrompt(
 }
 
 export function buildSingleFindingAgentPrompt(
-  domain: string,
+  targetLabel: string,
   item: RemediationDiff,
+  allItems?: RemediationDiff[],
+  targets?: string[],
 ): string {
+  const cleanTarget = targetLabel.trim() || 'this project';
+  const hay = `${item.stack} ${item.title} ${item.summary}`.toLowerCase();
+  const isDnsOrEmail = /dkim|dnssec|mta-sts|dane|dmarc|spf|dns|email/.test(hay);
+  const isSsh = /ssh|authorized_keys|kexalgorithms/.test(hay);
+  const itemsList = allItems && allItems.length > 1 ? allItems : [item];
+
   const parts: string[] = [
-    `Fix this Post-Quantum Cryptography finding for **${domain}** (NSA PP-26-4956 / IETF RFC 10024):`,
+    `Fix this Post-Quantum Cryptography finding for **${cleanTarget}** (NSA PP-26-4956 / IETF RFC 10024):`,
     '',
     `- **Issue:** ${item.title}`,
     `- **Stack:** ${item.stack} (${item.nsaClause})`,
     `- **Details:** ${item.summary}`,
   ];
+
+  if (targets && targets.length > 1) {
+    parts.push(`- **Affected targets (${targets.length}):** ${targets.map((t) => `\`${t}\``).join(', ')}`);
+  } else if (itemsList.length > 1) {
+    parts.push(
+      `- **All affected items (${itemsList.length}):**`,
+      ...itemsList.slice(0, 12).map((sub) => `  - ${sub.title}`),
+    );
+  }
+
   if (item.before) {
     parts.push('', 'Current / Vulnerable pattern:', '```', item.before, '```');
   }
@@ -173,10 +390,24 @@ export function buildSingleFindingAgentPrompt(
   if (item.command) {
     parts.push('', 'Suggested command / check:', '```bash', item.command, '```');
   }
-  parts.push(
-    '',
-    'Search this repo for matching configs/code, apply the safest minimal fix without breaking legacy clients or touching private key files, and give me the verification command to confirm it worked.',
-  );
+
+  if (isDnsOrEmail) {
+    parts.push(
+      '',
+      'First check if DNS or email provider settings are managed as IaC (Terraform, Cloudflare, Route53, Pulumi) in this repo. If so, prepare the minimal diff; if managed externally, give me the exact step-by-step DNS/mail-provider changes (zero-downtime dual-selector rollover for DKIM, `testing` → `enforce` for MTA-STS) plus the `dig` / `curl` verification command. Never read or print private keys.',
+    );
+  } else if (isSsh) {
+    parts.push(
+      '',
+      'Update the SSH config or key-generation workflow to prefer OpenSSH 10.0+ `mlkem768x25519-sha256` key exchange (and RSA-4096 / ECDSA P-384 interim keys until ML-DSA SSH keys are widely supported). Never read, print, or modify private key contents (`~/.ssh/id_*` without `.pub`). Give me the `ssh -G` or `npx quantafeed-pqc-scan` command to verify.',
+    );
+  } else {
+    parts.push(
+      '',
+      'Search this repo for matching configs/code across all affected targets, apply the safest minimal fix without breaking legacy clients or touching private key files, and give me the exact verification command (`openssl s_client` on each updated host, config test, or `npx quantafeed-pqc-scan`) to confirm it worked.',
+    );
+  }
+
   return parts.join('\n');
 }
 

@@ -320,7 +320,7 @@ export function groupSimpleRemediations(
 
 export function SimpleFixGroupRow({
   group,
-  domain = 'your-site.com',
+  domain = 'this project',
 }: {
   group: SimpleFixGroup;
   domain?: string;
@@ -334,7 +334,7 @@ export function SimpleFixGroupRow({
 
   const patchToCopy = primary.after ?? primary.command ?? primary.summary;
   const copyLabel = primary.after ? 'Copy Patch' : primary.command ? 'Copy Command' : 'Copy Fix';
-  const agentPrompt = buildSingleFindingAgentPrompt(domain, primary);
+  const agentPrompt = buildSingleFindingAgentPrompt(domain, primary, group.items, group.targets);
   const beforeLines = primary.before ? primary.before.split('\n') : [];
   const afterLines = primary.after ? primary.after.split('\n') : [];
   const commandLines = primary.command ? primary.command.split('\n') : [];
@@ -426,7 +426,7 @@ export function SimpleFixGroupRow({
 
 export function DiffBlock({
   item,
-  domain = 'your-site.com',
+  domain = 'this project',
 }: {
   item: RemediationDiff;
   domain?: string;

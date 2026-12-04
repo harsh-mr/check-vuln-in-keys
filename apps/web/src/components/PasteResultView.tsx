@@ -75,7 +75,7 @@ export function PasteResultView({ result }: { result: PasteInspectionResult }) {
       {result.remediations.length > 0 && (
         <div className="remediation-list">
           {result.remediations.map((rem) => (
-            <DiffBlock key={rem.id} item={rem} />
+            <DiffBlock key={rem.id} item={rem} domain={result.title} />
           ))}
         </div>
       )}
