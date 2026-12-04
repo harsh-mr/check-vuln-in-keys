@@ -33,6 +33,17 @@ jobs:
           node-version: 24
           cache: 'pnpm'
 
+      - name: Check release tag matches packages/cli version
+        if: ${{ github.event_name == 'release' }}
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          VERSION=$(node -p "require('./packages/cli/package.json').version")
+          if [ "${TAG#v}" != "$VERSION" ]; then
+            echo "::error::Release tag $TAG does not match packages/cli version $VERSION. Bump the version or retag as v$VERSION."
+            exit 1
+          fi
+
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
@@ -58,8 +69,9 @@ jobs:
         env:
           NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
-          # Supports npm OIDC Trusted Publishing (zero secrets needed) automatically,
-          # and falls back to NPM_TOKEN only if explicitly configured as a repo secret.
+          # npm only allows a Trusted Publisher on a package that already exists, so the
+          # very first release needs the NPM_TOKEN secret. After it, add this workflow as
+          # the Trusted Publisher on npmjs.com and delete NPM_TOKEN; npm then uses OIDC.
           if [ -n "$NPM_TOKEN" ]; then
             npm config set //registry.npmjs.org/:_authToken "$NPM_TOKEN"
           fi
