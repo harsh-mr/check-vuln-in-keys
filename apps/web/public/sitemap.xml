@@ -3,6 +3,7 @@
   <!-- Core Application & Research Hubs -->
   <url><loc>https://www.quantafeed.com/</loc><lastmod>2026-12-04</lastmod><changefreq>daily</changefreq><priority>1.0</priority></url>
   <url><loc>https://www.quantafeed.com/verify</loc><lastmod>2026-12-05</lastmod><changefreq>weekly</changefreq><priority>0.95</priority></url>
+  <url><loc>https://www.quantafeed.com/network</loc><lastmod>2026-12-05</lastmod><changefreq>weekly</changefreq><priority>0.95</priority></url>
   <url><loc>https://www.quantafeed.com/reports/state-of-the-cdn-illusion-2026</loc><lastmod>2026-12-04</lastmod><changefreq>weekly</changefreq><priority>0.95</priority></url>
   <url><loc>https://www.quantafeed.com/compare/pqc-scanners-2026</loc><lastmod>2026-12-04</lastmod><changefreq>weekly</changefreq><priority>0.9</priority></url>
   <url><loc>https://www.quantafeed.com/leaderboard</loc><lastmod>2026-12-04</lastmod><changefreq>weekly</changefreq><priority>0.9</priority></url>

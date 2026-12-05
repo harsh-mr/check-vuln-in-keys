@@ -34,7 +34,11 @@ import {
   type RepoBaselineDocument,
 } from '@quantafeed/core';
 import { formatVerdict, sanitizeTerminalOutput, setColorEnabled, style } from './ansi.js';
-import { parseCliArgs, renderHelpText } from './args.js';
+import {
+  DEFAULT_NETWORK_SUBMIT_SERVER_URL,
+  parseCliArgs,
+  renderHelpText,
+} from './args.js';
 import {
   buildLocalCbom,
   CLI_VERSION,
@@ -53,6 +57,11 @@ import {
   verdictBreachesThreshold,
 } from './formatters.js';
 import { startLocalUiServer } from './local-ui-server.js';
+import {
+  renderCliNetworkReport,
+  resolveCliNettestEndpoints,
+  runCliNetworkTest,
+} from './network-cmd.js';
 
 export { CLI_VERSION } from './formatters.js';
 export { parseCliArgs, renderHelpText } from './args.js';
@@ -278,6 +287,50 @@ export async function runCli(argv: string[], io: CliIo = defaultIo): Promise<num
       io.stdout(workflowYaml);
     }
     return 0;
+  }
+
+  // -------------------------------------------------------------------------
+  // Command: `quantafeed network [--json] [--submit]`
+  // -------------------------------------------------------------------------
+  if (parsed.command === 'network') {
+    const endpoints = resolveCliNettestEndpoints({
+      pq_only: parsed.pqOnly,
+      control: parsed.control,
+      big_chain: parsed.bigChain,
+      h3: parsed.h3,
+      big_dns: parsed.bigDns,
+    });
+    const submitServer = parsed.serverExplicit
+      ? parsed.server
+      : DEFAULT_NETWORK_SUBMIT_SERVER_URL;
+
+    try {
+      const report = await runCliNetworkTest({
+        endpoints,
+        submit: parsed.submit,
+        serverUrl: submitServer,
+        fetchImpl: io.fetchImpl,
+      });
+
+      if (parsed.out) {
+        const written = writeOutFile(parsed.out, report);
+        io.stderr(style.dim(`Wrote network test JSON to ${written}`));
+      }
+
+      if (parsed.json) {
+        io.stdout(JSON.stringify(report, null, 2));
+      } else {
+        io.stdout(renderCliNetworkReport(report));
+      }
+
+      if (parsed.ci && report.verdict === 'not_ready') {
+        return 2;
+      }
+      return 0;
+    } catch (err) {
+      io.stderr(style.boldRed(`Network test failed: ${getErrorMessage(err)}`));
+      return 1;
+    }
   }
 
   // -------------------------------------------------------------------------

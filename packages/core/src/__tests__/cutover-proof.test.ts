@@ -137,7 +137,13 @@ describe('Before / After Proof Diff & Stateless Baseline Token', () => {
     expect(diff.regressed).toHaveLength(0);
     expect(diff.improved.some((i) => i.target === 'api.acme.example')).toBe(true);
     expect(diff.improved.some((i) => i.target === 's202612._domainkey')).toBe(true);
-    expect(diff.safetyChecks.every((s) => s.status === 'pass')).toBe(true);
+    expect(diff.safetyChecks.every((s) => s.status !== 'fail')).toBe(true);
+    expect(
+      diff.safetyChecks
+        .filter((s) => s.id !== 'quic-anti-amp')
+        .every((s) => s.status === 'pass'),
+    ).toBe(true);
+    expect(diff.safetyChecks.some((s) => s.id === 'quic-anti-amp')).toBe(true);
 
     const md = buildProofDiffMarkdown(diff, 'https://www.quantafeed.com');
     expect(md).toContain('Post-Quantum Upgrade Verification Receipt');

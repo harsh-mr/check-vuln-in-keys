@@ -22,9 +22,14 @@ import {
   type QuickHostResult,
   type ScanEvent,
 } from '@quantafeed/core';
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { cors } from 'hono/cors';
 import { streamSSE } from 'hono/streaming';
+import {
+  NETTEST_MAX_BODY_BYTES,
+  NettestAggregatorStore,
+  validateNettestSubmission,
+} from './nettest-store.js';
 import { createRateLimitMiddleware, trustedProxyHopsFromEnv } from './rate-limit.js';
 import { resolveStaticWebDir, serveStaticOrSpa } from './static-files.js';
 import {
@@ -46,6 +51,12 @@ export interface CreateAppOptions {
   disableRateLimit?: boolean;
   /** Optional injected SyncStore instance (defaults to a fresh in-memory store). */
   syncStore?: SyncStore;
+  /** Optional injected NettestAggregatorStore instance (defaults to in-memory + optional NETTEST_STORE_PATH). */
+  nettestStore?: NettestAggregatorStore;
+  /** Optional override for POST /api/nettest rate-limit tokens/min (default 30). */
+  nettestRateLimitMax?: number;
+  /** Expose `/nettest/mock/{ok,fail,timeout}` dev endpoints (default: true outside NODE_ENV=production). */
+  enableNettestMocks?: boolean;
   /**
    * Number of trusted reverse proxies in front of this server (defaults to the
    * `TRUST_PROXY_HOPS` env var, else 0 = ignore `X-Forwarded-For`).
@@ -139,15 +150,21 @@ export function createApp(options: CreateAppOptions = {}): Hono {
   const app = new Hono();
   const localPreload = options.localPreload ?? null;
   const syncStore = options.syncStore ?? new SyncStore();
+  const nettestStore = options.nettestStore ?? new NettestAggregatorStore();
+  const enableNettestMocks =
+    options.enableNettestMocks ?? process.env.NODE_ENV !== 'production';
   const staticWebDir = resolveStaticWebDir(options.staticWebDir);
   const disableRateLimit = Boolean(options.disableRateLimit);
 
   // Public scan endpoints stay open to any origin (extension, embeds). Endpoints that
-  // hold private data — the local machine preload and the CLI sync bridge — are never
-  // readable cross-origin, so a random web page cannot read or overwrite them.
+  // hold private data — the local machine preload, the CLI sync bridge, and POST /api/nettest —
+  // are never callable cross-origin, so a random web page cannot read or overwrite them.
   app.use('*', async (c, next) => {
     const path = c.req.path;
-    const isPrivateRoute = path === '/api/local-preload' || path.startsWith('/api/sync/');
+    const isPrivateRoute =
+      path === '/api/local-preload' ||
+      path.startsWith('/api/sync/') ||
+      path === '/api/nettest';
     if (isPrivateRoute) {
       c.header('X-Robots-Tag', 'noindex, nofollow');
       // Anti-DNS-rebinding: local machine data is only served to loopback host names.
@@ -219,6 +236,14 @@ export function createApp(options: CreateAppOptions = {}): Hono {
     { maxTokens: 60, windowMs: 60_000, trustedProxyHops },
     disableRateLimit,
   );
+  const nettestLimiter = createRateLimitMiddleware(
+    {
+      maxTokens: options.nettestRateLimitMax ?? 30,
+      windowMs: 60_000,
+      trustedProxyHops,
+    },
+    disableRateLimit,
+  );
 
   app.use('/api/scan/*', scanLimiter);
   app.use('/api/compare', scanLimiter);
@@ -226,6 +251,8 @@ export function createApp(options: CreateAppOptions = {}): Hono {
   app.use('/api/quick/*', quickLimiter);
   app.use('/api/verify/*', quickLimiter);
   app.use('/api/sync/*', syncLimiter);
+  app.use('/api/nettest', nettestLimiter);
+  app.use('/api/nettest/summary', nettestLimiter);
   app.use('/badge/*', quickLimiter);
 
   // -------------------------------------------------------------------------
@@ -706,6 +733,87 @@ export function createApp(options: CreateAppOptions = {}): Hono {
       });
     });
   });
+
+  // -------------------------------------------------------------------------
+  // Anonymous Network Measurement Aggregator (Counts Only · Zero PII · k>=20)
+  // -------------------------------------------------------------------------
+
+  app.post('/api/nettest', async (c) => {
+    c.header('Cache-Control', 'no-store');
+    const contentLengthHeader = c.req.header('content-length');
+    if (contentLengthHeader) {
+      const declared = Number.parseInt(contentLengthHeader, 10);
+      if (Number.isFinite(declared) && declared > NETTEST_MAX_BODY_BYTES) {
+        return c.json({ error: `Payload exceeds maximum ${NETTEST_MAX_BODY_BYTES} bytes.` }, 413);
+      }
+    }
+
+    let rawText: string;
+    try {
+      rawText = await c.req.text();
+    } catch {
+      return c.json({ error: 'Unable to read request body.' }, 400);
+    }
+
+    if (Buffer.byteLength(rawText, 'utf8') > NETTEST_MAX_BODY_BYTES) {
+      return c.json({ error: `Payload exceeds maximum ${NETTEST_MAX_BODY_BYTES} bytes.` }, 413);
+    }
+
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(rawText);
+    } catch {
+      return c.json({ error: 'Invalid JSON request body.' }, 400);
+    }
+
+    const validated = validateNettestSubmission(parsed);
+    if (!validated.ok) {
+      return c.json({ error: validated.error }, 400);
+    }
+
+    const recorded = nettestStore.record(validated.value, c.req.header('cf-ipcountry'));
+    return c.json({ ok: true, recorded }, 202);
+  });
+
+  app.get('/api/nettest/summary', (c) => {
+    c.header('Cache-Control', 'public, max-age=300');
+    return c.json(nettestStore.getSummary());
+  });
+
+  // Local dev mock endpoints (`/nettest/mock/{ok,fail,timeout}`) so `/network`
+  // can be exercised end-to-end without external test infrastructure.
+  if (enableNettestMocks) {
+    const handleMock = async (c: Context, mode: string) => {
+      c.header('Timing-Allow-Origin', '*');
+      c.header('Access-Control-Allow-Origin', '*');
+      c.header('Cache-Control', 'no-store');
+
+      if (mode === 'ok') {
+        return c.json({ ok: true, mock: 'ok', group: 'X25519MLKEM768' }, 200);
+      }
+      if (mode === 'fail') {
+        return c.json({ ok: false, mock: 'fail', reason: 'Simulated fast TLS/network failure' }, 502);
+      }
+      if (mode === 'timeout') {
+        const delayParam = Number.parseInt(c.req.query('delay') ?? '8000', 10);
+        const delayMs = Number.isFinite(delayParam)
+          ? Math.max(50, Math.min(15_000, delayParam))
+          : 8000;
+        await new Promise<void>((resolve) => {
+          const timer = setTimeout(resolve, delayMs);
+          c.req.raw.signal?.addEventListener('abort', () => {
+            clearTimeout(timer);
+            resolve();
+          });
+        });
+        return c.json({ ok: false, mock: 'timeout' }, 504);
+      }
+      return c.json({ error: 'Unknown nettest mock mode. Expected ok, fail, or timeout.' }, 404);
+    };
+
+    app.get('/nettest/mock/:mode', (c) => handleMock(c, c.req.param('mode')));
+    app.get('/nettest/mock/:mode/probe.json', (c) => handleMock(c, c.req.param('mode')));
+  }
 
   // -------------------------------------------------------------------------
   // Live Embeddable Status SVG Badge

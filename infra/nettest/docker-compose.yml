@@ -1,0 +1,20 @@
+services:
+  nettest-nginx:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: quantafeed-nettest
+    restart: unless-stopped
+    ports:
+      - "80:80/tcp"
+      - "443:443/tcp"
+      - "443:443/udp"
+    volumes:
+      - ./certs:/etc/nginx/certs:ro
+      - /etc/letsencrypt:/etc/letsencrypt:ro
+      - ./webroot:/var/www/certbot:ro
+    read_only: true
+    tmpfs:
+      - /var/cache/nginx
+      - /var/run
+      - /tmp

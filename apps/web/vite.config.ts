@@ -1,12 +1,54 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import react from '@vitejs/plugin-react';
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
+function nettestMockDevPlugin(): Plugin {
+  return {
+    name: 'quantafeed-nettest-mock',
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const rawUrl = req.url ?? '';
+        const [pathname = '', query = ''] = rawUrl.split('?');
+        const match = /^\/nettest\/mock\/(ok|fail|timeout)(?:\/probe\.json)?\/?$/i.exec(pathname);
+        if (!match) {
+          next();
+          return;
+        }
+        const mode = match[1]!.toLowerCase();
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        res.setHeader('Timing-Allow-Origin', '*');
+        res.setHeader('Access-Control-Allow-Origin', '*');
+        res.setHeader('Cache-Control', 'no-store');
+
+        if (mode === 'ok') {
+          res.statusCode = 200;
+          res.end(JSON.stringify({ ok: true, mock: 'ok', group: 'X25519MLKEM768' }));
+          return;
+        }
+        if (mode === 'fail') {
+          res.statusCode = 502;
+          res.end(JSON.stringify({ ok: false, mock: 'fail', reason: 'Simulated fast failure' }));
+          return;
+        }
+        const params = new URLSearchParams(query);
+        const delayRaw = Number.parseInt(params.get('delay') ?? '8000', 10);
+        const delayMs = Number.isFinite(delayRaw) ? Math.max(50, Math.min(15_000, delayRaw)) : 8000;
+        const timer = setTimeout(() => {
+          if (res.writableEnded) return;
+          res.statusCode = 504;
+          res.end(JSON.stringify({ ok: false, mock: 'timeout' }));
+        }, delayMs);
+        req.on('close', () => clearTimeout(timer));
+      });
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), nettestMockDevPlugin()],
   resolve: {
     alias: {
       '@quantafeed/core/browser': path.resolve(__dirname, '../../packages/core/src/browser.ts'),

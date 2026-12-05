@@ -2,6 +2,10 @@ import crypto from 'node:crypto';
 import net from 'node:net';
 import tls from 'node:tls';
 import type { CertChainInfo, CertInfo, PqcVerdict, TlsSizeBudget } from '../types.js';
+import {
+  evaluateQuicAntiAmplification,
+  QUIC_ANTI_AMPLIFICATION_BYTES,
+} from '../export/proof-diff.js';
 import { parseCertDerDetails } from './asn1.js';
 
 export const TLS_IW10_FIRST_BURST_BYTES = 14600;
@@ -22,7 +26,8 @@ function isAfterY2038(dateStr: string): boolean {
 
 /**
  * Computes wire-transmitted certificate-chain bytes and estimates TLS 1.3
- * server first-flight bytes against the standard 14,600 B (TCP IW10) first-burst budget.
+ * server first-flight bytes against the standard 14,600 B (TCP IW10) first-burst budget
+ * and the ~3,600 B HTTP/3 QUIC 3× anti-amplification limit (RFC 9000 §8.1).
  *
  * Node's `socket.getPeerCertificate(true)` appends the local trust-store self-signed root
  * even though servers omit roots on the wire (RFC 8446 §4.4.2), so a trailing self-signed
@@ -60,12 +65,17 @@ export function computeTlsSizeBudget(chain: CertInfo[]): TlsSizeBudget {
 
   const fitsIw10Now = currentFirstFlightBytes <= TLS_IW10_FIRST_BURST_BYTES;
   const fitsIw10WithMlkem = withMlkemFirstFlightBytes <= TLS_IW10_FIRST_BURST_BYTES;
+  const quicNow = evaluateQuicAntiAmplification(currentFirstFlightBytes);
+  const quicMlkem = evaluateQuicAntiAmplification(withMlkemFirstFlightBytes);
   const y2038CertCount = chain.filter((c) => c.expiresAfterY2038).length;
 
   const headroomMlkem = TLS_IW10_FIRST_BURST_BYTES - withMlkemFirstFlightBytes;
+  const quicSuffix = quicMlkem.extraRoundTrip
+    ? ` Exceeds the ${QUIC_ANTI_AMPLIFICATION_BYTES.toLocaleString('en-US')} B QUIC 3× anti-amplification cap (RFC 9000 §8.1) — extra round trip on HTTP/3.`
+    : ` Fits within the ${QUIC_ANTI_AMPLIFICATION_BYTES.toLocaleString('en-US')} B HTTP/3 QUIC 3× anti-amplification cap.`;
   const summary = fitsIw10WithMlkem
-    ? `Wire cert chain is ${chainWireBytes.toLocaleString('en-US')} B (${wireCertCount} cert${wireCertCount === 1 ? '' : 's'}). First flight with X25519MLKEM768 is ~${withMlkemFirstFlightBytes.toLocaleString('en-US')} / ${TLS_IW10_FIRST_BURST_BYTES.toLocaleString('en-US')} B IW10 budget (${headroomMlkem.toLocaleString('en-US')} B headroom — fits in 1 burst). A future ML-DSA-65 cert chain (~${(projectedMldsa65FirstFlightBytes / 1024).toFixed(1)} KB) will exceed IW10 and add 1 extra RTT.`
-    : `Wire cert chain is ${chainWireBytes.toLocaleString('en-US')} B (${wireCertCount} cert${wireCertCount === 1 ? '' : 's'}). First flight with X25519MLKEM768 (~${withMlkemFirstFlightBytes.toLocaleString('en-US')} B) exceeds the ${TLS_IW10_FIRST_BURST_BYTES.toLocaleString('en-US')} B TCP IW10 first-burst budget by ${Math.abs(headroomMlkem).toLocaleString('en-US')} B — trim unnecessary intermediates/roots or prefer ECDSA P-384 over RSA-4096.`;
+    ? `Wire cert chain is ${chainWireBytes.toLocaleString('en-US')} B (${wireCertCount} cert${wireCertCount === 1 ? '' : 's'}). First flight with X25519MLKEM768 is ~${withMlkemFirstFlightBytes.toLocaleString('en-US')} / ${TLS_IW10_FIRST_BURST_BYTES.toLocaleString('en-US')} B IW10 budget (${headroomMlkem.toLocaleString('en-US')} B headroom — fits in 1 burst).${quicSuffix} A future ML-DSA-65 cert chain (~${(projectedMldsa65FirstFlightBytes / 1024).toFixed(1)} KB) will exceed IW10 and add 1 extra RTT.`
+    : `Wire cert chain is ${chainWireBytes.toLocaleString('en-US')} B (${wireCertCount} cert${wireCertCount === 1 ? '' : 's'}). First flight with X25519MLKEM768 (~${withMlkemFirstFlightBytes.toLocaleString('en-US')} B) exceeds the ${TLS_IW10_FIRST_BURST_BYTES.toLocaleString('en-US')} B TCP IW10 first-burst budget by ${Math.abs(headroomMlkem).toLocaleString('en-US')} B — trim unnecessary intermediates/roots or prefer ECDSA P-384 over RSA-4096.${quicSuffix}`;
 
   return {
     wireCertCount,
@@ -77,6 +87,10 @@ export function computeTlsSizeBudget(chain: CertInfo[]): TlsSizeBudget {
     projectedMldsa65FirstFlightBytes,
     fitsIw10Now,
     fitsIw10WithMlkem,
+    quicAntiAmpBudgetBytes: QUIC_ANTI_AMPLIFICATION_BYTES,
+    fitsQuicAntiAmpNow: quicNow.fits,
+    fitsQuicAntiAmpWithMlkem: quicMlkem.fits,
+    quicExtraRoundTrip: quicMlkem.extraRoundTrip,
     ...(y2038CertCount > 0 ? { y2038CertCount } : {}),
     summary,
   };

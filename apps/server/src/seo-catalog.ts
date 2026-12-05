@@ -721,3 +721,21 @@ export const TOOL_PAGES_BY_SLUG = new Map<string, ToolPageSpec>(
 export const FIX_PAGES_BY_SLUG = new Map<string, FixPageSpec>(
   FIX_PAGES.map((f) => [f.slug, f]),
 );
+
+export const NETWORK_TEST_SEO_SPEC = {
+  path: '/network',
+  title: 'Test Your Network & Device for Post-Quantum Encryption (X25519MLKEM768 & HTTP/3) — QuantaFeed',
+  description:
+    'Test whether your browser, Wi-Fi, VPN, firewall, and device handle post-quantum TLS 1.3 (X25519MLKEM768), ~16 KB cert flights, HTTP/3 (QUIC), >1,232-byte DNSSEC, and local ML-KEM / ML-DSA crypto speed.',
+  h1: 'Test Your Network & Device for Post-Quantum Readiness',
+  faqs: [
+    {
+      q: 'What does QuantaFeed test on my network?',
+      a: 'It probes optional post-quantum TLS (X25519MLKEM768), a classical TLS control, a ~16 KB certificate flight, HTTP/3 (QUIC), and a >1,232-byte DNSSEC hostname, and benchmarks ML-KEM-768 and ML-DSA-65 locally on your device CPU.',
+    },
+    {
+      q: 'Does the network test collect personal information or IP addresses?',
+      a: 'No. When test endpoints are configured and GPC/DNT is not set, QuantaFeed stores only aggregate counts keyed by UTC day, country code, browser family and major version, test name, outcome, and latency bucket — never IP addresses, raw User-Agent strings, or exact timestamps. Public summaries require k >= 20.',
+    },
+  ] as FaqItem[],
+} as const;

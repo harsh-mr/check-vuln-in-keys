@@ -4,6 +4,7 @@ export type CliCommand =
   | 'ssh'
   | 'github'
   | 'verify'
+  | 'network'
   | 'fix'
   | 'init-ci'
   | 'help'
@@ -22,6 +23,12 @@ export interface ParsedCliArgs {
   sha256?: string;
   oldKid?: string;
   newKid?: string;
+  pqOnly?: string;
+  control?: string;
+  bigChain?: string;
+  h3?: string;
+  bigDns?: string;
+  submit: boolean;
   saveBaseline?: string;
   diffBaseline?: string;
   baseline?: string;
@@ -38,6 +45,7 @@ export interface ParsedCliArgs {
   demo: boolean;
   sync?: string;
   server: string;
+  serverExplicit: boolean;
   yes: boolean;
   ui: boolean;
   port?: number;
@@ -50,11 +58,13 @@ export interface ParsedCliArgs {
 }
 
 const DEFAULT_SERVER_URL = 'https://www.quantafeed.com';
+export const DEFAULT_NETWORK_SUBMIT_SERVER_URL = 'http://localhost:3001';
 
 export function parseCliArgs(rawArgv: string[]): ParsedCliArgs {
   const argv = rawArgv[0] === '--' ? rawArgv.slice(1) : rawArgv;
   const parsed: ParsedCliArgs = {
     command: 'scan',
+    submit: false,
     apply: false,
     includeCoordinated: false,
     forceUnsafe: false,
@@ -65,6 +75,7 @@ export function parseCliArgs(rawArgv: string[]): ParsedCliArgs {
     allowInconclusive: false,
     demo: false,
     server: DEFAULT_SERVER_URL,
+    serverExplicit: false,
     yes: false,
     ui: false,
     skipTools: false,
@@ -204,7 +215,38 @@ export function parseCliArgs(rawArgv: string[]): ParsedCliArgs {
       }
       case '--server': {
         const val = readValue('--server');
-        if (val !== undefined) parsed.server = val.trim().replace(/\/+$/, '');
+        if (val !== undefined) {
+          parsed.server = val.trim().replace(/\/+$/, '');
+          parsed.serverExplicit = true;
+        }
+        break;
+      }
+      case '--submit':
+        parsed.submit = true;
+        break;
+      case '--pq-only': {
+        const val = readValue('--pq-only');
+        if (val !== undefined) parsed.pqOnly = val.trim();
+        break;
+      }
+      case '--control': {
+        const val = readValue('--control');
+        if (val !== undefined) parsed.control = val.trim();
+        break;
+      }
+      case '--big-chain': {
+        const val = readValue('--big-chain');
+        if (val !== undefined) parsed.bigChain = val.trim();
+        break;
+      }
+      case '--h3': {
+        const val = readValue('--h3');
+        if (val !== undefined) parsed.h3 = val.trim();
+        break;
+      }
+      case '--big-dns': {
+        const val = readValue('--big-dns');
+        if (val !== undefined) parsed.bigDns = val.trim();
         break;
       }
       case '-y':
@@ -276,6 +318,9 @@ export function parseCliArgs(rawArgv: string[]): ParsedCliArgs {
     } else if (first === 'init-ci') {
       parsed.command = 'init-ci';
       parsed.target = positionals[1];
+    } else if (first === 'network') {
+      parsed.command = 'network';
+      parsed.target = positionals[1];
     } else if (first === 'domain') {
       parsed.command = 'domain';
       parsed.target = positionals[1];
@@ -317,6 +362,7 @@ export function renderHelpText(version: string): string {
     '  quantafeed [scan] [path]                         Audit local toolchain, ~/.ssh pubkeys & repo offline',
     '  quantafeed fix [path] [--apply]                  Dependency-aware auto-patcher (dry-run unified diff by default)',
     '  quantafeed init-ci [--out <file>]                Generate offline GitHub Actions PQC regression-gate workflow',
+    '  quantafeed network [--json] [--submit]           Test current network path for PQ-only TLS, classical control & big-chain',
     '  quantafeed domain <domain>                       Live full-stack domain audit (CDN Illusion, subdomains, email, SaaS)',
     '  quantafeed verify tls <staging> [--prod <prod>]  Pre-cutover TLS check (ML-KEM + classical fallback + IW10)',
     '  quantafeed verify dkim <domain> --selector <s>   Pre-cutover live DKIM split-TXT reassembly & SHA-256 check',
@@ -331,6 +377,8 @@ export function renderHelpText(version: string): string {
     '  --baseline <file>                   Compare repo scan against `.quantafeed-baseline.json` (CI fails ONLY on new debt)',
     '  --save-baseline <file>              Save baseline snapshot (repo `.quantafeed-baseline.json` or domain snapshot)',
     '  --diff-baseline <file>              Compare live `domain` scan against saved baseline (Before -> After proof)',
+    '  --submit                            Opt-in anonymous count submission in `network` (OFF by default; uses --server)',
+    '  --pq-only / --control / --big-chain / --h3 / --big-dns   Override QUANTAFEED_NETTEST_* endpoints in `network`',
     '  --json                              Emit machine-readable JSON to stdout (droppable into Web UI)',
     '  --markdown, --md                    Emit copy-paste Markdown PR comment / proof receipt',
     '  --cbom                              Emit CycloneDX 1.6 Cryptography Bill of Materials (CBOM) JSON',
@@ -343,7 +391,7 @@ export function renderHelpText(version: string): string {
     '  --allow-inconclusive                Do not fail CI when live scan could not reach a verdict',
     '  --demo                              Run instant offline demo (no network required)',
     '  --sync <code>                       Push local metadata to browser session (prompts with privacy manifest)',
-    '  --server <url>                      Sync bridge server URL (default: https://www.quantafeed.com)',
+    '  --server <url>                      Server URL (default: https://www.quantafeed.com for --sync, http://localhost:3001 for `network --submit`)',
     '  --yes, -y                           Auto-confirm sync privacy manifest (non-interactive)',
     '  --ui [--port 3001]                  Launch local Web UI on 127.0.0.1:<port> pre-loaded with local scan',
     '  --port, -p <port>                   Port for `ssh` (default 22) or `--ui` (default 3001)',
@@ -355,6 +403,7 @@ export function renderHelpText(version: string): string {
     'EXAMPLES',
     '  npx quantafeed-pqc-scan fix                                              # Dry-run smart diff (checks Dockerfiles first)',
     '  npx quantafeed-pqc-scan fix --apply                                      # Apply safe config/IaC patches locally',
+    '  npx quantafeed-pqc-scan network --pq-only pq.example.com --control c.example.com',
     '  npx quantafeed-pqc-scan scan . --save-baseline .quantafeed-baseline.json # Snapshot current repo debt',
     '  npx quantafeed-pqc-scan scan . --baseline .quantafeed-baseline.json --ci # Fail CI ONLY on new weak crypto',
     '  npx quantafeed-pqc-scan init-ci -o .github/workflows/quantafeed-pqc.yml  # Generate offline GitHub Action',

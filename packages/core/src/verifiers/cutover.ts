@@ -29,6 +29,7 @@ import {
   sanitizeDkimDomain,
   sanitizeDkimSelector,
 } from '../discovery/dkim-migrator.js';
+import { evaluateQuicAntiAmplification } from '../export/proof-diff.js';
 import { pinnedHttpsGet } from '../probes/pinned-https.js';
 import { normalizeDomainInput } from '../probes/ssrf-guard.js';
 import { probeTlsEndpoint } from '../probes/tls-wire.js';
@@ -218,6 +219,14 @@ export function evaluateTlsCutover(
       detail: budget.fitsIw10WithMlkem
         ? `${budget.chainWireBytes.toLocaleString('en-US')} B wire chain (${budget.wireCertCount} cert${budget.wireCertCount === 1 ? '' : 's'}) → ~${budget.withMlkemFirstFlightBytes.toLocaleString('en-US')} / ${budget.iw10BudgetBytes.toLocaleString('en-US')} B first flight with ML-KEM.`
         : `${budget.chainWireBytes.toLocaleString('en-US')} B wire chain pushes first flight to ~${budget.withMlkemFirstFlightBytes.toLocaleString('en-US')} B (> 14,600 B IW10) — adds an extra network round-trip.`,
+    });
+
+    const quicCheck = evaluateQuicAntiAmplification(budget.withMlkemFirstFlightBytes);
+    checks.push({
+      id: 'quic-anti-amp-budget',
+      label: 'HTTP/3 QUIC 3× anti-amplification limit (RFC 9000 §8.1)',
+      status: quicCheck.fits ? 'pass' : 'warn',
+      detail: quicCheck.detail,
     });
   }
 
@@ -836,16 +845,20 @@ export function getDemoTlsCutoverResult(): TlsCutoverVerifyResult {
       valid: true,
       sizeBudget: {
         wireCertCount: 2,
-        chainWireBytes: 2490,
-        chainTotalBytes: 2490,
+        chainWireBytes: 1960,
+        chainTotalBytes: 1960,
         iw10BudgetBytes: 14600,
-        currentFirstFlightBytes: 2850,
-        withMlkemFirstFlightBytes: 4034,
+        currentFirstFlightBytes: 2416,
+        withMlkemFirstFlightBytes: 3504,
         projectedMldsa65FirstFlightBytes: 16179,
         fitsIw10Now: true,
         fitsIw10WithMlkem: true,
+        quicAntiAmpBudgetBytes: 3600,
+        fitsQuicAntiAmpNow: true,
+        fitsQuicAntiAmpWithMlkem: true,
+        quicExtraRoundTrip: false,
         y2038CertCount: 0,
-        summary: '2,490 B wire chain fits comfortably inside 14,600 B IW10 with ML-KEM.',
+        summary: '1,960 B ECDSA wire chain fits inside both 14,600 B TCP IW10 and 3,600 B HTTP/3 QUIC anti-amplification budget with ML-KEM.',
       },
     },
     summary: 'TLS 1.3 negotiated X25519MLKEM768 with intact classical fallback.',
