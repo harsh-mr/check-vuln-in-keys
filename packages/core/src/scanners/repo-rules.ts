@@ -249,6 +249,8 @@ function scanNginx(file: string, lines: string[]): CodeFinding[] {
               before: trimmed,
               after:
                 'ssl_protocols TLSv1.3;\nssl_ecdh_curve X25519MLKEM768:X25519:secp384r1;',
+              watchOutFor:
+                'Dropping TLSv1.2 breaks legacy clients (Java 8, old Android <10, older webhooks); keep TLSv1.2 alongside TLSv1.3 until client logs confirm zero legacy traffic, and verify OpenSSL >= 3.5.',
             },
           }),
         );
@@ -287,6 +289,48 @@ function scanNginx(file: string, lines: string[]): CodeFinding[] {
               nsaClause: 'NSA PP-26-4956 Action 2 (RFC 10024 Hybrid TLS 1.3)',
               before: trimmed,
               after: 'ssl_ecdh_curve X25519MLKEM768:X25519:secp384r1;',
+              watchOutFor:
+                'nginx -t will reject X25519MLKEM768 if Nginx is linked against OpenSSL < 3.5.0—verify `nginx -V` first, and keep X25519/secp384r1 in the fallback list.',
+            },
+          }),
+        );
+      }
+    }
+
+    // Non-blocking migration blast-radius check: undersized HTTP header buffers break ML-DSA JWTs
+    const hdrBufMatch = /\blarge_client_header_buffers\s+(\d+)\s+(\d+)([km]?)\s*;?/i.exec(trimmed);
+    if (hdrBufMatch) {
+      const count = Number.parseInt(hdrBufMatch[1]!, 10);
+      const rawSize = Number.parseInt(hdrBufMatch[2]!, 10);
+      const unit = (hdrBufMatch[3] ?? '').toLowerCase();
+      const bytes = unit === 'm' ? rawSize * 1024 * 1024 : unit === 'k' ? rawSize * 1024 : rawSize;
+      if (Number.isFinite(bytes) && bytes > 0 && bytes < 8192) {
+        findings.push(
+          makeFinding({
+            id: 'compat-nginx-small-header-buffer',
+            file,
+            line: i + 1,
+            category: 'compatibility',
+            algorithm: `large_client_header_buffers ${count} ${rawSize}${unit}`,
+            snippet: trimmed,
+            verdict: 'INCONCLUSIVE',
+            severity: 'info',
+            clock: 'cnsa2_2027',
+            message: `Nginx large_client_header_buffers (${bytes.toLocaleString('en-US')} B per buffer) is below 8 KB — ML-DSA-65/87 JWTs in Authorization or Cookie headers (4.5–7 KB+) will trigger HTTP 400 / 431 errors.`,
+            remediation: {
+              id: 'compat-nginx-raise-header-buffers',
+              title: 'Raise Nginx large_client_header_buffers to at least 16k before ML-DSA JWTs',
+              stack: 'Nginx (Compatibility)',
+              severity: 'info',
+              verdict: 'INCONCLUSIVE',
+              clock: 'cnsa2_2027',
+              summary:
+                'Increase large_client_header_buffers to 4 16k (or switch cookies to opaque session IDs) before deploying post-quantum ML-DSA JWT signatures.',
+              nsaClause: 'PQC Migration Blast-Radius — HTTP Header Size Headroom',
+              before: trimmed,
+              after: `large_client_header_buffers ${Math.max(4, count)} 16k;`,
+              watchOutFor:
+                'Larger header buffers allocate extra memory per active keep-alive connection and should be paired with request rate limits to avoid slow-header DoS.',
             },
           }),
         );
@@ -330,6 +374,8 @@ function scanCaddy(file: string, lines: string[]): CodeFinding[] {
             nsaClause: 'NSA PP-26-4956 Action 2',
             before: trimmed,
             after: 'protocols tls1.3',
+            watchOutFor:
+              'Setting protocols tls1.3 alone drops legacy TLS 1.2 clients; use `protocols tls1.2 tls1.3` if older clients still connect.',
           },
         }),
       );
@@ -359,6 +405,8 @@ function scanCaddy(file: string, lines: string[]): CodeFinding[] {
             nsaClause: 'NSA PP-26-4956 Action 2',
             before: trimmed,
             after: '# Remove manual curves override to inherit Go 1.24+ X25519MLKEM768 defaults',
+            watchOutFor:
+              'Verify Caddy is built with Go >= 1.24 (Caddy >= 2.10) before reloading; older Caddy builds will reject explicit `x25519mlkem768` names.',
           },
         }),
       );
@@ -398,6 +446,8 @@ function scanHaproxy(file: string, lines: string[]): CodeFinding[] {
             nsaClause: 'NSA PP-26-4956 Action 2',
             before: trimmed,
             after: trimmed.replace(/ssl-min-ver\s+TLSv1(?:\.[012])?/i, 'ssl-min-ver TLSv1.3'),
+            watchOutFor:
+              'Enforcing ssl-min-ver TLSv1.3 drops TLS 1.2 clients and health-check probes; verify backend/client TLS 1.3 support before cutover.',
           },
         }),
       );
@@ -428,6 +478,8 @@ function scanHaproxy(file: string, lines: string[]): CodeFinding[] {
             nsaClause: 'NSA PP-26-4956 Action 2',
             before: trimmed,
             after: trimmed.replace(curves[1]!, 'X25519MLKEM768:X25519:P-384'),
+            watchOutFor:
+              'HAProxy requires OpenSSL >= 3.5.0 (check `haproxy -vv`) to parse X25519MLKEM768; config validation (`haproxy -c`) will fail on older OpenSSL.',
           },
         }),
       );
@@ -467,6 +519,8 @@ function scanEnvoy(file: string, lines: string[]): CodeFinding[] {
             nsaClause: 'NSA PP-26-4956 Action 2',
             before: trimmed,
             after: 'tls_minimum_protocol_version: TLSv1_3',
+            watchOutFor:
+              'Confirm all upstream/downstream service-mesh sidecars and external callers support TLS 1.3 before raising tls_minimum_protocol_version.',
           },
         }),
       );
@@ -496,6 +550,8 @@ function scanEnvoy(file: string, lines: string[]): CodeFinding[] {
             nsaClause: 'NSA PP-26-4956 Action 2',
             before: trimmed,
             after: 'ecdh_curves: ["X25519MLKEM768", "X25519", "P-384"]',
+            watchOutFor:
+              'Requires Envoy >= 1.33 (BoringSSL ML-KEM support); older Envoy control planes reject the X25519MLKEM768 curve name during xDS validation.',
           },
         }),
       );
@@ -545,6 +601,8 @@ function scanTerraform(file: string, content: string, lines: string[]): CodeFind
               nsaClause: 'NSA PP-26-4956 Action 2 (RFC 10024 Hybrid TLS 1.3)',
               before: trimmed,
               after: 'ssl_policy = "ELBSecurityPolicy-TLS13-1-3-PQ-2025-09"',
+              watchOutFor:
+                'ELBSecurityPolicy-TLS13-1-3-PQ-* disables TLS 1.2; use ELBSecurityPolicy-TLS13-1-2-PQ-2025-09 if legacy TLS 1.2 clients still connect.',
             },
           }),
         );
@@ -582,6 +640,8 @@ function scanTerraform(file: string, content: string, lines: string[]): CodeFind
             nsaClause: 'NSA PP-26-4956 Action 1 & 4 (Cloud KMS PQC Migration)',
             before: trimmed,
             after: trimmed.replace(spec, isEcc ? 'ECC_NIST_P384' : 'RSA_4096'),
+            watchOutFor:
+              'Changing key_spec on an existing aws_kms_key forces resource replacement—create a new KMS key alongside the old one and re-sign/re-encrypt before scheduling deletion.',
           },
         }),
       );
@@ -629,6 +689,8 @@ function scanTerraform(file: string, content: string, lines: string[]): CodeFind
             nsaClause: 'NSA PP-26-4956 Action 1 & 3',
             before: 'algorithm = "ED25519"',
             after: 'algorithm   = "ECDSA"\necdsa_curve = "P384"',
+            watchOutFor:
+              'Changing algorithm on tls_private_key forces Terraform destroy/recreate—set lifecycle { create_before_destroy = true } and rotate downstream certs/SSH keys in stages.',
           },
         }),
       );
@@ -657,6 +719,8 @@ function scanTerraform(file: string, content: string, lines: string[]): CodeFind
             nsaClause: 'NSA PP-26-4956 Action 1 & 3',
             before: `ecdsa_curve = "${curve ?? 'P256'}"`,
             after: 'ecdsa_curve = "P384"',
+            watchOutFor:
+              'Updating ecdsa_curve recreates the tls_private_key resource—use create_before_destroy and verify dependent certificates/trust anchors rotate cleanly.',
           },
         }),
       );
@@ -685,6 +749,8 @@ function scanTerraform(file: string, content: string, lines: string[]): CodeFind
             nsaClause: 'NSA PP-26-4956 Action 3',
             before: `rsa_bits = ${effectiveBits}`,
             after: 'rsa_bits = 4096',
+            watchOutFor:
+              'RSA-4096 TLS handshakes cost ~4–6× more CPU than RSA-2048 and changing rsa_bits forces Terraform replacement—prefer ECDSA P384 if latency/CPU matters.',
           },
         }),
       );
@@ -731,6 +797,8 @@ function scanKubernetes(file: string, content: string, lines: string[]): CodeFin
               nsaClause: 'NSA PP-26-4956 Action 1 & 4',
               before: 'privateKey:\n  algorithm: Ed25519',
               after: 'privateKey:\n  algorithm: ECDSA\n  size: 384',
+              watchOutFor:
+                'Set rotationPolicy: Always to rotate on next renewal and check that no workload hard-pins the old leaf SPKI hash.',
             },
           }),
         );
@@ -762,6 +830,8 @@ function scanKubernetes(file: string, content: string, lines: string[]): CodeFin
                 nsaClause: 'NSA PP-26-4956 Action 1 & 4',
                 before: 'privateKey:\n  algorithm: ECDSA\n  size: 256',
                 after: 'privateKey:\n  algorithm: ECDSA\n  size: 384',
+                watchOutFor:
+                  'Confirm your ACME/internal CA issuer signs P-384 CSRs and that services reload the updated Secret without restart.',
               },
             }),
           );
@@ -794,6 +864,8 @@ function scanKubernetes(file: string, content: string, lines: string[]): CodeFin
                 nsaClause: 'NSA PP-26-4956 Action 3',
                 before: `privateKey:\n  algorithm: RSA\n  size: ${size}`,
                 after: 'privateKey:\n  algorithm: RSA\n  size: 4096',
+                watchOutFor:
+                  'RSA-4096 TLS handshakes cost ~4–6× more CPU than RSA-2048 on ingress pods; prefer ECDSA size: 384 unless legacy clients mandate RSA.',
               },
             }),
           );
@@ -843,6 +915,8 @@ function scanKubernetes(file: string, content: string, lines: string[]): CodeFin
               nsaClause: 'NSA PP-26-4956 Action 2',
               before: trimmed,
               after: 'ssl-protocols: "TLSv1.3"',
+              watchOutFor:
+                'Removing TLSv1.2 breaks legacy external webhooks and older cluster clients; check ingress TLS version metrics before dropping TLS 1.2.',
             },
           }),
         );
@@ -892,6 +966,8 @@ function scanWireGuardFile(file: string, lines: string[]): CodeFinding[] {
             before: '[Peer]\nPublicKey = <peer-pubkey>\nAllowedIPs = 10.0.0.2/32',
             after:
               '[Peer]\nPublicKey = <peer-pubkey>\nPresharedKey = <output-of-wg-genpsk>\nAllowedIPs = 10.0.0.2/32',
+            watchOutFor:
+              'Both tunnel endpoints must install the exact same PresharedKey simultaneously or the WireGuard handshake will silently drop packets.',
           },
         }),
       );
@@ -944,6 +1020,8 @@ function scanWireGuardFile(file: string, lines: string[]): CodeFinding[] {
                 'Rotate the exposed WireGuard private key (`wg genkey`), purge from git history, and inject secrets at runtime.',
               nsaClause: 'NSA PP-26-4956 Action 3 (Key Hygiene)',
               command: 'wg genkey | tee private.key | wg pubkey > public.key',
+              watchOutFor:
+                'Rotating the interface PrivateKey changes its derived PublicKey — update every remote peer configuration before restarting the tunnel.',
             },
           }),
         );
@@ -1003,6 +1081,8 @@ function scanJwtCode(file: string, lines: string[]): CodeFinding[] {
             nsaClause: 'NSA PP-26-4956 Action 1 & 4',
             before: trimmed,
             after: trimmed.replace(alg, 'ES384'),
+            watchOutFor:
+              'Update verifiers to accept both old and new alg/kid before switching signers; future ML-DSA JWTs grow to 3.6–6.7 KB and can overflow 4 KB browser cookies or 8 KB proxy header limits.',
           },
         }),
       );
@@ -1036,6 +1116,8 @@ function scanJwtCode(file: string, lines: string[]): CodeFinding[] {
             nsaClause: 'NSA PP-26-4956 Action 3 & 4',
             before: trimmed,
             after: trimmed.replace('RS256', 'PS384'),
+            watchOutFor:
+              'Older JWT verifiers and API gateways may reject PS384 (RSA-PSS) unless explicitly enabled; future ML-DSA tokens can exceed 4 KB cookie and 8 KB header limits.',
           },
         }),
       );
@@ -1092,6 +1174,8 @@ function scanDependenciesAndPairing(
               summary:
                 'NSA PP-26-4956 explicitly highlights pairing-based curves (BLS12-381, BN254) for inventory and migration toward hash-based or lattice-based PQC primitives (ML-DSA / SLH-DSA / STARKs).',
               nsaClause: 'NSA PP-26-4956 Action 1 (Pairing-Based Cryptography Inventory)',
+              watchOutFor:
+                'ML-DSA and hash-based signatures do not support non-interactive BLS signature aggregation; replacing pairing schemes requires protocol-level changes and much larger proof/signature payloads.',
             },
           }),
         );
@@ -1128,6 +1212,8 @@ function scanDependenciesAndPairing(
               nsaClause: 'NSA PP-26-4956 Action 1 & 4',
               before: trimmed,
               after: '"@noble/post-quantum": "^0.4.0"',
+              watchOutFor:
+                'Signature wire formats differ (DER vs IEEE P1363 raw r||s, and 2.4–4.6 KB for ML-DSA); keep legacy verification during key rollover and check persisted DB column widths.',
             },
           }),
         );
@@ -1155,6 +1241,8 @@ function scanDependenciesAndPairing(
               clock: 'immediate_ecc256',
               summary: 'Remove `node-rsa` and use Node 22+ native `crypto` (ML-KEM / ML-DSA or RSA-4096 interim).',
               nsaClause: 'NSA PP-26-4956 Action 3 & 4',
+              watchOutFor:
+                'Default padding in `node-rsa` (PKCS#1 v1.5 vs OAEP/SHA-1 vs SHA-256) differs from Node.js native `crypto`; verify existing ciphertext decryption compatibility before cutting over.',
             },
           }),
         );
@@ -1195,6 +1283,8 @@ function scanDependenciesAndPairing(
                 nsaClause: 'NSA PP-26-4956 Action 2',
                 before: trimmed,
                 after: 'rustls = "0.23.25"',
+                watchOutFor:
+                  'Enabling aws-lc-rs adds a C/CMake build dependency in CI containers; switching from the `ring` feature requires build-toolchain verification on cross-compiled targets.',
               },
             }),
           );
@@ -1245,6 +1335,8 @@ function scanTlsLibraryCode(file: string, ext: string, lines: string[]): CodeFin
               nsaClause: 'NSA PP-26-4956 Action 2',
               before: trimmed,
               after: trimmed.replace(goMin[1]!, 'VersionTLS13'),
+              watchOutFor:
+                'Enforcing MinVersion: tls.VersionTLS13 breaks TLS 1.2-only clients/webhooks; Go 1.24+ enables X25519MLKEM768 automatically for TLS 1.3 clients even when TLS 1.2 remains permitted.',
             },
           }),
         );
@@ -1279,6 +1371,8 @@ function scanTlsLibraryCode(file: string, ext: string, lines: string[]): CodeFin
               nsaClause: 'NSA PP-26-4956 Action 2',
               before: trimmed,
               after: 'CurvePreferences: []tls.CurveID{tls.X25519MLKEM768, tls.X25519, tls.CurveP384},',
+              watchOutFor:
+                'tls.X25519MLKEM768 fails to compile on Go < 1.24; bump go.mod and CI toolchains first, and note that outbound Go 1.24+ clients can trigger middlebox drops against broken firewalls (override via GODEBUG=tlsmlkem=0 if needed).',
             },
           }),
         );
@@ -1311,6 +1405,8 @@ function scanTlsLibraryCode(file: string, ext: string, lines: string[]): CodeFin
               nsaClause: 'NSA PP-26-4956 Action 2',
               before: trimmed,
               after: trimmed.replace(nodeMin[1]!, 'TLSv1.3'),
+              watchOutFor:
+                'Dropping TLSv1.2 rejects older HTTP clients and webhooks; also verify `process.versions.openssl` is >= 3.5.0 in production containers before relying on ML-KEM.',
             },
           }),
         );
@@ -1341,6 +1437,8 @@ function scanTlsLibraryCode(file: string, ext: string, lines: string[]): CodeFin
               nsaClause: 'NSA PP-26-4956 Action 2',
               before: trimmed,
               after: "ecdhCurve: 'X25519MLKEM768:X25519:P-384',",
+              watchOutFor:
+                'Node.js throws ERR_TLS_INVALID_ECDH_CURVE at startup if X25519MLKEM768 is passed on a runtime linked to OpenSSL < 3.5; check `process.versions.openssl` before deploying.',
             },
           }),
         );
@@ -1373,6 +1471,8 @@ function scanTlsLibraryCode(file: string, ext: string, lines: string[]): CodeFin
               nsaClause: 'NSA PP-26-4956 Action 2',
               before: trimmed,
               after: trimmed.replace(pyMin[1]!, 'TLSVersion.TLSv1_3'),
+              watchOutFor:
+                'Python inherits TLS groups from the system OpenSSL (`python3 -c "import ssl; print(ssl.OPENSSL_VERSION)"`); enforcing TLSv1_3 also drops TLS 1.2-only peers.',
             },
           }),
         );
@@ -1421,6 +1521,8 @@ function scanRepoSshConfig(file: string, lines: string[]): CodeFinding[] {
               nsaClause: 'NSA PP-26-4956 Action 2',
               before: clean,
               after: `KexAlgorithms mlkem768x25519-sha256,${val}`,
+              watchOutFor:
+                'OpenSSH < 9.9 rejects unknown KexAlgorithms on startup (`sshd -t` fails); upgrade sshd first and keep a classical fallback in the list for older SSH clients.',
             },
           }),
         );
@@ -1515,6 +1617,8 @@ function scanDockerfile(file: string, lines: string[]): CodeFinding[] {
               nsaClause: 'NSA PP-26-4956 Action 2 (Upgrade Runtime TLS Stacks)',
               before: trimmed,
               after: trimmed.replace(fromMatch[1]!, rule.replacement),
+              watchOutFor:
+                'Major base-image bumps change glibc/musl, OpenSSL 3.5 security levels, and native binary ABIs — rebuild native addons and test against legacy TLS peers in staging.',
             },
           }),
         );
@@ -1563,6 +1667,8 @@ function scanKeyOrCertFile(file: string, base: string, ext: string, content: str
             'Remove the private key file from git history, rotate the compromised keypair to CNSA 1.0+ / ML-DSA, and store keys in KMS/Vault.',
           nsaClause: 'NSA PP-26-4956 Action 3 (Key Management)',
           command: `git rm --cached ${file}`,
+          watchOutFor:
+            'Running `git rm` does not erase the key from git history or invalidate active certificates/sessions — treat the key as compromised and rotate/revoke it everywhere first.',
         },
       }),
     );
@@ -1602,6 +1708,8 @@ function scanKeyOrCertFile(file: string, base: string, ext: string, content: str
               clock,
               summary: parsed.note,
               nsaClause: 'NSA PP-26-4956 Action 1 & 3',
+              watchOutFor:
+                'Deploy the replacement public key to all target hosts and CI runners before removing the old key from authorized_keys.',
             },
           }),
         );
@@ -1648,9 +1756,569 @@ function scanKeyOrCertFile(file: string, base: string, ext: string, content: str
             clock: inspected.clock,
             summary: inspected.summary,
             nsaClause: 'NSA PP-26-4956 Action 4',
+            watchOutFor:
+              'Check pinned certificates, client trust stores, and embedded TLS buffer limits before swapping in larger RSA-4096 or ML-DSA certificates.',
           },
         }),
       );
+    }
+  }
+
+  return findings;
+}
+
+// ---------------------------------------------------------------------------
+// 12. Embedded TLS Buffer Compatibility Rules (Non-Blocking Advisory)
+// ---------------------------------------------------------------------------
+
+const EMBEDDED_CONFIG_EXTS = new Set([
+  '.h',
+  '.hpp',
+  '.c',
+  '.cpp',
+  '.cc',
+  '.conf',
+  '.cfg',
+  '.cmake',
+  '.mk',
+  '.ini',
+  '.txt',
+]);
+
+function isEmbeddedConfigFile(baseLower: string, ext: string): boolean {
+  return (
+    EMBEDDED_CONFIG_EXTS.has(ext) ||
+    baseLower === 'kconfig' ||
+    baseLower === 'sdkconfig' ||
+    baseLower.startsWith('sdkconfig.') ||
+    baseLower === 'prj.conf' ||
+    baseLower === 'cmakelists.txt' ||
+    baseLower === 'makefile' ||
+    baseLower.includes('mbedtls') ||
+    baseLower.includes('wolfssl') ||
+    baseLower.includes('user_settings')
+  );
+}
+
+function scanEmbeddedTlsBuffers(
+  file: string,
+  baseLower: string,
+  ext: string,
+  lines: string[],
+): CodeFinding[] {
+  if (!isEmbeddedConfigFile(baseLower, ext)) return [];
+  const findings: CodeFinding[] = [];
+
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i]!;
+    const trimmed = raw.trim();
+    if (!trimmed || trimmed.startsWith('//') || trimmed.startsWith('/*') || trimmed.startsWith('*')) {
+      continue;
+    }
+
+    // Mbed TLS C preprocessor or Kconfig/ESP-IDF/Zephyr buffer cap
+    const mbedMatch =
+      /^(?:#\s*define\s+(MBEDTLS_SSL_(?:IN|OUT|MAX)_CONTENT_LEN)\s+|(CONFIG_MBEDTLS_SSL_(?:IN|OUT|MAX)_CONTENT_LEN)\s*=\s*)(\d+)\b/.exec(
+        trimmed,
+      );
+    if (mbedMatch) {
+      const symbol = (mbedMatch[1] ?? mbedMatch[2])!;
+      const value = Number.parseInt(mbedMatch[3]!, 10);
+      if (Number.isFinite(value) && value > 0 && value < 16384) {
+        const isKconfig = symbol.startsWith('CONFIG_');
+        const severityNote =
+          value < 4096
+            ? `is too small (${value} B) even for many RSA-3072/4096 cert chains and ML-KEM hybrid TLS 1.3 handshakes`
+            : `(${value} B) is below the 16,384 B RFC 8446 TLS record size and risks truncating PQC/ML-DSA certificate chains or larger hybrid handshakes`;
+        findings.push(
+          makeFinding({
+            id: 'compat-mbedtls-small-buffer',
+            file,
+            line: i + 1,
+            category: 'compatibility',
+            algorithm: `${symbol}=${value}`,
+            snippet: trimmed,
+            verdict: 'INCONCLUSIVE',
+            severity: 'info',
+            clock: 'cnsa2_2027',
+            message: `Embedded Mbed TLS buffer ${symbol} ${severityNote}.`,
+            remediation: {
+              id: 'compat-raise-mbedtls-buffer',
+              title: `Raise ${symbol} to 16384 (or >= 8192 on RAM-constrained MCUs)`,
+              stack: 'Embedded / Mbed TLS',
+              severity: 'info',
+              verdict: 'INCONCLUSIVE',
+              clock: 'cnsa2_2027',
+              summary:
+                'Mbed TLS truncates or aborts handshakes when incoming Certificate/KeyShare records exceed MBEDTLS_SSL_IN_CONTENT_LEN. Raise IN/OUT buffers to 16384 B (or enable asymmetric IN=16384 / OUT=4096).',
+              nsaClause: 'PQC Upgrade Compatibility Check (TLS Record Size)',
+              before: trimmed,
+              after: isKconfig ? `${symbol}=16384` : `#define ${symbol} 16384`,
+              watchOutFor:
+                'Raising MBEDTLS_SSL_IN_CONTENT_LEN / OUT_CONTENT_LEN to 16384 allocates ~16 KB RAM per active TLS socket; verify MCU heap headroom or use asymmetric IN=16384 / OUT=4096.',
+            },
+          }),
+        );
+      }
+      continue;
+    }
+
+    // wolfSSL FP_MAX_BITS must be >= 2 * RSA key bits (6144 for RSA-3072, 8192 for RSA-4096)
+    const fpMatch =
+      /(?:^#\s*define\s+FP_MAX_BITS\s+(\d+)\b|-DFP_MAX_BITS=(\d+)\b)/.exec(trimmed);
+    if (fpMatch) {
+      const value = Number.parseInt((fpMatch[1] ?? fpMatch[2])!, 10);
+      if (Number.isFinite(value) && value > 0 && value < 8192) {
+        const breaksWhat =
+          value < 6144
+            ? 'breaks RSA-3072 (needs >= 6144) and RSA-4096 (needs >= 8192)'
+            : 'supports RSA-3072 but breaks RSA-4096 (needs >= 8192)';
+        findings.push(
+          makeFinding({
+            id: 'compat-wolfssl-fp-max-bits',
+            file,
+            line: i + 1,
+            category: 'compatibility',
+            algorithm: `FP_MAX_BITS=${value}`,
+            snippet: trimmed,
+            verdict: 'INCONCLUSIVE',
+            severity: 'info',
+            clock: 'cnsa2_2027',
+            message: `wolfSSL FP_MAX_BITS=${value} ${breaksWhat} during CNSA 1.0 RSA-3072/4096 upgrades.`,
+            remediation: {
+              id: 'compat-raise-wolfssl-fp-max-bits',
+              title: 'Raise wolfSSL FP_MAX_BITS to 8192 for RSA-4096 compatibility',
+              stack: 'Embedded / wolfSSL',
+              severity: 'info',
+              verdict: 'INCONCLUSIVE',
+              clock: 'cnsa2_2027',
+              summary:
+                'wolfSSL fastmath requires FP_MAX_BITS >= 2 × RSA modulus bits (6144 for RSA-3072, 8192 for RSA-4096).',
+              nsaClause: 'PQC Upgrade Compatibility Check (Embedded RSA Key Size)',
+              before: trimmed,
+              after: trimmed.replace(String(value), '8192'),
+              watchOutFor:
+                'Raising FP_MAX_BITS increases stack memory used by wolfSSL big-integer math (fp_int); verify thread stack sizes on RTOS targets.',
+            },
+          }),
+        );
+      }
+      continue;
+    }
+
+    // wolfSSL small record or certificate buffer macro
+    const wolfBufMatch =
+      /^#\s*define\s+(MAX_RECORD_SIZE|WOLFSSL_MAX_CERT_SIZE)\s+(\d+)\b/.exec(trimmed);
+    if (wolfBufMatch) {
+      const symbol = wolfBufMatch[1]!;
+      const value = Number.parseInt(wolfBufMatch[2]!, 10);
+      const minSafe = symbol === 'MAX_RECORD_SIZE' ? 16384 : 8192;
+      if (Number.isFinite(value) && value > 0 && value < minSafe) {
+        findings.push(
+          makeFinding({
+            id: 'compat-wolfssl-small-buffer',
+            file,
+            line: i + 1,
+            category: 'compatibility',
+            algorithm: `${symbol}=${value}`,
+            snippet: trimmed,
+            verdict: 'INCONCLUSIVE',
+            severity: 'info',
+            clock: 'cnsa2_2027',
+            message: `wolfSSL ${symbol}=${value} B is below ${minSafe} B and may reject ML-KEM handshakes or larger PQC certificate chains.`,
+            remediation: {
+              id: 'compat-raise-wolfssl-buffer',
+              title: `Raise wolfSSL ${symbol} to >= ${minSafe}`,
+              stack: 'Embedded / wolfSSL',
+              severity: 'info',
+              verdict: 'INCONCLUSIVE',
+              clock: 'cnsa2_2027',
+              summary: `Increase ${symbol} to at least ${minSafe} bytes so post-quantum TLS handshakes and larger certificate chains do not fail with buffer-overflow errors.`,
+              nsaClause: 'PQC Upgrade Compatibility Check (Embedded TLS Buffer)',
+              before: trimmed,
+              after: `#define ${symbol} ${minSafe}`,
+              watchOutFor:
+                'Larger TLS record/certificate buffers increase per-connection RAM allocation on embedded devices; benchmark peak memory under max concurrent sessions.',
+            },
+          }),
+        );
+      }
+    }
+  }
+
+  return findings;
+}
+
+// ---------------------------------------------------------------------------
+// 13. Database Schema Undersized Key / Signature / Token Columns (Non-Blocking)
+// ---------------------------------------------------------------------------
+
+const DB_COL_EXCLUDE_RE =
+  /(?:^|_)(?:api_key|primary_key|foreign_key|sort_key|partition_key|cache_key|routing_key|idempotency_key|secret_key|encryption_key|access_key|lookup_key|hash|digest|fingerprint|thumbprint|kid|key_id|email_signature|mail_signature|signature_type|key_type|key_alg|alg|algorithm|status|name|label|description|provider|issuer|subject|url|uri|host|domain|email)(?:$|_)/i;
+
+interface DbCryptoColSpec {
+  re: RegExp;
+  kind: string;
+  minBytes: number;
+  pqcExample: string;
+}
+
+const DB_CRYPTO_COL_SPECS: DbCryptoColSpec[] = [
+  {
+    re: /(?:^|_)(?:signature|sig|jwt_sig|jws|attestation_sig|code_sig|rsa_sig|ecdsa_sig|pqc_sig|digital_signature)(?:$|_)/i,
+    kind: 'signature',
+    minBytes: 4096,
+    pqcExample: 'ML-DSA-44 raw sig = 2,420 B (~3,228 B base64); ML-DSA-65 = 3,309 B (~4,412 B base64); ML-DSA-87 = 4,627 B (~6,172 B base64)',
+  },
+  {
+    re: /(?:^|_)(?:jwt|id_token|access_token|refresh_token|auth_token|session_token|bearer_token|oidc_token|saml_token|token_value|signed_token)(?:$|_)/i,
+    kind: 'signed token / JWT',
+    minBytes: 6000,
+    pqcExample: 'ML-DSA-44/65/87 signed JWTs typically span 3,600–6,700+ characters',
+  },
+  {
+    re: /(?:^|_)(?:public_key|pub_key|pubkey|ssh_key|ssh_public_key|pgp_key|gpg_key|jwk|jwks|signing_key|verify_key|verifying_key|dkim_key|dnskey|kem_key|pqc_key)(?:$|_)/i,
+    kind: 'public key',
+    minBytes: 4096,
+    pqcExample: 'ML-DSA-65 public key = 1,952 B (~2,650 B PEM); ML-DSA-87 = 2,592 B (~3,500 B PEM); RSA-4096 PEM ≈ 800 B',
+  },
+  {
+    re: /(?:^|_)(?:cert|certificate|x509|pem_cert|cert_chain|client_cert|tls_cert|ssl_cert|csr|cert_pem|leaf_cert)(?:$|_)/i,
+    kind: 'certificate / chain',
+    minBytes: 8192,
+    pqcExample: 'ML-DSA-65 single X.509 cert ≈ 5.5–7 KB; full chain 12–20 KB',
+  },
+];
+
+function matchDbCryptoColumn(colName: string): DbCryptoColSpec | null {
+  if (DB_COL_EXCLUDE_RE.test(colName)) return null;
+  // Also normalize camelCase -> snake_case for Prisma/ORM models
+  const snake = colName.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase();
+  if (DB_COL_EXCLUDE_RE.test(snake)) return null;
+  for (const spec of DB_CRYPTO_COL_SPECS) {
+    if (spec.re.test(snake)) return spec;
+  }
+  return null;
+}
+
+function scanDatabaseSchemaLimits(
+  file: string,
+  baseLower: string,
+  ext: string,
+  lines: string[],
+): CodeFinding[] {
+  const isSchemaCandidate =
+    ext === '.sql' ||
+    ext === '.prisma' ||
+    baseLower === 'schema.rb' ||
+    ((ext === '.py' || ext === '.ts' || ext === '.js' || ext === '.rb') &&
+      /(?:schema|model|migrat|entit|table)/i.test(file));
+  if (!isSchemaCandidate) return [];
+
+  const findings: CodeFinding[] = [];
+
+  for (let i = 0; i < lines.length; i++) {
+    const trimmed = lines[i]!.trim();
+    if (
+      !trimmed ||
+      trimmed.startsWith('--') ||
+      trimmed.startsWith('//') ||
+      trimmed.startsWith('#') ||
+      trimmed.startsWith('/*')
+    ) {
+      continue;
+    }
+
+    let colName: string | null = null;
+    let maxLen: number | null = null;
+
+    if (ext === '.sql') {
+      const m =
+        /(?:^|[,\s(`"])([a-z_][a-z0-9_]*)[`"]?\s+(?:CHARACTER\s+VARYING|NVARCHAR2?|VARCHAR2?|CHAR)\s*\(\s*(\d+)\s*\)/i.exec(
+          trimmed,
+        );
+      if (m) {
+        colName = m[1]!;
+        maxLen = Number.parseInt(m[2]!, 10);
+      }
+    } else if (ext === '.prisma') {
+      const m =
+        /^([a-zA-Z_][a-zA-Z0-9_]*)\s+String\??\s+.*@db\.(?:VarChar|Char)\(\s*(\d+)\s*\)/.exec(
+          trimmed,
+        );
+      if (m) {
+        colName = m[1]!;
+        maxLen = Number.parseInt(m[2]!, 10);
+      }
+    } else if (ext === '.py') {
+      const m =
+        /^([a-z_][a-z0-9_]*)\s*=\s*(?:models\.CharField|(?:\w+\.)?Column\(\s*(?:\w+\.)?String)\([^)]*(?:max_length\s*=\s*|String\(\s*)(\d+)/i.exec(
+          trimmed,
+        );
+      if (m) {
+        colName = m[1]!;
+        maxLen = Number.parseInt(m[2]!, 10);
+      }
+    } else if (ext === '.rb') {
+      const m = /t\.string\s+["']([a-z_][a-z0-9_]*)["'][^#\n]*limit:\s*(\d+)/i.exec(trimmed);
+      if (m) {
+        colName = m[1]!;
+        maxLen = Number.parseInt(m[2]!, 10);
+      }
+    } else {
+      // Drizzle / TypeORM varchar('col', { length: 512 })
+      const m =
+        /(?:varchar|char)\(\s*['"]([a-zA-Z_][a-zA-Z0-9_]*)['"]\s*,\s*\{\s*length:\s*(\d+)/i.exec(
+          trimmed,
+        );
+      if (m) {
+        colName = m[1]!;
+        maxLen = Number.parseInt(m[2]!, 10);
+      }
+    }
+
+    if (!colName || maxLen === null || !Number.isFinite(maxLen) || maxLen <= 0) continue;
+
+    const spec = matchDbCryptoColumn(colName);
+    if (!spec || maxLen >= spec.minBytes) continue;
+
+    findings.push(
+      makeFinding({
+        id: 'compat-db-column-size',
+        file,
+        line: i + 1,
+        category: 'compatibility',
+        algorithm: `${colName} (${maxLen} chars)`,
+        snippet: trimmed,
+        verdict: 'INCONCLUSIVE',
+        severity: 'info',
+        clock: 'cnsa2_2027',
+        message: `Column "${colName}" is capped at ${maxLen} characters, which will truncate post-quantum ${spec.kind} values (${spec.pqcExample}).`,
+        remediation: {
+          id: `compat-widen-db-col-${colName.toLowerCase().replace(/[^a-z0-9_]/g, '')}`,
+          title: `Widen "${colName}" from ${maxLen}-char cap to unbounded TEXT / BYTEA`,
+          stack: 'Database Schema',
+          severity: 'info',
+          verdict: 'INCONCLUSIVE',
+          clock: 'cnsa2_2027',
+          summary: `Migrate "${colName}" from a fixed ${maxLen}-character limit to TEXT or BYTEA before rotating to RSA-4096 or ML-DSA ${spec.kind}s.`,
+          nsaClause: 'PQC Upgrade Compatibility Check (Database Column Width)',
+          before: trimmed,
+          after:
+            ext === '.sql'
+              ? trimmed.replace(
+                  /(?:CHARACTER\s+VARYING|NVARCHAR2?|VARCHAR2?|CHAR)\s*\(\s*\d+\s*\)/i,
+                  'TEXT',
+                )
+              : ext === '.prisma'
+                ? trimmed.replace(/@db\.(?:VarChar|Char)\(\s*\d+\s*\)/, '@db.Text')
+                : `// Change "${colName}" from ${maxLen}-char limit to unbounded TEXT / BYTEA`,
+          watchOutFor:
+            'Widening columns to TEXT/BYTEA may require dropping or rebuilding B-tree indexes on that column (PostgreSQL B-tree index entries cap at ~2,704 bytes; index a SHA-256 hash instead).',
+        },
+      }),
+    );
+  }
+
+  return findings;
+}
+
+// ---------------------------------------------------------------------------
+// 14. 32-bit time_t / Year-2038 Compatibility Rules (Non-Blocking Advisory)
+// ---------------------------------------------------------------------------
+
+function scanTimeT32Risks(
+  file: string,
+  baseLower: string,
+  ext: string,
+  content: string,
+  lines: string[],
+): CodeFinding[] {
+  const findings: CodeFinding[] = [];
+  const isC = ext === '.c' || ext === '.h' || ext === '.cpp' || ext === '.hpp' || ext === '.cc';
+  const isBuild =
+    baseLower === 'makefile' ||
+    baseLower === 'cmakelists.txt' ||
+    baseLower === 'configure.ac' ||
+    baseLower === 'meson.build' ||
+    baseLower === 'dockerfile' ||
+    baseLower.startsWith('dockerfile.') ||
+    ext === '.mk' ||
+    ext === '.cmake' ||
+    ext === '.yml' ||
+    ext === '.yaml';
+  const isSqlOrPrisma = ext === '.sql' || ext === '.prisma';
+
+  if (!isC && !isBuild && !isSqlOrPrisma) return findings;
+
+  const hasTimeBits64 = /_TIME_BITS\s*=\s*64/.test(content);
+  const looksMySql =
+    ext === '.sql' && /\b(?:ENGINE\s*=\s*(?:InnoDB|MyISAM)|AUTO_INCREMENT|TINYINT)\b/i.test(content);
+
+  for (let i = 0; i < lines.length; i++) {
+    const trimmed = lines[i]!.trim();
+    if (
+      !trimmed ||
+      trimmed.startsWith('//') ||
+      trimmed.startsWith('# ') ||
+      trimmed.startsWith('--') ||
+      trimmed.startsWith('/*') ||
+      trimmed.startsWith('*')
+    ) {
+      continue;
+    }
+
+    if (isC) {
+      const castTime = /\(\s*(?:int32_t|int)\s*\)\s*time\s*\(/.test(trimmed);
+      const narrowExpiry =
+        /\b(?:int32_t|uint32_t)\s+[a-z_]*(?:not_after|not_before|cert_exp|token_exp|key_exp|valid_until|valid_to|expiry_epoch|unix_time)[a-z0-9_]*\b/i.test(
+          trimmed,
+        );
+      const mbedTimeMacro =
+        /^#\s*define\s+MBEDTLS_PLATFORM_TIME_TYPE_MACRO\s+(?:int32_t|int)\b/.test(trimmed);
+
+      if (castTime || narrowExpiry || mbedTimeMacro) {
+        findings.push(
+          makeFinding({
+            id: 'compat-time-t-y2038',
+            file,
+            line: i + 1,
+            category: 'compatibility',
+            algorithm: '32-bit time_t / Y2038',
+            snippet: trimmed,
+            verdict: 'INCONCLUSIVE',
+            severity: 'info',
+            clock: 'cnsa2_2027',
+            message:
+              '32-bit integer timestamp detected: signed 32-bit Unix timestamps overflow on 2038-01-19, breaking validation of long-lived CA/device certificates expiring after 2038.',
+            remediation: {
+              id: 'compat-c-time64',
+              title: 'Use 64-bit time_t / int64_t for certificate and token timestamps',
+              stack: 'C / C++ / Embedded',
+              severity: 'info',
+              verdict: 'INCONCLUSIVE',
+              clock: 'cnsa2_2027',
+              summary:
+                'Replace 32-bit time casts/fields with `int64_t` or `time_t` compiled with `-D_TIME_BITS=64 -D_FILE_OFFSET_BITS=64`.',
+              nsaClause: 'PQC Upgrade Compatibility Check (Year 2038 / 32-bit time_t)',
+              before: trimmed,
+              after: mbedTimeMacro
+                ? '#define MBEDTLS_PLATFORM_TIME_TYPE_MACRO int64_t'
+                : trimmed.replace(/\b(?:int32_t|uint32_t|int)\b/, 'int64_t'),
+              watchOutFor:
+                'Switching to 64-bit time_t (_TIME_BITS=64) changes the C ABI layout of timeval/timespec/stat structs; rebuild linked libraries and verify on-disk or wire timestamp serialization.',
+            },
+          }),
+        );
+      }
+      continue;
+    }
+
+    if (isBuild && !hasTimeBits64) {
+      const target32 =
+        /(?:^|[\s"'=])(-m32|arm-linux-gnueabi(?:hf)?|i[36]86-linux-gnu|mips(?:el)?-linux-gnu|armv7(?:l|hl)?-linux)(?=$|[\s"'=:,;])/.exec(
+          trimmed,
+        );
+      if (target32) {
+        findings.push(
+          makeFinding({
+            id: 'compat-time-t-y2038',
+            file,
+            line: i + 1,
+            category: 'compatibility',
+            algorithm: `32-bit target (${target32[1]}) without _TIME_BITS=64`,
+            snippet: trimmed,
+            verdict: 'INCONCLUSIVE',
+            severity: 'info',
+            clock: 'cnsa2_2027',
+            message: `32-bit build target "${target32[1]}" without -D_TIME_BITS=64 may default to 32-bit time_t (Y2038 overflow on 2038-01-19 for long-lived TLS/PKI certs).`,
+            remediation: {
+              id: 'compat-build-time64',
+              title: 'Enable 64-bit time_t (-D_TIME_BITS=64) on 32-bit Linux targets',
+              stack: 'C / Build System',
+              severity: 'info',
+              verdict: 'INCONCLUSIVE',
+              clock: 'cnsa2_2027',
+              summary:
+                'Add `-D_TIME_BITS=64 -D_FILE_OFFSET_BITS=64` (glibc >= 2.34) or use musl >= 1.2 on 32-bit targets so certificate expiry verification survives past 2038.',
+              nsaClause: 'PQC Upgrade Compatibility Check (Year 2038 / 32-bit time_t)',
+              before: trimmed,
+              after: `${trimmed} -D_TIME_BITS=64 -D_FILE_OFFSET_BITS=64`,
+              watchOutFor:
+                '_TIME_BITS=64 requires glibc >= 2.34 (or musl >= 1.2) and changes ABI struct sizes; rebuild all statically/dynamically linked C dependencies together.',
+            },
+          }),
+        );
+        // Report once per build file to avoid noise
+        break;
+      }
+    }
+
+    if (isSqlOrPrisma) {
+      // Explicit 32-bit integer epoch expiry column (never blindly flag PostgreSQL TIMESTAMP!)
+      const sqlIntExpiry =
+        ext === '.sql'
+          ? /(?:^|[,\s(`"])([a-z_]*(?:cert_exp|cert_expires|not_after|not_before|key_expires|token_exp|expires_at_epoch|expiry_epoch|valid_until_epoch|valid_to_epoch)[a-z0-9_]*)[`"]?\s+(?:INT4|INTEGER|INT)(?!\s*8|\s*64)\b/i.exec(
+              trimmed,
+            )
+          : null;
+      const prismaIntExpiry =
+        ext === '.prisma' && !/@db\.BigInt\b/.test(trimmed)
+          ? /^([a-zA-Z_]*(?:certExp|notAfter|notBefore|keyExpires|tokenExp|expiresAtEpoch|expiryEpoch|validUntilEpoch)[a-zA-Z0-9_]*)\s+Int\b/.exec(
+              trimmed,
+            )
+          : null;
+      // MySQL TIMESTAMP wraps on 2038-01-19 (PostgreSQL TIMESTAMP is 64-bit and safe!)
+      const mysqlTsExpiry =
+        looksMySql
+          ? /(?:^|[,\s(`"])([a-z_]*(?:not_after|not_before|cert_exp|key_exp|expires_at|valid_until|valid_to)[a-z0-9_]*)[`"]?\s+TIMESTAMP\b/i.exec(
+              trimmed,
+            )
+          : null;
+
+      const match = sqlIntExpiry ?? prismaIntExpiry ?? mysqlTsExpiry;
+      if (match) {
+        const col = match[1]!;
+        const isMysqlTs = Boolean(mysqlTsExpiry && !sqlIntExpiry && !prismaIntExpiry);
+        findings.push(
+          makeFinding({
+            id: 'compat-time-t-y2038',
+            file,
+            line: i + 1,
+            category: 'compatibility',
+            algorithm: isMysqlTs ? `${col} (MySQL TIMESTAMP)` : `${col} (32-bit INT epoch)`,
+            snippet: trimmed,
+            verdict: 'INCONCLUSIVE',
+            severity: 'info',
+            clock: 'cnsa2_2027',
+            message: isMysqlTs
+              ? `MySQL TIMESTAMP column "${col}" overflows on 2038-01-19; long-lived CA/device certificates expiring after 2038 will fail to store.`
+              : `32-bit integer expiry column "${col}" overflows on 2038-01-19 (Unix epoch 2,147,483,647) when storing long-lived certificates or keys.`,
+            remediation: {
+              id: `compat-sql-time64-${col.toLowerCase().replace(/[^a-z0-9_]/g, '')}`,
+              title: isMysqlTs
+                ? `Migrate MySQL column "${col}" from TIMESTAMP to DATETIME`
+                : `Widen expiry column "${col}" from 32-bit INT to BIGINT (INT8)`,
+              stack: 'Database Schema',
+              severity: 'info',
+              verdict: 'INCONCLUSIVE',
+              clock: 'cnsa2_2027',
+              summary: isMysqlTs
+                ? `MySQL TIMESTAMP is 32-bit (max 2038-01-19). Use DATETIME (or BIGINT epoch) for certificate/key validity dates.`
+                : `Upgrade "${col}" to BIGINT / INT8 so Unix timestamps past 2038-01-19 do not overflow.`,
+              nsaClause: 'PQC Upgrade Compatibility Check (Year 2038 / 32-bit time_t)',
+              before: trimmed,
+              after: isMysqlTs
+                ? trimmed.replace(/\bTIMESTAMP\b/i, 'DATETIME')
+                : ext === '.prisma'
+                  ? trimmed.replace(/\bInt\b/, 'BigInt')
+                  : trimmed.replace(/\b(?:INT4|INTEGER|INT)\b/i, 'BIGINT'),
+              watchOutFor:
+                'ALTER TABLE column type changes can take an exclusive table lock on large tables; run via an online schema migration tool (pt-online-schema-change / gh-ost / expand-contract) and verify ORM BigInt serialization.',
+            },
+          }),
+        );
+      }
     }
   }
 
@@ -1703,7 +2371,8 @@ export function scanFileContent(entry: FileEntry): CodeFinding[] {
     baseLower.includes('nginx') ||
     file.toLowerCase().includes('/nginx/') ||
     ext === '.nginx' ||
-    (ext === '.conf' && /\bssl_(?:protocols|ecdh_curve)\b/.test(content))
+    (ext === '.conf' &&
+      /\b(?:ssl_(?:protocols|ecdh_curve)|large_client_header_buffers)\b/.test(content))
   ) {
     findings.push(...scanNginx(file, lines));
   }
@@ -1787,6 +2456,11 @@ export function scanFileContent(entry: FileEntry): CodeFinding[] {
     findings.push(...scanJwtCode(file, lines));
     findings.push(...scanTlsLibraryCode(file, ext, lines));
   }
+
+  // Non-blocking PQC upgrade compatibility checks ("Will the fix break something?")
+  findings.push(...scanEmbeddedTlsBuffers(file, baseLower, ext, lines));
+  findings.push(...scanDatabaseSchemaLimits(file, baseLower, ext, lines));
+  findings.push(...scanTimeT32Risks(file, baseLower, ext, content, lines));
 
   return findings;
 }

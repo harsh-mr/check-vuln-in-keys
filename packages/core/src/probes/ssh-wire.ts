@@ -127,6 +127,8 @@ export function gradeSshAlgorithms(
       before: `KexAlgorithms curve25519-sha256,ecdh-sha2-nistp256,diffie-hellman-group14-sha256`,
       after: `KexAlgorithms mlkem768x25519-sha256,sntrup761x25519-sha512,ecdh-sha2-nistp384`,
       command: `ssh -o KexAlgorithms=mlkem768x25519-sha256 -vvv ${host}`,
+      watchOutFor:
+        'Keep a classical fallback (ecdh-sha2-nistp384 or curve25519-sha256) at the end of KexAlgorithms until all CI runners, Ansible hosts, and SFTP clients run OpenSSH >= 9.9—otherwise older clients will fail to connect.',
     });
   }
 
@@ -148,6 +150,8 @@ export function gradeSshAlgorithms(
       nsaClause: 'NSA PP-26-4956 Action 2 — Remove DSA, SHA-1, and DH groups < 3072 bits',
       before: `HostKeyAlgorithms ssh-dss,ssh-rsa,ssh-ed25519`,
       after: `HostKeyAlgorithms ssh-mldsa44-ed25519,ecdsa-sha2-nistp384,rsa-sha2-512`,
+      watchOutFor:
+        'Removing SHA-1 ssh-rsa breaks very old SFTP/Paramiko/JSch clients—check sshd auth logs for ssh-rsa/ssh-dss connections before cutting over, and verify ssh-mldsa44-ed25519 is supported by your OpenSSH version (10.6+).',
     });
   }
 

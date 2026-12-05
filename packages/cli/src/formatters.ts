@@ -2,11 +2,17 @@ import crypto from 'node:crypto';
 import type {
   CbomComponent,
   CbomDocument,
+  CutoverCheckItem,
+  CutoverStatus,
   ExposureReport,
   GithubUserKeysResult,
   LocalAndRepoAudit,
   PqcVerdict,
   RemediationDiff,
+  RepoBaselineComparison,
+  RepoFixApplyResult,
+  RepoFixPlan,
+  ScanProofDiff,
   SshProbeResult,
   TlsEndpointResult,
 } from '@quantafeed/core';
@@ -83,6 +89,10 @@ function renderRemediations(remediations: RemediationDiff[], maxItems = 10): str
       lines.push(`     ${style.dim('$')} ${style.boldCyan(rem.command)}`);
     }
 
+    if (rem.watchOutFor) {
+      lines.push(`     ${style.yellow('Watch out for:')} ${rem.watchOutFor}`);
+    }
+
     blocks.push(lines.join('\n'));
   });
 
@@ -93,6 +103,20 @@ function renderRemediations(remediations: RemediationDiff[], maxItems = 10): str
   }
 
   return blocks.join('\n\n');
+}
+
+function formatHardwareStatus(status: 'ready' | 'limited' | 'unavailable' | 'permission_denied'): string {
+  switch (status) {
+    case 'ready':
+      return style.green('READY');
+    case 'limited':
+      return style.yellow('LIMITED');
+    case 'permission_denied':
+      return style.dim('NO ACCESS');
+    case 'unavailable':
+    default:
+      return style.dim('NOT FOUND');
+  }
 }
 
 export function renderLocalAudit(audit: LocalAndRepoAudit, includePrivacyBanner = true): string {
@@ -136,6 +160,30 @@ export function renderLocalAudit(audit: LocalAndRepoAudit, includePrivacyBanner 
     );
   }
 
+  // 1b. Hardware & Platform Compatibility (Non-Blocking)
+  if (audit.hardware && audit.hardware.length > 0) {
+    sections.push(style.bold('Hardware & Platform Capabilities (Non-Blocking)'));
+    const hwRows = audit.hardware.map((h) => [
+      style.bold(h.label),
+      formatHardwareStatus(h.status),
+      h.firmware ?? (h.model ? h.model.slice(0, 14) : style.dim('—')),
+      h.supportedAlgorithms.length > 0 ? h.supportedAlgorithms.slice(0, 5).join(', ') : style.dim('—'),
+      h.watchOutFor ? `${h.summary} Watch out: ${h.watchOutFor}` : h.summary,
+    ]);
+    sections.push(
+      renderBoxTable(
+        [
+          { header: 'Hardware', maxWidth: 22 },
+          { header: 'Status', maxWidth: 11 },
+          { header: 'FW / Model', maxWidth: 14 },
+          { header: 'Algorithms', maxWidth: 26 },
+          { header: 'Details', maxWidth: 44 },
+        ],
+        hwRows,
+      ),
+    );
+  }
+
   // 2. ~/.ssh Public Keys & Config
   sections.push(style.bold(`2. ~/.ssh Public Keys & Config (${audit.sshKeys.length})`));
   if (audit.sshKeys.length === 0) {
@@ -165,18 +213,22 @@ export function renderLocalAudit(audit: LocalAndRepoAudit, includePrivacyBanner 
   }
 
   // 3. Codebase & Infra Findings
+  const compatCount = audit.codeFindings.filter((f) => f.category === 'compatibility').length;
+  const cryptoCount = audit.codeFindings.length - compatCount;
   sections.push(
-    style.bold(`3. Codebase & Infra Findings (${audit.codeFindings.length})`),
+    style.bold(
+      `3. Codebase & Infra Findings (${cryptoCount} crypto${compatCount > 0 ? `, ${compatCount} upgrade-risk advisories` : ''})`,
+    ),
   );
   if (audit.codeFindings.length === 0) {
     sections.push(style.green('  ✓ No exposed classical cryptography or legacy TLS configs detected.'));
   } else {
     const rows = audit.codeFindings.slice(0, 40).map((f) => [
       `${f.file}:${f.line}`,
-      f.category,
+      f.category === 'compatibility' ? style.yellow('compat') : f.category,
       f.algorithm,
-      formatSeverity(f.severity),
-      formatVerdict(f.verdict),
+      f.category === 'compatibility' ? style.yellow('ADVISORY') : formatSeverity(f.severity),
+      f.category === 'compatibility' ? style.yellow('UPGRADE RISK') : formatVerdict(f.verdict),
       f.message,
     ]);
     sections.push(
@@ -219,6 +271,10 @@ export function renderLocalAudit(audit: LocalAndRepoAudit, includePrivacyBanner 
         summary: `${t.tool} ${t.version ?? ''} lacks RFC 10024 / ML-KEM post-quantum support (${t.note}).`,
         nsaClause: 'NSA PP-26-4956 Action 2 — Upgrade cryptographic libraries & toolchains',
         command: t.upgradeCommand,
+        watchOutFor:
+          t.tool === 'openssl'
+            ? 'Upgrading system OpenSSL can break dynamically linked binaries; prefer side-by-side OpenSSL 3.5+ or upgraded OS/container base images.'
+            : `Verify existing scripts/configs against ${t.tool} >= ${t.minPqcVersion} in staging before rolling out to production hosts.`,
       });
     }
   }
@@ -359,6 +415,31 @@ export function renderDomainReport(report: ExposureReport): string {
     ),
   );
 
+  // 1b. TLS Size & Middlebox Compatibility Readout (when available)
+  const apexBudget = report.apex.cert?.sizeBudget;
+  const middleboxDrops = endpoints.filter((ep) => ep.wire?.middleboxDropDetected);
+  if (apexBudget || middleboxDrops.length > 0) {
+    const tlsCompatLines: string[] = [];
+    if (apexBudget) {
+      const iw10Status = apexBudget.fitsIw10WithMlkem
+        ? style.green('fits IW10')
+        : style.yellow('exceeds IW10');
+      tlsCompatLines.push(
+        `  ${style.dim('TLS first-burst budget:')} ${apexBudget.chainWireBytes.toLocaleString()} B cert chain (${apexBudget.wireCertCount} wire cert${apexBudget.wireCertCount === 1 ? '' : 's'}) · ~${apexBudget.withMlkemFirstFlightBytes.toLocaleString()} / ${apexBudget.iw10BudgetBytes.toLocaleString()} B with ML-KEM (${iw10Status}) · ~${apexBudget.projectedMldsa65FirstFlightBytes.toLocaleString()} B with ML-DSA-65`,
+      );
+    }
+    if (middleboxDrops.length > 0) {
+      tlsCompatLines.push(
+        `  ${style.yellow('ML-KEM middlebox alert:')} ${middleboxDrops.map((e) => e.host).join(', ')} dropped or stalled on the ~1.5 KB hybrid ML-KEM ClientHello.`,
+      );
+    } else if (report.apex.wire?.clientHelloBytes) {
+      tlsCompatLines.push(
+        `  ${style.dim('ML-KEM middlebox check:')} ${style.green('clean')} (${report.apex.wire.clientHelloBytes.toLocaleString()} B hybrid ClientHello accepted${report.apex.wire.hrrTriggered ? ' via HRR' : ''})`,
+      );
+    }
+    sections.push(tlsCompatLines.join('\n'));
+  }
+
   // 2. Email & DNSSEC Summary
   const e = report.emailDns;
   sections.push(style.bold('2. Email Transport & DNSSEC Summary'));
@@ -368,10 +449,35 @@ export function renderDomainReport(report: ExposureReport): string {
       : e.dnssec.enabled
         ? 'enabled'
         : 'not signed';
+  const dnsSizeDetail = e.dnssec.sizeCheck
+    ? (() => {
+        const sc = e.dnssec.sizeCheck!;
+        const bytesPart =
+          sc.dnskeyResponseBytes !== undefined
+            ? `${sc.dnskeyResponseBytes}/${sc.udpLimitBytes} B DNSKEY`
+            : `limit ${sc.udpLimitBytes} B`;
+        const tcpPart =
+          sc.tcpFallbackStatus === 'open'
+            ? 'TCP/53 OK'
+            : sc.tcpFallbackStatus === 'refused'
+              ? 'TCP/53 REFUSED'
+              : sc.tcpFallbackStatus === 'blocked_or_timeout'
+                ? 'TCP/53 blocked/timeout'
+                : 'TCP/53 skipped';
+        const rsa4096 = sc.projections.find((p) => p.algorithm.includes('4096'));
+        const projPart = rsa4096 ? ` · RSA-4096 ≈ ${rsa4096.estimatedBytes} B` : '';
+        return `${bytesPart} · ${tcpPart}${projPart}`;
+      })()
+    : null;
   const dkimSummary =
     e.dkim.length > 0
       ? e.dkim
-          .map((d) => `${d.selector}: ${d.keyType}${d.keyBits ? `-${d.keyBits}` : ''}`)
+          .map((d) => {
+            const base = `${d.selector}: ${d.keyType}${d.keyBits ? `-${d.keyBits}` : ''}`;
+            if (d.reassemblyValid === false) return `${base} [BROKEN TXT]`;
+            if (d.chunkCount && d.chunkCount > 1) return `${base} (${d.chunkCount} TXT chunks OK)`;
+            return base;
+          })
           .join(', ')
       : 'none discovered';
   const mxSummary =
@@ -395,6 +501,17 @@ export function renderDomainReport(report: ExposureReport): string {
           formatVerdict(e.dnssec.verdict),
           `AD=${e.dnssec.authenticatedData ? 'yes' : 'no'} · ${dnssecAlgs}`,
         ],
+        ...(dnsSizeDetail
+          ? [
+              [
+                'DNS Size / TCP',
+                e.dnssec.sizeCheck?.exceedsUdpLimit || e.dnssec.sizeCheck?.tcpFallbackStatus === 'refused'
+                  ? style.yellow('WATCH OUT')
+                  : style.green('HEADROOM OK'),
+                dnsSizeDetail,
+              ],
+            ]
+          : []),
         [
           'MTA-STS',
           formatVerdict(e.mtaSts.verdict),
@@ -669,6 +786,25 @@ export function buildLocalCbom(audit: LocalAndRepoAudit): CbomDocument {
     });
   });
 
+  (audit.hardware ?? []).forEach((hw, idx) => {
+    if (!hw.detected) return;
+    components.push({
+      type: 'device',
+      'bom-ref': `local-hw-${idx}-${hw.component}`,
+      name: hw.label,
+      version: hw.firmware,
+      description: hw.summary,
+      properties: [
+        { name: 'quantafeed:hardware-kind', value: hw.component },
+        { name: 'quantafeed:status', value: hw.status },
+        { name: 'quantafeed:supports-pqc', value: String(hw.supportsPqc) },
+        ...(hw.supportedAlgorithms.length > 0
+          ? [{ name: 'quantafeed:algorithms', value: hw.supportedAlgorithms.join(', ') }]
+          : []),
+      ],
+    });
+  });
+
   audit.sshKeys.forEach((key, idx) => {
     if (key.source === 'private_unread') return;
     components.push({
@@ -751,3 +887,323 @@ export function formatStreamProgressLine(prefix: string, detail: string): string
   const paddedPrefix = padVisible(style.cyan(prefix), Math.max(10, visibleLength(prefix)));
   return `  ${style.dim('›')} ${paddedPrefix} ${detail}`;
 }
+
+function cliVerdictWeight(v: PqcVerdict): number {
+  switch (v) {
+    case 'CNSA_2_READY':
+      return 1;
+    case 'RFC_10024_HYBRID':
+      return 0.92;
+    case 'CNSA_1_INTERIM':
+      return 0.55;
+    case 'PP_26_4956_EXPOSED':
+      return 0.15;
+    default:
+      return 0.5;
+  }
+}
+
+export function computeCliDomainScore(report: ExposureReport): { score: number; grade: string } {
+  const frontDoorPts = Math.round(cliVerdictWeight(report.apex.verdict) * 40);
+  const defSubs = report.subdomains.filter((s) => s.verdict !== 'INCONCLUSIVE');
+  const subPts =
+    defSubs.length > 0
+      ? Math.round(
+          (defSubs.reduce((sum, s) => sum + cliVerdictWeight(s.verdict), 0) / defSubs.length) * 35,
+        )
+      : Math.round(cliVerdictWeight(report.apex.verdict) * 35);
+  const wire = report.apex.wire;
+  const tls13Ok = Boolean(wire && /1\.3/.test(wire.negotiatedVersion) && !wire.middleboxDropDetected);
+  const transportPts = wire
+    ? (tls13Ok ? 9 : 3) + (!wire.tls12Supported ? 3 : 0) + (report.apex.cert?.valid ? 3 : 2)
+    : 0;
+  const emailPts = Math.round(cliVerdictWeight(report.emailDns.verdict) * 10);
+  const score = Math.max(0, Math.min(100, frontDoorPts + subPts + transportPts + emailPts));
+  const grade =
+    score >= 95
+      ? 'A+'
+      : score >= 88
+        ? 'A'
+        : score >= 78
+          ? 'B'
+          : score >= 65
+            ? 'C'
+            : score >= 50
+              ? 'D'
+              : 'F';
+  return { score, grade };
+}
+
+export function renderCutoverResult(
+  title: string,
+  status: CutoverStatus,
+  summary: string,
+  checks: CutoverCheckItem[],
+): string {
+  const badge =
+    status === 'safe_to_switch'
+      ? style.boldGreen('SAFE TO SWITCH')
+      : status === 'warning'
+        ? style.boldYellow('READY WITH WARNINGS')
+        : style.boldRed('BLOCKED — DO NOT CUT OVER');
+
+  const lines: string[] = [
+    renderBox([style.bold(title), `Status: ${badge}`, summary], 84),
+    '',
+  ];
+
+  const rows = checks.map((c) => [
+    c.label,
+    c.status === 'pass'
+      ? style.boldGreen('PASS')
+      : c.status === 'warn'
+        ? style.boldYellow('WARN')
+        : style.boldRed('FAIL'),
+    c.detail,
+  ]);
+  lines.push(
+    renderBoxTable(
+      [
+        { header: 'Check', maxWidth: 32 },
+        { header: 'Result', maxWidth: 8 },
+        { header: 'Detail', maxWidth: 56 },
+      ],
+      rows,
+    ),
+  );
+  return lines.join('\n');
+}
+
+export function renderProofDiff(diff: ScanProofDiff): string {
+  const deltaStr = diff.scoreDelta > 0 ? `+${diff.scoreDelta}` : `${diff.scoreDelta}`;
+  const badge =
+    diff.outcome === 'improved'
+      ? style.boldGreen(`IMPROVED (${deltaStr} pts)`)
+      : diff.outcome === 'regressed'
+        ? style.boldRed(`REGRESSED (${deltaStr} pts)`)
+        : style.dim('UNCHANGED (0 pts)');
+
+  const lines: string[] = [
+    renderBox(
+      [
+        style.bold(`Before → After Verification Proof — ${diff.domain}`),
+        `Score: ${diff.beforeScore}/100 (${diff.beforeGrade}) → ${diff.afterScore}/100 (${diff.afterGrade})  ·  ${badge}`,
+        diff.summary,
+      ],
+      84,
+    ),
+    '',
+  ];
+
+  if (diff.improved.length > 0) {
+    lines.push(style.boldGreen(`Verified Upgrades (${diff.improved.length})`));
+    lines.push(
+      renderBoxTable(
+        [
+          { header: 'Area', maxWidth: 12 },
+          { header: 'Target', maxWidth: 28 },
+          { header: 'Before', maxWidth: 22 },
+          { header: 'After', maxWidth: 24 },
+        ],
+        diff.improved.map((i) => [i.area, i.target, i.before, style.green(i.after)]),
+      ),
+    );
+    lines.push('');
+  }
+
+  if (diff.regressed.length > 0) {
+    lines.push(style.boldRed(`Regressions Detected (${diff.regressed.length})`));
+    lines.push(
+      renderBoxTable(
+        [
+          { header: 'Area', maxWidth: 12 },
+          { header: 'Target', maxWidth: 28 },
+          { header: 'Before', maxWidth: 22 },
+          { header: 'After', maxWidth: 24 },
+        ],
+        diff.regressed.map((r) => [r.area, r.target, r.before, style.red(r.after)]),
+      ),
+    );
+    lines.push('');
+  }
+
+  if (diff.safetyChecks.length > 0) {
+    lines.push(style.bold('Post-Upgrade Safety Checks'));
+    lines.push(
+      renderBoxTable(
+        [
+          { header: 'Check', maxWidth: 32 },
+          { header: 'Status', maxWidth: 8 },
+          { header: 'Detail', maxWidth: 52 },
+        ],
+        diff.safetyChecks.map((s) => [
+          s.label,
+          s.status === 'pass'
+            ? style.boldGreen('PASS')
+            : s.status === 'warn'
+              ? style.boldYellow('WARN')
+              : style.boldRed('FAIL'),
+          s.detail,
+        ]),
+      ),
+    );
+  }
+
+  return lines.join('\n');
+}
+
+export function renderRepoFixPlan(
+  plan: RepoFixPlan,
+  applied?: RepoFixApplyResult,
+): string {
+  const modeLabel = applied
+    ? style.boldGreen(`APPLIED (${applied.appliedEdits} edit(s) across ${applied.appliedFiles.length} file(s))`)
+    : style.boldCyan(`DRY RUN (${plan.readyCount} ready · ${plan.heldCount} held · ${plan.coordinatedSkippedCount} coordinated · ${plan.manualCount} manual)`);
+
+  const lines: string[] = [
+    renderBox(
+      [
+        style.bold(`QuantaFeed Dependency-Aware Auto-Fixer — ${plan.targetLabel}`),
+        `Mode: ${modeLabel}`,
+        plan.environment.hasLegacyOpensslBase
+          ? style.yellow(
+              `Dependency guard active: detected legacy OpenSSL < 3.5 Dockerfile base (${plan.environment.dockerBaseImages
+                .filter((d) => d.supportsOpenssl35 === false)
+                .map((d) => `${d.file}: ${d.image}`)
+                .slice(0, 2)
+                .join(', ')})`,
+            )
+          : 'Environment check: no conflicting legacy OpenSSL < 3.5 Dockerfiles detected.',
+      ],
+      88,
+    ),
+    '',
+  ];
+
+  if (plan.edits.length === 0) {
+    lines.push(style.green('✓ No actionable crypto or compatibility edits found in this repository.'));
+    return lines.join('\n');
+  }
+
+  const rows = plan.edits.map((e) => {
+    const statusLabel =
+      e.status === 'ready'
+        ? applied
+          ? style.boldGreen('APPLIED')
+          : style.boldGreen('READY')
+        : e.status === 'held_dependency'
+          ? style.boldYellow('HELD')
+          : e.status === 'skipped_coordination'
+            ? style.cyan('COORD')
+            : style.dim('MANUAL');
+    return [
+      `${e.file}:${e.line}`,
+      statusLabel,
+      e.title,
+      e.reason ?? e.watchOutFor ?? 'Safe single-line patch',
+    ];
+  });
+
+  lines.push(
+    renderBoxTable(
+      [
+        { header: 'Location', maxWidth: 28 },
+        { header: 'Status', maxWidth: 8 },
+        { header: 'Fix', maxWidth: 30 },
+        { header: 'Safety / Watch out for', maxWidth: 44 },
+      ],
+      rows,
+    ),
+  );
+
+  if (!applied && plan.unifiedDiff) {
+    lines.push('');
+    lines.push(style.bold('Unified Diff Preview (`--apply` to write, or `--out fix.patch` for `git apply`):'));
+    for (const diffLine of plan.unifiedDiff.split('\n')) {
+      if (diffLine.startsWith('+++') || diffLine.startsWith('---')) {
+        lines.push(style.bold(diffLine));
+      } else if (diffLine.startsWith('@@')) {
+        lines.push(style.cyan(diffLine));
+      } else if (diffLine.startsWith('+')) {
+        lines.push(style.green(diffLine));
+      } else if (diffLine.startsWith('-')) {
+        lines.push(style.red(diffLine));
+      } else {
+        lines.push(style.dim(diffLine));
+      }
+    }
+  }
+
+  if (applied && applied.verificationHints.length > 0) {
+    lines.push('');
+    lines.push(style.bold('Next — Verify Locally Before Committing:'));
+    for (const hint of applied.verificationHints) {
+      lines.push(`  • ${hint}`);
+    }
+  }
+
+  return lines.join('\n');
+}
+
+export function renderRepoBaselineComparison(comp: RepoBaselineComparison): string {
+  const badge = comp.passesCiGate
+    ? style.boldGreen('PASSED (0 new regressions)')
+    : style.boldRed(`FAILED (+${comp.newBlockingFindings.length} new regression(s))`);
+
+  const lines: string[] = [
+    renderBox(
+      [
+        style.bold('QuantaFeed CI Repo Baseline Gate'),
+        `Status: ${badge}`,
+        comp.summary,
+      ],
+      84,
+    ),
+    '',
+  ];
+
+  if (comp.newBlockingFindings.length > 0) {
+    lines.push(style.boldRed(`New Blocking Regressions (${comp.newBlockingFindings.length})`));
+    lines.push(
+      renderBoxTable(
+        [
+          { header: 'Location', maxWidth: 28 },
+          { header: 'Algorithm', maxWidth: 22 },
+          { header: 'Finding', maxWidth: 46 },
+        ],
+        comp.newBlockingFindings.map((f) => [`${f.file}:${f.line}`, f.algorithm, f.message]),
+      ),
+    );
+    lines.push('');
+  }
+
+  if (comp.newCompatibilityFindings.length > 0) {
+    lines.push(
+      style.boldYellow(`New Upgrade-Risk Advisories (Non-Blocking: ${comp.newCompatibilityFindings.length})`),
+    );
+    lines.push(
+      renderBoxTable(
+        [
+          { header: 'Location', maxWidth: 28 },
+          { header: 'Risk', maxWidth: 22 },
+          { header: 'Detail', maxWidth: 46 },
+        ],
+        comp.newCompatibilityFindings.map((f) => [`${f.file}:${f.line}`, f.algorithm, f.message]),
+      ),
+    );
+    lines.push('');
+  }
+
+  if (comp.resolvedEntries.length > 0) {
+    lines.push(
+      style.boldGreen(`Resolved Legacy Baseline Debt (-${comp.resolvedEntries.length} item(s)):`),
+    );
+    for (const r of comp.resolvedEntries.slice(0, 10)) {
+      lines.push(`  ✓ ${r.file} (${r.algorithm})`);
+    }
+  }
+
+  return lines.join('\n');
+}
+
+

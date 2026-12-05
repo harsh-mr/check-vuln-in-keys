@@ -1,21 +1,42 @@
 # QuantaFeed
 
-> Open-source Post-Quantum Cryptography (PQC) and NSA Cybersecurity Advisory PP-26-4956 (Dec 2, 2026) exposure checker, transparent 0–100 Quantum Safety Scorer, and zero-downtime remediation workbench.
+> Open-source SSL/TLS, Post-Quantum Cryptography (PQC), CycloneDX 1.6 CBOM, and NSA Cybersecurity Advisory PP-26-4956 (Dec 2, 2026) exposure scanner, transparent 0–100 Quantum Safety Scorer, and zero-downtime remediation workbench.
 
-QuantaFeed audits real live TLS 1.3 RFC 10024 key exchange (`X25519MLKEM768`, `SecP384r1MLKEM1024`, `MLKEM1024`), hidden Certificate Transparency subdomains, X.509 chains, DNSSEC, MTA-STS, DKIM, connected SaaS operational endpoints, GitHub SSH keys, public repositories, and local developer toolchains (`npx quantafeed-pqc-scan`) — exposing "The CDN Illusion" (where a marketing homepage passes behind a CDN while `api.*`, `auth.*`, `mail.*`, SSH, and code still use 256-bit ECC).
+QuantaFeed audits live TLS 1.3 RFC 10024 key exchange (`X25519MLKEM768`, `SecP384r1MLKEM1024`, `MLKEM1024`), hidden Certificate Transparency subdomains, X.509 chains, DNSSEC, MTA-STS, DKIM, OIDC/OAuth JWKS login signers, connected SaaS operational endpoints, GitHub SSH keys, public repositories, and local developer toolchains (`npx quantafeed-pqc-scan`) — exposing "The CDN Illusion" (where a marketing homepage passes behind a CDN while `api.*`, `auth.*`, `mail.*`, SSH, and code still use 256-bit ECC).
 
 ## Live Public API for AI Agents (No Auth Required)
 
-- [Full Domain Audit JSON](https://www.quantafeed.com/api/scan/domain?domain=google.com&format=json): `GET /api/scan/domain?domain=<host>&format=json` — full TLS 1.3 wire trace, subdomains, DNSSEC/MTA-STS/DKIM, SaaS stack, and priority remediation diffs.
+- [Full Domain Audit JSON](https://www.quantafeed.com/api/scan/domain?domain=google.com&format=json): `GET /api/scan/domain?domain=<host>&format=json` — full TLS 1.3 wire trace, subdomains, DNSSEC/MTA-STS/DKIM, OIDC/JWKS, SaaS stack, and priority remediation diffs.
 - [Fast Single-Host TLS Probe](https://www.quantafeed.com/api/quick?host=cloudflare.com): `GET /api/quick?host=<host>` — sub-second RFC 10024 TLS 1.3 ML-KEM check.
 - [Head-to-Head Comparison](https://www.quantafeed.com/api/compare?a=google.com&b=stripe.com): `GET /api/compare?a=<domain1>&b=<domain2>` — side-by-side post-quantum comparison of two domains.
 - [GitHub User Public SSH Keys Audit](https://www.quantafeed.com/api/scan/github-user?user=torvalds): `GET /api/scan/github-user?user=<username>` — checks RSA/ECDSA/Ed25519/ML-DSA keys from `github.com/<user>.keys`.
 - [Public GitHub Repo Audit](https://www.quantafeed.com/api/scan/github-repo?repo=harsh-mr/check-vuln-in-keys): `GET /api/scan/github-repo?repo=<owner/repo>` — scans public repo tarball (5 MB / 200-file cap) for legacy TLS/JWT/WireGuard/crypto configs.
+- [Zero-Trust Pre-Cutover Verifiers API](https://www.quantafeed.com/verify): `GET /api/verify/tls?staging=<host>&prod=<host>`, `GET /api/verify/dkim?domain=<domain>&selector=<sel>`, `GET /api/verify/jwks?target=<domain|url>` — verify staging TLS ML-KEM + classical fallback, live DKIM split-TXT reassembly & SHA-256 match, and JWKS dual-key overlap before cutting over production.
 - [Live SVG Status Badge](https://www.quantafeed.com/badge/www.quantafeed.com.svg): `GET /badge/<domain>.svg` — embeddable README status badge.
+- [Dynamic Open Graph Report Card](https://www.quantafeed.com/og/google.com.svg): `GET /og/<domain>.svg` — 1200×630 SVG social preview card.
 - [OpenAPI 3.1 Specification](https://www.quantafeed.com/openapi.json): Machine-readable API schema for tool-calling AI agents.
 
-## Documentation & Reference
+## Free Standalone Security & PQC Tools
 
-- [Complete Technical Reference & NSA PP-26-4956 Guide](https://www.quantafeed.com/llms-full.txt): Full 0–100 scoring formula, algorithm classification tables, 6 Immediate Actions, 2026–2035 deadlines, copy-paste Nginx/Cloudflare/AWS/Caddy/Envoy/Go configs, and CLI usage.
-- [Live Web App](https://www.quantafeed.com/): Interactive Simple (plain English) and Technical modes, AI Agent Fix Prompt generator, and CycloneDX 1.6 CBOM export.
-- [Source Code (GitHub)](https://github.com/harsh-mr/check-vuln-in-keys): Pure TypeScript monorepo (`@quantafeed/core`, `quantafeed` CLI, Hono API server, React web app, Manifest V3 Chrome extension).
+- [Zero-Trust Pre-Cutover Live Verifiers (TLS, DKIM 255-Byte Splitter & JWKS Rollover)](https://www.quantafeed.com/verify)
+- [SSL / TLS 1.3 & Post-Quantum Checker](https://www.quantafeed.com/tools/ssl-tls-checker)
+- [100% Local JWT Decoder & Quantum Risk Inspector](https://www.quantafeed.com/tools/jwt-inspector)
+- [100% Local X.509 PEM & Public Key Decoder](https://www.quantafeed.com/tools/pem-decoder)
+- [SSH Post-Quantum (`mlkem768x25519`) & Key Auditor](https://www.quantafeed.com/tools/ssh-checker)
+- [Certificate Transparency Subdomain & CDN Illusion Scanner](https://www.quantafeed.com/tools/subdomain-finder)
+- [MTA-STS, DANE & Email TLS Checker + Policy Generator](https://www.quantafeed.com/tools/mta-sts-checker)
+- [DNSSEC Validation & DNSKEY Algorithm Checker](https://www.quantafeed.com/tools/dnssec-checker)
+- [DKIM Public Key Size & Algorithm Checker](https://www.quantafeed.com/tools/dkim-checker)
+- [OIDC / OAuth JWKS Security & Quantum Signing Checker](https://www.quantafeed.com/tools/jwks-checker)
+- [Open-Source CycloneDX 1.6 CBOM Generator (CLI + Web)](https://www.quantafeed.com/tools/cbom-generator)
+- [100% Local WireGuard PresharedKey Checker](https://www.quantafeed.com/tools/wireguard-checker)
+
+## Research, Comparisons & Remediation Guides
+
+- [State of the CDN Illusion (Dec 2026) — 50 Top Tech & Gov Domains Live Study](https://www.quantafeed.com/reports/state-of-the-cdn-illusion-2026): Reproducible live RFC 10024 wire measurements + raw JSON dataset (`/data/cdn-illusion-2026.json`).
+- [Best Free PQC & TLS Scanners Compared (2026)](https://www.quantafeed.com/compare/pqc-scanners-2026): QuantaFeed vs. SSL Labs, SecurityHeaders, Ciphersound, DigiCert, QuReady, and QRAMM.
+- [NSA Advisory PP-26-4956 Guide (Dec 2026)](https://www.quantafeed.com/guides/nsa-pp-26-4956-december-2026): Algorithm classifications, 6 Immediate Actions, and 2027–2035 CNSA 2.0 timelines.
+- [PQC Size Limits & What Breaks Guide](https://www.quantafeed.com/guides/pqc-size-limits-what-breaks): DNSSEC 1,232 B UDP MTU & TCP/53, DKIM split TXT reassembly, TLS IW10 first-burst & middlebox drops, ML-DSA JWT 4 KB cookie / 8 KB header limits, embedded Mbed TLS/wolfSSL buffers, DB column widths, 32-bit `time_t`, and TPM/YubiKey/PKCS#11 hardware caps.
+- [Enable X25519MLKEM768 in Nginx](https://www.quantafeed.com/fix/enable-x25519mlkem768-nginx) · [Cloudflare Origin PQC](https://www.quantafeed.com/fix/cloudflare-origin-post-quantum-tls) · [AWS ALB / CloudFront](https://www.quantafeed.com/fix/aws-alb-cloudfront-post-quantum-tls) · [OpenSSH PQ Warning](https://www.quantafeed.com/fix/openssh-post-quantum-kex-warning) · [JWT / OIDC ES256 Migration](https://www.quantafeed.com/fix/jwt-es256-rs256-quantum-migration)
+- [Complete Technical Reference](https://www.quantafeed.com/llms-full.txt): Full 0–100 scoring formula, algorithm tables, copy-paste server configs, and CLI usage.
+- [Source Code (GitHub)](https://github.com/harsh-mr/check-vuln-in-keys): MIT-licensed pure TypeScript monorepo.

@@ -215,8 +215,10 @@ describe('SEO and AI agent discoverability', () => {
           <meta property="og:url" content="https://www.quantafeed.com/" />
           <meta property="og:title" content="Default" />
           <meta property="og:description" content="Default desc" />
+          <meta property="og:image" content="https://www.quantafeed.com/og-card.png" />
           <meta name="twitter:title" content="Default" />
           <meta name="twitter:description" content="Default desc" />
+          <meta name="twitter:image" content="https://www.quantafeed.com/og-card.png" />
         </head><body><div id="root"></div></body></html>`,
       );
       fs.writeFileSync(path.join(tmpDir, 'robots.txt'), 'User-agent: *\nAllow: /\n');
@@ -228,16 +230,80 @@ describe('SEO and AI agent discoverability', () => {
       expect(homeHtml).toContain('<h1>Your homepage looks quantum-safe.');
       expect(homeHtml).toContain('https://www.quantafeed.com/');
 
-      // Guide route gets guide-specific title, canonical, and NSA PP-26-4956 content
+      // Guide route (legacy query param consolidates canonical to clean path)
       const guideHtml = await (await app.request('/?view=guide')).text();
       expect(guideHtml).toContain('<title>Why Post-Quantum Encryption Matters — NSA PP-26-4956 Guide — QuantaFeed</title>');
-      expect(guideHtml).toContain('<link rel="canonical" href="https://www.quantafeed.com/?view=guide" />');
+      expect(guideHtml).toContain('<link rel="canonical" href="https://www.quantafeed.com/guides/nsa-pp-26-4956-december-2026" />');
       expect(guideHtml).toContain('NSA Advisory PP-26-4956');
 
-      // Domain route gets domain-specific title & canonical
+      // Clean micro-tool, fix, comparison, and 2026 study routes emit rich SSR HTML + JSON-LD
+      const toolHtml = await (await app.request('/tools/ssh-checker')).text();
+      expect(toolHtml).toContain('<link rel="canonical" href="https://www.quantafeed.com/tools/ssh-checker" />');
+      expect(toolHtml).toContain('mlkem768x25519');
+      expect(toolHtml).toContain('SoftwareApplication');
+      expect(toolHtml).toContain('FAQPage');
+
+      const fixHtml = await (await app.request('/fix/enable-x25519mlkem768-nginx')).text();
+      expect(fixHtml).toContain('<link rel="canonical" href="https://www.quantafeed.com/fix/enable-x25519mlkem768-nginx" />');
+      expect(fixHtml).toContain('ssl_ecdh_curve X25519MLKEM768');
+      expect(fixHtml).toContain('TechArticle');
+
+      const compareHtml = await (await app.request('/compare/pqc-scanners-2026')).text();
+      expect(compareHtml).toContain('<link rel="canonical" href="https://www.quantafeed.com/compare/pqc-scanners-2026" />');
+      expect(compareHtml).toContain('Qualys SSL Labs');
+
+      const reportStudyHtml = await (await app.request('/reports/state-of-the-cdn-illusion-2026')).text();
+      expect(reportStudyHtml).toContain('<link rel="canonical" href="https://www.quantafeed.com/reports/state-of-the-cdn-illusion-2026" />');
+      expect(reportStudyHtml).toContain('State of the CDN Illusion');
+
+      const sizeGuideHtml = await (await app.request('/guides/pqc-size-limits-what-breaks')).text();
+      expect(sizeGuideHtml).toContain('<link rel="canonical" href="https://www.quantafeed.com/guides/pqc-size-limits-what-breaks" />');
+      expect(sizeGuideHtml).toContain('1,232 B');
+      expect(sizeGuideHtml).toContain('TechArticle');
+      expect(sizeGuideHtml).toContain('FAQPage');
+
+      const verifyHtml = await (await app.request('/verify')).text();
+      expect(verifyHtml).toContain('<link rel="canonical" href="https://www.quantafeed.com/verify" />');
+      expect(verifyHtml).toContain('WebApplication');
+      expect(verifyHtml).toContain('FAQPage');
+
+      // Zero-Trust Pre-Cutover Verifier API endpoints (demo + input/SSRF validation)
+      const tlsDemo = await app.request('/api/verify/tls?demo=1');
+      expect(tlsDemo.status).toBe(200);
+      expect(((await tlsDemo.json()) as { status: string }).status).toBe('safe_to_switch');
+
+      const dkimDemo = await app.request('/api/verify/dkim?demo=1');
+      expect(dkimDemo.status).toBe(200);
+      expect(((await dkimDemo.json()) as { status: string }).status).toBe('safe_to_switch');
+
+      const jwksDemo = await app.request('/api/verify/jwks?demo=1');
+      expect(jwksDemo.status).toBe(200);
+      expect(((await jwksDemo.json()) as { dualKeyPublished: boolean }).dualKeyPublished).toBe(true);
+
+      const badTls = await app.request('/api/verify/tls?staging=127.0.0.1');
+      expect(badTls.status).toBe(400);
+
+      const missingDkim = await app.request('/api/verify/dkim?domain=example.com');
+      expect(missingDkim.status).toBe(400);
+
+      // Domain route gets clean /report/:domain canonical + dynamic /og/:domain.svg social card
       const domainHtml = await (await app.request('/?domain=google.com')).text();
       expect(domainHtml).toContain('<title>google.com Quantum Safety Report &amp; Fix Playbook — QuantaFeed</title>');
-      expect(domainHtml).toContain('<link rel="canonical" href="https://www.quantafeed.com/?domain=google.com" />');
+      expect(domainHtml).toContain('<link rel="canonical" href="https://www.quantafeed.com/report/google.com" />');
+      expect(domainHtml).toContain('https://www.quantafeed.com/og/google.com.svg');
+
+      // Non-curated arbitrary /report/:domain sets X-Robots-Tag: noindex, follow to protect crawl budget
+      const uncuratedRes = await app.request('/report/random-unlisted-host.example');
+      expect(uncuratedRes.status).toBe(200);
+      expect(uncuratedRes.headers.get('x-robots-tag')).toBe('noindex, follow');
+
+      // Dynamic 1200x630 Open Graph SVG report card endpoint
+      const ogRes = await app.request('/og/acme.example.svg');
+      expect(ogRes.status).toBe(200);
+      expect(ogRes.headers.get('content-type')).toContain('image/svg+xml');
+      const ogSvg = await ogRes.text();
+      expect(ogSvg).toContain('viewBox="0 0 1200 630"');
+      expect(ogSvg).toContain('acme.example');
 
       // Malicious domain query param is rejected safely (zero XSS)
       const xssHtml = await (await app.request('/?domain=%3Cscript%3Ealert(1)%3C/script%3E')).text();

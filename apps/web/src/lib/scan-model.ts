@@ -300,16 +300,19 @@ export function buildScanModel(params: {
 
   if (localAudit) {
     for (const cf of localAudit.codeFindings) {
-      const tone = verdictToTone(cf.verdict);
+      const isCompat = cf.category === 'compatibility';
+      const tone: SummaryTone = isCompat ? 'warn' : verdictToTone(cf.verdict);
       const shortFile = cf.file.split('/').slice(-1)[0] ?? cf.file;
       nodes.push({
-        id: `code-${cf.id}`,
+        id: `code-${cf.id}-${cf.line}`,
         cluster: 'code',
         tab: 'local',
         label: `${shortFile}:${cf.line}`,
         simpleLabel: `${shortFile}`,
-        techMeta: `${cf.algorithm} · ${statusLabel(tone, false).toLowerCase()}`,
-        simpleMeta: statusLabel(tone, true),
+        techMeta: isCompat
+          ? `${cf.algorithm} · upgrade risk`
+          : `${cf.algorithm} · ${statusLabel(tone, false).toLowerCase()}`,
+        simpleMeta: isCompat ? 'Watch out' : statusLabel(tone, true),
         tone,
       });
     }
@@ -385,6 +388,8 @@ export interface FixChecklistItem {
   tone: SummaryTone;
   patchText: string;
   summary: string;
+  /** Operational caveat ("Watch out for:") attached to this upgrade step. */
+  watchOutFor?: string;
   items: RemediationDiff[];
 }
 
@@ -393,7 +398,7 @@ function extractCleanHost(text: string): string | null {
   for (const m of matches) {
     const c = m[1]!;
     if (/^\d+(?:\.\d+)+$/.test(c)) continue;
-    if (/\.(ts|js|py|go|rs|conf|cfg|tf|yaml|yml|json|md|pem|pub|sh)$/i.test(c)) continue;
+    if (/\.(ts|js|py|go|rs|conf|cfg|tf|yaml|yml|json|md|pem|pub|sh|sql|prisma|h|c)$/i.test(c)) continue;
     return c;
   }
   return null;
@@ -444,6 +449,16 @@ function inferAreaAndTransition(item: RemediationDiff, domain: string): {
 } {
   const hay = `${item.title} ${item.summary} ${item.stack}`.toLowerCase();
   const host = extractCleanHost(item.title) ?? extractCleanHost(item.summary);
+  if (item.id.startsWith('compat-')) {
+    return {
+      area: 'Code',
+      areaBadge: 'Code · Compatibility',
+      target: item.stack,
+      now: 'Size / ABI cap',
+      changeTo: 'Widen before PQC',
+      minutes: 15,
+    };
+  }
   if (item.id.startsWith('identity-')) {
     const jwksHost = item.summary.match(/`https:\/\/([^/`]+)/)?.[1] ?? domain;
     const byId: Record<string, { now: string; changeTo: string; minutes: number }> = {
@@ -456,7 +471,7 @@ function inferAreaAndTransition(item: RemediationDiff, domain: string): {
     const t = byId[item.id] ?? { now: 'Classical keys', changeTo: 'ML-DSA', minutes: 30 };
     return { area: 'Logins', areaBadge: 'Logins · JWKS', target: jwksHost, ...t };
   }
-  const fileMatch = item.title.match(/([a-zA-Z0-9_./~-]+\.(?:conf|tf|ts|js|py|go|rs|cfg|yaml|yml|json|sh)(?::\d+)?)/);
+  const fileMatch = item.title.match(/([a-zA-Z0-9_./~-]+\.(?:conf|tf|ts|js|py|go|rs|cfg|yaml|yml|json|sh|sql|prisma|h|c)(?::\d+)?)/);
   const sshMatch = item.title.match(/(~\/\.ssh\/[a-zA-Z0-9_.-]+)/);
 
   if (/dkim/.test(hay)) {
@@ -465,8 +480,8 @@ function inferAreaAndTransition(item: RemediationDiff, domain: string): {
       area: 'Email',
       areaBadge: 'Email · DKIM',
       target: `${sel}._domainkey`,
-      now: /1024/.test(hay) ? 'RSA-1024' : 'Weak DKIM',
-      changeTo: 'RSA-2048+',
+      now: /1024/.test(hay) ? 'RSA-1024' : /broken|malformed|truncat/.test(hay) ? 'Malformed TXT' : 'RSA-2048',
+      changeTo: /3072/.test(hay) ? 'RSA-3072' : 'RSA-2048+',
       minutes: 5,
     };
   }
@@ -570,9 +585,9 @@ function inferAreaAndTransition(item: RemediationDiff, domain: string): {
   };
 }
 
-/** Login-token fixes are not part of the quantum score (yet), so they earn no points. */
+/** Login-token and compatibility fixes are not part of the quantum score (yet), so they earn no points. */
 function isUnscored(item: RemediationDiff): boolean {
-  return item.id.startsWith('identity-');
+  return item.id.startsWith('identity-') || item.id.startsWith('compat-');
 }
 
 export function buildFixChecklist(
@@ -606,6 +621,7 @@ export function buildFixChecklist(
       const title =
         g.items.length > 1 ? g.meta.pluralTitle(g.items.length) : g.meta.title;
       const trans = simpleTransitionFor(g.key, g.meta.priority.tone);
+      const watchOutFor = primary.watchOutFor ?? g.items.find((x) => x.watchOutFor)?.watchOutFor;
       return {
         id: g.key,
         area: inferred.area,
@@ -623,6 +639,7 @@ export function buildFixChecklist(
         tone: g.meta.priority.tone,
         patchText: primary.after ?? primary.command ?? primary.summary,
         summary: g.meta.summary,
+        ...(watchOutFor ? { watchOutFor } : {}),
         items: g.items,
       };
     });
@@ -671,6 +688,7 @@ export function buildFixChecklist(
       tone: meta.priority.tone,
       patchText: item.after ?? item.command ?? item.summary,
       summary: item.summary,
+      ...(item.watchOutFor ? { watchOutFor: item.watchOutFor } : {}),
       items: [item],
     };
   });

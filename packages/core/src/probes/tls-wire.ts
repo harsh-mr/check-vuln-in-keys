@@ -887,6 +887,7 @@ export async function probeTlsOnSocket(
       tls12Supported: false,
       hrrTriggered: false,
       middleboxDropDetected: isDrop,
+      clientHelloBytes: hello.length,
       latencyMs: res.latencyMs,
       opensslReproCmd,
     };
@@ -916,6 +917,7 @@ export async function probeTlsOnSocket(
     tls12WeakCiphers,
     hrrTriggered: Boolean(parsed.isHrr),
     middleboxDropDetected: false,
+    clientHelloBytes: hello.length,
     latencyMs: res.latencyMs,
     opensslReproCmd,
   };
@@ -1289,6 +1291,7 @@ export async function probeTlsEndpoint(
     tls12WeakCiphers: tls12WeakCiphers.length > 0 ? tls12WeakCiphers : undefined,
     hrrTriggered,
     middleboxDropDetected,
+    clientHelloBytes: prefHello.length,
     latencyMs: Date.now() - startedAt,
     opensslReproCmd,
   };

@@ -10,12 +10,13 @@ import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import type {
   CodeFinding,
+  HardwareCapabilityFinding,
   LocalAndRepoAudit,
   LocalToolFinding,
   PqcVerdict,
   SshKeyFinding,
 } from '../types.js';
-import { scanLocalTools } from './local-tools.js';
+import { scanLocalHardware, scanLocalTools } from './local-tools.js';
 import { scanLocalSsh } from './ssh-local.js';
 import {
   isConventionalSshPrivateKeyName,
@@ -218,8 +219,11 @@ export async function scanLocalAndRepo(
   const resolvedDir = path.resolve(targetDir ?? process.cwd());
   const effectiveMaxFiles = options?.maxFiles ?? DEFAULT_MAX_FILES;
 
-  const [tools, sshKeys, repoResult] = await Promise.all([
+  const [tools, hardware, sshKeys, repoResult] = await Promise.all([
     options?.skipTools ? Promise.resolve<LocalToolFinding[]>([]) : scanLocalTools(),
+    options?.skipTools
+      ? Promise.resolve<HardwareCapabilityFinding[]>([])
+      : scanLocalHardware(),
     options?.skipSsh
       ? Promise.resolve<SshKeyFinding[]>([])
       : scanLocalSsh(options?.sshDir),
@@ -235,7 +239,9 @@ export async function scanLocalAndRepo(
   const allVerdicts: PqcVerdict[] = [
     ...tools.filter((t) => t.installed).map((t) => t.verdict),
     ...sshKeys.map((k) => k.verdict),
-    ...repoResult.findings.map((f) => f.verdict),
+    ...repoResult.findings
+      .filter((f) => f.category !== 'compatibility')
+      .map((f) => f.verdict),
   ];
 
   const verdict = aggregateLocalVerdict(allVerdicts);
@@ -247,6 +253,7 @@ export async function scanLocalAndRepo(
     privacyGuarantee:
       '100% offline local scan. Private keys in ~/.ssh are NEVER read; repository private key bytes are NEVER echoed or transmitted.',
     tools,
+    ...(hardware.length > 0 ? { hardware } : {}),
     sshKeys,
     codeFindings: repoResult.findings,
     filesScanned: repoResult.filesScanned,

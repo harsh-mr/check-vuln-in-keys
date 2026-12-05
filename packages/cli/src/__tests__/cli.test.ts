@@ -71,6 +71,31 @@ describe('parseCliArgs', () => {
       noColor: true,
     });
     expect(pnpmDemo.target).toBeUndefined();
+    expect(
+      parseCliArgs(['fix', './infra', '--apply', '--include-coordinated', '--force-unsafe']),
+    ).toMatchObject({
+      command: 'fix',
+      target: './infra',
+      apply: true,
+      includeCoordinated: true,
+      forceUnsafe: true,
+    });
+    expect(
+      parseCliArgs(['init-ci', '-o', '.github/workflows/quantafeed-pqc.yml']),
+    ).toMatchObject({
+      command: 'init-ci',
+      out: '.github/workflows/quantafeed-pqc.yml',
+    });
+    expect(
+      parseCliArgs(['scan', '.', '--baseline', '.quantafeed-baseline.json', '--ci', '--markdown']),
+    ).toMatchObject({
+      command: 'scan',
+      target: '.',
+      baseline: '.quantafeed-baseline.json',
+      ci: true,
+      failOn: 'exposed',
+      markdown: true,
+    });
     expect(parseCliArgs(['--fail-on', 'bogus']).errors.length).toBeGreaterThan(0);
   });
 });
@@ -114,7 +139,7 @@ describe('runCli end-to-end (offline demo, JSON, CBOM, CI exit code, sync manife
     }
   });
 
-  it('prints privacy banner and local audit tables in demo mode', async () => {
+  it('prints privacy banner, hardware capabilities, Watch out for, and local audit tables in demo mode', async () => {
     const cap = createCaptureIo();
     const code = await runCli(['--demo', '--no-color'], cap.io);
     expect(code).toBe(0);
@@ -123,7 +148,17 @@ describe('runCli end-to-end (offline demo, JSON, CBOM, CI exit code, sync manife
       'quantafeed v0.1.1 · Offline by default · Zero telemetry · Private keys are NEVER read',
     );
     expect(out).toContain('Local Toolchain PQC Support');
+    expect(out).toContain('Hardware & Platform Capabilities (Non-Blocking)');
     expect(out).toContain('Codebase & Infra Findings');
+    expect(out).toContain('Watch out for:');
+
+    const domCap = createCaptureIo();
+    const domCode = await runCli(['domain', 'acme.example', '--demo', '--no-color'], domCap.io);
+    expect(domCode).toBe(0);
+    const domOut = domCap.getStdout();
+    expect(domOut).toContain('TLS first-burst budget:');
+    expect(domOut).toContain('DNS Size / TCP');
+    expect(domOut).toContain('Watch out for:');
   });
 
   it('outputs clean machine JSON and writes --out file', async () => {
@@ -248,5 +283,120 @@ describe('runCli end-to-end (offline demo, JSON, CBOM, CI exit code, sync manife
     } finally {
       await started.close();
     }
+  });
+
+  it('runs verify tls/dkim/jwks demo checks and domain --save-baseline / --diff-baseline proof', async () => {
+    const tlsCap = createCaptureIo();
+    expect(await runCli(['verify', 'tls', '--demo', '--no-color'], tlsCap.io)).toBe(0);
+    expect(tlsCap.getStdout()).toContain('SAFE TO SWITCH');
+    expect(tlsCap.getStdout()).toContain('Classical fallback intact');
+
+    const dkimCap = createCaptureIo();
+    expect(await runCli(['verify', 'dkim', '--demo', '--markdown'], dkimCap.io)).toBe(0);
+    expect(dkimCap.getStdout()).toContain('DKIM Pre-Cutover Verification');
+    expect(dkimCap.getStdout()).toContain('SAFE TO SWITCH');
+
+    const jwksCap = createCaptureIo();
+    expect(await runCli(['verify', 'jwks', '--demo', '--json'], jwksCap.io)).toBe(0);
+    expect(JSON.parse(jwksCap.getStdout())).toHaveProperty('dualKeyPublished', true);
+
+    const baselinePath = path.join(os.tmpdir(), `quantafeed-baseline-${Date.now()}.json`);
+    tempFiles.push(baselinePath);
+
+    const saveCap = createCaptureIo();
+    expect(
+      await runCli(
+        ['domain', 'acme.example', '--demo', '--save-baseline', baselinePath, '--json'],
+        saveCap.io,
+      ),
+    ).toBe(0);
+    expect(fs.existsSync(baselinePath)).toBe(true);
+
+    const diffCap = createCaptureIo();
+    expect(
+      await runCli(
+        ['domain', 'acme.example', '--demo', '--diff-baseline', baselinePath, '--markdown'],
+        diffCap.io,
+      ),
+    ).toBe(0);
+    expect(diffCap.getStdout()).toContain('Post-Quantum Upgrade Verification Receipt');
+    expect(diffCap.getStdout()).toContain('acme.example');
+  });
+
+  it('runs init-ci, dependency-aware fix (dry-run + --apply), and scan --save-baseline / --baseline --ci gate', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'quantafeed-cli-fix-'));
+    tempFiles.push(tmpDir);
+
+    const nginxPath = path.join(tmpDir, 'nginx.conf');
+    const dockerPath = path.join(tmpDir, 'Dockerfile');
+    const originalNginx = [
+      'server {',
+      '  ssl_protocols TLSv1.2;',
+      '  ssl_ecdh_curve prime256v1;',
+      '  large_client_header_buffers 4 4k;',
+      '}',
+      '',
+    ].join('\n');
+    fs.writeFileSync(dockerPath, 'FROM ubuntu:24.04\n', 'utf8');
+    fs.writeFileSync(nginxPath, originalNginx, 'utf8');
+
+    // 1. init-ci generates workflow YAML to disk
+    const workflowPath = path.join(tmpDir, '.github', 'workflows', 'quantafeed-pqc.yml');
+    const initCap = createCaptureIo();
+    expect(await runCli(['init-ci', '-o', workflowPath, '--no-color'], initCap.io)).toBe(0);
+    expect(fs.existsSync(workflowPath)).toBe(true);
+    expect(fs.readFileSync(workflowPath, 'utf8')).toContain('--baseline .quantafeed-baseline.json');
+
+    // 2. Dry-run `fix` previews diff & holds back X25519MLKEM768 without mutating disk
+    const dryCap = createCaptureIo();
+    expect(await runCli(['fix', tmpDir, '--skip-tools', '--no-color'], dryCap.io)).toBe(0);
+    expect(dryCap.getStdout()).toContain('HELD');
+    expect(dryCap.getStdout()).toContain('DRY RUN');
+    expect(fs.readFileSync(nginxPath, 'utf8')).toBe(originalNginx);
+
+    // 3. `fix --apply` writes safe edits while keeping held ML-KEM curve untouched
+    const applyCap = createCaptureIo();
+    expect(await runCli(['fix', tmpDir, '--skip-tools', '--apply', '--no-color'], applyCap.io)).toBe(0);
+    const patchedNginx = fs.readFileSync(nginxPath, 'utf8');
+    expect(patchedNginx).toContain('  ssl_protocols TLSv1.3;');
+    expect(patchedNginx).toContain('  large_client_header_buffers 4 16k;');
+    expect(patchedNginx).toContain('  ssl_ecdh_curve prime256v1;');
+
+    // 4. Save repository baseline (captures the remaining held nginx-ecdh-no-pq finding)
+    const baselinePath = path.join(tmpDir, '.quantafeed-baseline.json');
+    const saveCap = createCaptureIo();
+    expect(
+      await runCli(
+        ['scan', tmpDir, '--skip-tools', '--skip-ssh', '--save-baseline', baselinePath, '--json'],
+        saveCap.io,
+      ),
+    ).toBe(0);
+    expect(fs.existsSync(baselinePath)).toBe(true);
+
+    // 5. Baseline CI check PASSES (exit 0) when no new weak crypto was introduced
+    const passCap = createCaptureIo();
+    expect(
+      await runCli(
+        ['scan', tmpDir, '--skip-tools', '--skip-ssh', '--baseline', baselinePath, '--ci', '--markdown'],
+        passCap.io,
+      ),
+    ).toBe(0);
+    expect(passCap.getStdout()).toContain('Passed');
+
+    // 6. Introducing a brand-new PP_26_4956_EXPOSED ES256 signer FAILS CI (exit 2) with PR Markdown comment
+    fs.writeFileSync(
+      path.join(tmpDir, 'auth.ts'),
+      "export const t = jwt.sign(payload, secret, { algorithm: 'ES256' });\n",
+      'utf8',
+    );
+    const failCap = createCaptureIo();
+    expect(
+      await runCli(
+        ['scan', tmpDir, '--skip-tools', '--skip-ssh', '--baseline', baselinePath, '--ci', '--markdown'],
+        failCap.io,
+      ),
+    ).toBe(2);
+    expect(failCap.getStdout()).toContain('New Quantum Regressions');
+    expect(failCap.getStdout()).toContain('auth.ts');
   });
 });

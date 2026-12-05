@@ -1,8 +1,11 @@
 import crypto from 'node:crypto';
 import net from 'node:net';
 import tls from 'node:tls';
-import type { CertChainInfo, CertInfo, PqcVerdict } from '../types.js';
+import type { CertChainInfo, CertInfo, PqcVerdict, TlsSizeBudget } from '../types.js';
 import { parseCertDerDetails } from './asn1.js';
+
+export const TLS_IW10_FIRST_BURST_BYTES = 14600;
+const Y2038_EPOCH_MS = Date.UTC(2038, 0, 19, 3, 14, 7);
 
 function formatDistinguishedName(dn: string): string {
   return dn
@@ -10,6 +13,73 @@ function formatDistinguishedName(dn: string): string {
     .map((line) => line.trim())
     .filter(Boolean)
     .join(', ');
+}
+
+function isAfterY2038(dateStr: string): boolean {
+  const parsed = Date.parse(dateStr);
+  return Number.isFinite(parsed) && parsed > Y2038_EPOCH_MS;
+}
+
+/**
+ * Computes wire-transmitted certificate-chain bytes and estimates TLS 1.3
+ * server first-flight bytes against the standard 14,600 B (TCP IW10) first-burst budget.
+ *
+ * Node's `socket.getPeerCertificate(true)` appends the local trust-store self-signed root
+ * even though servers omit roots on the wire (RFC 8446 §4.4.2), so a trailing self-signed
+ * root (when chain.length > 1) is excluded from `chainWireBytes`.
+ */
+export function computeTlsSizeBudget(chain: CertInfo[]): TlsSizeBudget {
+  const wireCerts = chain.filter(
+    (c, idx) => !(chain.length > 1 && idx === chain.length - 1 && c.isSelfSigned),
+  );
+  const wireCertCount = wireCerts.length;
+  const chainWireBytes = wireCerts.reduce((sum, c) => sum + (c.derBytes ?? 0), 0);
+  const chainTotalBytes = chain.reduce((sum, c) => sum + (c.derBytes ?? 0), 0);
+
+  const leaf = chain[0];
+  const certVerifySigBytes =
+    leaf?.keyAlgorithm === 'RSA'
+      ? Math.ceil((leaf.keyBits || 2048) / 8)
+      : leaf?.keyAlgorithm?.startsWith('ML-DSA-87')
+        ? 4627
+        : leaf?.keyAlgorithm?.startsWith('ML-DSA-65')
+          ? 3309
+          : leaf?.keyAlgorithm?.startsWith('ML-DSA')
+            ? 2420
+            : 104;
+
+  // Classical TLS 1.3 server flight: ServerHello (~120 B) + EncryptedExtensions (~60 B)
+  // + Certificate framing (~30 B) + CertificateVerify + Finished (~52 B) + TLS record headers (~90 B)
+  const baseFramingBytes = 352 + certVerifySigBytes;
+  const currentFirstFlightBytes = chainWireBytes + baseFramingBytes;
+  // X25519MLKEM768 ServerHello adds 1,088 B ML-KEM ciphertext + 32 B X25519 share (~1,120 B delta vs X25519)
+  const withMlkemFirstFlightBytes = currentFirstFlightBytes + 1088;
+  // Projected full ML-DSA-65 chain (~5.8 KB per wire cert + 3,309 B CertVerify + 1,440 B ML-KEM ServerHello/framing)
+  const projectedMldsa65FirstFlightBytes =
+    Math.max(1, wireCertCount) * 5800 + 3309 + 1440;
+
+  const fitsIw10Now = currentFirstFlightBytes <= TLS_IW10_FIRST_BURST_BYTES;
+  const fitsIw10WithMlkem = withMlkemFirstFlightBytes <= TLS_IW10_FIRST_BURST_BYTES;
+  const y2038CertCount = chain.filter((c) => c.expiresAfterY2038).length;
+
+  const headroomMlkem = TLS_IW10_FIRST_BURST_BYTES - withMlkemFirstFlightBytes;
+  const summary = fitsIw10WithMlkem
+    ? `Wire cert chain is ${chainWireBytes.toLocaleString('en-US')} B (${wireCertCount} cert${wireCertCount === 1 ? '' : 's'}). First flight with X25519MLKEM768 is ~${withMlkemFirstFlightBytes.toLocaleString('en-US')} / ${TLS_IW10_FIRST_BURST_BYTES.toLocaleString('en-US')} B IW10 budget (${headroomMlkem.toLocaleString('en-US')} B headroom — fits in 1 burst). A future ML-DSA-65 cert chain (~${(projectedMldsa65FirstFlightBytes / 1024).toFixed(1)} KB) will exceed IW10 and add 1 extra RTT.`
+    : `Wire cert chain is ${chainWireBytes.toLocaleString('en-US')} B (${wireCertCount} cert${wireCertCount === 1 ? '' : 's'}). First flight with X25519MLKEM768 (~${withMlkemFirstFlightBytes.toLocaleString('en-US')} B) exceeds the ${TLS_IW10_FIRST_BURST_BYTES.toLocaleString('en-US')} B TCP IW10 first-burst budget by ${Math.abs(headroomMlkem).toLocaleString('en-US')} B — trim unnecessary intermediates/roots or prefer ECDSA P-384 over RSA-4096.`;
+
+  return {
+    wireCertCount,
+    chainWireBytes,
+    chainTotalBytes,
+    iw10BudgetBytes: TLS_IW10_FIRST_BURST_BYTES,
+    currentFirstFlightBytes,
+    withMlkemFirstFlightBytes,
+    projectedMldsa65FirstFlightBytes,
+    fitsIw10Now,
+    fitsIw10WithMlkem,
+    ...(y2038CertCount > 0 ? { y2038CertCount } : {}),
+    summary,
+  };
 }
 
 /**
@@ -100,6 +170,7 @@ function buildCertInfoFromDer(rawDer: Buffer): CertInfo {
   const subject = formatDistinguishedName(x509.subject);
   const issuer = formatDistinguishedName(x509.issuer);
   const isSelfSigned = subject.length > 0 && subject === issuer;
+  const expiresAfterY2038 = isAfterY2038(x509.validTo);
 
   const { verdict, note } = gradeCertificateInfo({
     keyAlgorithm: derDetails.keyAlgorithm,
@@ -120,6 +191,8 @@ function buildCertInfoFromDer(rawDer: Buffer): CertInfo {
     signatureOid: derDetails.signatureOid,
     spkiOid: derDetails.spkiOid,
     isSelfSigned,
+    derBytes: rawDer.length,
+    ...(expiresAfterY2038 ? { expiresAfterY2038: true } : {}),
     verdict,
     note,
   };
@@ -207,6 +280,7 @@ export async function probeTlsCertChain(
           chain,
           valid: socket.authorized,
           error: socket.authorized ? undefined : String(authErr ?? 'Certificate validation failed'),
+          sizeBudget: computeTlsSizeBudget(chain),
         };
 
         // Only perform lightweight HTTP HEAD banner read on HTTPS-like ports

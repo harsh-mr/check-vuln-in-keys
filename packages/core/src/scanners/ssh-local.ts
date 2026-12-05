@@ -106,6 +106,8 @@ function parseSshConfigContent(content: string): SshKeyFinding[] {
             nsaClause: 'NSA PP-26-4956 Action 2 (Enable Post-Quantum Hybrid KEX)',
             before: `KexAlgorithms ${value}`,
             after: `KexAlgorithms mlkem768x25519-sha256,${value}`,
+            watchOutFor:
+              'Keep the existing fallback KEX algorithms after mlkem768x25519-sha256 so connections to older servers (OpenSSH < 9.9) continue to work seamlessly.',
           },
         });
       } else if (!isAdditive) {
@@ -127,6 +129,8 @@ function parseSshConfigContent(content: string): SshKeyFinding[] {
             nsaClause: 'NSA PP-26-4956 Action 2 (Prevent PQ KEX Suppression)',
             before: `KexAlgorithms ${value}`,
             after: `KexAlgorithms mlkem768x25519-sha256,sntrup761x25519-sha512@openssh.com,${value}`,
+            watchOutFor:
+              'If this Host block targets a legacy appliance that rejects long KEXINIT packets, scope the pin strictly to that Host rather than Host *.',
           },
         });
       }
@@ -170,6 +174,8 @@ function parseSshConfigContent(content: string): SshKeyFinding[] {
             nsaClause: 'NSA PP-26-4956 Action 3 (Eliminate Legacy SHA-1/DSA)',
             before: `${directive} ${value}`,
             after: `${directive} ssh-mldsa44-ed25519,ecdsa-sha2-nistp384,rsa-sha2-512`,
+            watchOutFor:
+              'Removing ssh-rsa can lock out legacy network switches or ancient servers that lack rsa-sha2-256/512; keep legacy algorithms scoped only to specific legacy Host entries.',
           },
         });
       }

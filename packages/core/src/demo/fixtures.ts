@@ -19,6 +19,8 @@ import type {
 } from '../types.js';
 import { getCnsa2DaysRemaining, worstVerdict } from '../policy/nsa-pp26-4956.js';
 import { buildIdentityAudit, classifyJwks } from '../discovery/identity-tokens.js';
+import { buildDnssecSizeCheck } from '../discovery/dns-email.js';
+import { computeTlsSizeBudget } from '../probes/tls-cert.js';
 
 const GROUP_X25519_MLKEM768: NamedGroupInfo = {
   id: 0x11ec,
@@ -77,6 +79,16 @@ function makeCert(
   verdict: CertChainInfo['leaf']['verdict'],
   note: string,
 ): CertChainInfo {
+  const leafDerBytes = keyAlgorithm.startsWith('ML-DSA-87')
+    ? 7850
+    : keyAlgorithm.startsWith('ML-DSA')
+      ? 5600
+      : keyAlgorithm === 'EC'
+        ? 1180
+        : keyBits >= 3072
+          ? 1820
+          : 1560;
+  const intermediateDerBytes = keyAlgorithm.startsWith('ML-DSA') ? 7620 : 1480;
   const leaf = {
     subject: `CN=${subject}`,
     issuer,
@@ -91,13 +103,34 @@ function makeCert(
         : keyAlgorithm === 'EC'
           ? 'ecdsa-with-SHA256'
           : 'sha256WithRSAEncryption',
+    derBytes: leafDerBytes,
+    expiresAfterY2038: false,
     verdict,
     note,
   };
+  const intermediate = {
+    subject: issuer,
+    issuer: keyAlgorithm.startsWith('ML-DSA')
+      ? 'CN=CNSA 2.0 Trust Anchor Root'
+      : 'CN=Global WebPKI Root CA',
+    validFrom: '2024-01-01T00:00:00Z',
+    validTo: '2034-01-01T00:00:00Z',
+    keyAlgorithm: keyAlgorithm.startsWith('ML-DSA') ? 'ML-DSA-87' : 'RSA',
+    keyBits: keyAlgorithm.startsWith('ML-DSA') ? 2592 : 2048,
+    signatureAlgorithm: keyAlgorithm.startsWith('ML-DSA')
+      ? 'id-ml-dsa-87'
+      : 'sha256WithRSAEncryption',
+    derBytes: intermediateDerBytes,
+    expiresAfterY2038: false,
+    verdict,
+    note: 'Intermediate CA sent in TLS Certificate flight.',
+  };
+  const chain = [leaf, intermediate];
   return {
     leaf,
-    chain: [leaf],
+    chain,
     valid: true,
+    sizeBudget: computeTlsSizeBudget(chain),
   };
 }
 
@@ -128,6 +161,7 @@ function makeHybridEndpoint(
       tls12Supported: false,
       hrrTriggered: false,
       middleboxDropDetected: false,
+      clientHelloBytes: 1580,
       latencyMs,
       opensslReproCmd: `openssl s_client -connect ${host}:443 -servername ${host} -tls1_3 -groups X25519MLKEM768 </dev/null`,
     },
@@ -260,6 +294,7 @@ const ACME_REPORT: ExposureReport = {
         tls12Supported: true,
         hrrTriggered: false,
         middleboxDropDetected: false,
+        clientHelloBytes: 1580,
         latencyMs: 58,
         opensslReproCmd: 'openssl s_client -connect api.acme.example:443 -servername api.acme.example -tls1_3 -groups X25519MLKEM768 </dev/null',
       },
@@ -288,6 +323,8 @@ const ACME_REPORT: ExposureReport = {
           before: 'ssl_policy = "ELBSecurityPolicy-2016-08"',
           after: 'ssl_policy = "ELBSecurityPolicy-TLS13-1-2-PQ-2025-09"',
           docsUrl: 'https://docs.aws.amazon.com/elasticloadbalancing/latest/application/describe-ssl-policies.html',
+          watchOutFor:
+            'AWS PQ TLS policies drop TLS 1.0/1.1 and weak TLS 1.2 ciphers; confirm legacy API clients support TLS 1.2+ ECDHE/GCM before cutting over.',
         },
       ],
     },
@@ -310,6 +347,7 @@ const ACME_REPORT: ExposureReport = {
         tls12Supported: true,
         hrrTriggered: true,
         middleboxDropDetected: false,
+        clientHelloBytes: 1580,
         latencyMs: 64,
         opensslReproCmd: 'openssl s_client -connect auth.acme.example:443 -servername auth.acme.example -tls1_3 -groups X25519MLKEM768 </dev/null',
       },
@@ -338,6 +376,8 @@ const ACME_REPORT: ExposureReport = {
           before: 'ssl_protocols TLSv1.2 TLSv1.3;\nssl_ecdh_curve prime256v1;',
           after: 'ssl_protocols TLSv1.3;\nssl_ecdh_curve X25519MLKEM768:X25519:secp384r1;',
           command: 'nginx -V 2>&1 | grep -i openssl',
+          watchOutFor:
+            'Nginx rejects X25519MLKEM768 on startup if linked to OpenSSL < 3.5; keep X25519/secp384r1 as fallback and test TLS-inspecting corporate firewalls.',
         },
       ],
     },
@@ -360,6 +400,7 @@ const ACME_REPORT: ExposureReport = {
         tls12Supported: true,
         hrrTriggered: false,
         middleboxDropDetected: false,
+        clientHelloBytes: 1580,
         latencyMs: 79,
         opensslReproCmd: 'openssl s_client -connect vpn.acme.example:443 -servername vpn.acme.example -tls1_3 -groups X25519MLKEM768 </dev/null',
       },
@@ -388,6 +429,8 @@ const ACME_REPORT: ExposureReport = {
           before: '[Peer]\nPublicKey = <peer-curve25519-pubkey>',
           after: '[Peer]\nPublicKey = <peer-curve25519-pubkey>\nPresharedKey = <output-of-wg-genpsk>',
           command: 'wg genpsk',
+          watchOutFor:
+            'Both WireGuard peers must install the exact same PresharedKey at the same time or the tunnel silently drops packets; stage rollout per peer.',
         },
       ],
     },
@@ -410,6 +453,7 @@ const ACME_REPORT: ExposureReport = {
         tls12Supported: true,
         hrrTriggered: false,
         middleboxDropDetected: false,
+        clientHelloBytes: 1580,
         latencyMs: 52,
         opensslReproCmd: 'openssl s_client -connect mail.acme.example:443 -servername mail.acme.example -tls1_3 -groups X25519MLKEM768 </dev/null',
       },
@@ -437,10 +481,32 @@ const ACME_REPORT: ExposureReport = {
           name: 'ECDSAP256SHA256',
           keyTag: 2371,
           flags: 257,
+          keyBits: 256,
+          keyBytes: 64,
           verdict: 'PP_26_4956_EXPOSED',
           note: '256-bit ECC (P-256) DNSSEC KSK — inventoried under NSA PP-26-4956. Monitor IETF DNSOP PQC DNSSEC.',
         },
       ],
+      sizeCheck: buildDnssecSizeCheck({
+        enabled: true,
+        algorithms: [
+          {
+            id: 13,
+            name: 'ECDSAP256SHA256',
+            keyTag: 2371,
+            flags: 257,
+            keyBits: 256,
+            keyBytes: 64,
+            verdict: 'PP_26_4956_EXPOSED',
+            note: '256-bit ECC (P-256) DNSSEC KSK.',
+          },
+        ],
+        dnskeyResponseBytes: 382,
+        signedAnswerBytes: 248,
+        source: 'authoritative_tcp',
+        tcpFallbackStatus: 'open',
+        tcpTestedServer: 'ns1.cloudflare.com',
+      }),
       verdict: 'PP_26_4956_EXPOSED',
       summary: 'DNSSEC active (AD=true) using ECDSAP256SHA256 (Alg 13) — flagged in PP-26-4956 256-bit ECC inventory.',
     },
@@ -469,6 +535,11 @@ const ACME_REPORT: ExposureReport = {
         keyType: 'RSA',
         keyBits: 2048,
         rawKeyPrefix: 'MIIBIjANBgkqhkiG9w0BAQEF',
+        chunkCount: 2,
+        totalTxtBytes: 422,
+        maxChunkBytes: 255,
+        reassemblyValid: true,
+        healthNote: '2 split TXT chunks (422 B total, max chunk 255 B) reassembled into a valid RSA-2048 SPKI key.',
         verdict: 'PP_26_4956_EXPOSED',
         note: 'RSA-2048 legacy stopgap — below CNSA 1.0 3072-bit interim floor.',
       },
@@ -478,6 +549,11 @@ const ACME_REPORT: ExposureReport = {
         keyType: 'RSA',
         keyBits: 1024,
         rawKeyPrefix: 'MIGfMA0GCSqGSIb3DQEBAQUA',
+        chunkCount: 1,
+        totalTxtBytes: 232,
+        maxChunkBytes: 232,
+        reassemblyValid: true,
+        healthNote: 'Single TXT chunk (232 B) decoded cleanly into a valid RSA-1024 SPKI key.',
         verdict: 'PP_26_4956_EXPOSED',
         note: 'CRITICAL: RSA-1024 DKIM key is classically weak — rotate immediately to RSA-2048/3072+.',
       },
@@ -507,6 +583,10 @@ const ACME_REPORT: ExposureReport = {
         nsaClause: 'NSA PP-26-4956 Action 1 & CNSA 1.0 Minimum Key Sizes',
         before: 's1._domainkey.acme.example ; RSA-1024',
         after: 's1._domainkey.acme.example ; Rotate to RSA-2048/3072 in SendGrid Domain Authentication',
+        command:
+          "dig +short TXT s1._domainkey.acme.example | tr -d '\"\\n ' | sed -n 's/.*p=\\([A-Za-z0-9+/=]*\\).*/\\1/p' | base64 -d | openssl pkey -pubin -inform DER -text -noout | head -n 2",
+        watchOutFor:
+          'RSA-2048/3072 DKIM keys exceed the 255-byte DNS TXT string limit and must be split into quoted chunks; verify the published TXT reassembles into a valid key after rotating.',
       },
     ],
   },
@@ -736,6 +816,46 @@ const ACME_REPORT: ExposureReport = {
         upgradeCommand: 'Upgrade Nginx to >= 1.27.3 linked against OpenSSL 3.5+',
       },
     ],
+    hardware: [
+      {
+        component: 'tpm',
+        label: 'TPM 2.0 (Linux /dev/tpmrm0)',
+        detected: true,
+        status: 'limited',
+        supportedAlgorithms: ['RSA-2048', 'ECC-P256', 'ECC-P384', 'SHA-256', 'SHA-384'],
+        supportsP384: true,
+        supportsRsa3072: false,
+        supportsPqc: false,
+        summary:
+          'TPM 2.0 reports classical RSA-2048 & ECC P-256/P-384 only — no ML-DSA or ML-KEM hardware support yet.',
+        watchOutFor:
+          'TPM 2.0 hardware keys cannot sign ML-DSA or RSA-3072+ keys on this chip; keep TPM for classical device attestation/sealing and rotate software/HSM signing keys separately.',
+      },
+      {
+        component: 'yubikey_piv',
+        label: 'YubiKey 5 Series (PIV)',
+        detected: true,
+        firmware: '5.4.3',
+        status: 'limited',
+        supportedAlgorithms: ['RSA-2048', 'ECC-P256', 'ECC-P384'],
+        supportsP384: true,
+        supportsRsa3072: false,
+        supportsPqc: false,
+        summary:
+          'YubiKey firmware 5.4.3 PIV caps RSA at 2048 bits (RSA-3072/4096 requires firmware >= 5.7) and has no ML-DSA support.',
+        watchOutFor:
+          'Do not issue RSA-3072/4096 or Ed25519 PIV certificates to YubiKey < 5.7 tokens — key import/generation will fail; use P-384 (ECCP384) interim or upgrade hardware to firmware 5.7+.',
+      },
+      {
+        component: 'platform_time_t',
+        label: 'Platform time_t (x64)',
+        detected: true,
+        status: 'ready',
+        supportedAlgorithms: ['64-bit time_t'],
+        supportsPqc: true,
+        summary: 'Host runtime uses 64-bit timestamps (safe past Year 2038).',
+      },
+    ],
     sshKeys: [
       {
         file: '~/.ssh/id_ed25519.pub',
@@ -778,6 +898,8 @@ const ACME_REPORT: ExposureReport = {
           nsaClause: 'NSA PP-26-4956 Action 2',
           before: 'ssl_policy = "ELBSecurityPolicy-2016-08"',
           after: 'ssl_policy = "ELBSecurityPolicy-TLS13-1-2-PQ-2025-09"',
+          watchOutFor:
+            'AWS PQ TLS policies drop TLS 1.0/1.1 and weak TLS 1.2 ciphers; confirm legacy API clients support TLS 1.2+ ECDHE/GCM before applying.',
         },
       },
       {
@@ -802,6 +924,8 @@ const ACME_REPORT: ExposureReport = {
           nsaClause: 'NSA PP-26-4956 Action 2 & Action 4',
           before: 'ssl_ecdh_curve prime256v1;',
           after: 'ssl_ecdh_curve X25519MLKEM768:X25519:secp384r1;',
+          watchOutFor:
+            'Nginx rejects X25519MLKEM768 on startup if built with OpenSSL < 3.5; verify `nginx -V` first and keep classical fallback groups.',
         },
       },
       {
@@ -826,6 +950,8 @@ const ACME_REPORT: ExposureReport = {
           nsaClause: 'NSA PP-26-4956 Action 1 & Action 4',
           before: "jwt.sign(payload, signingKey, { algorithm: 'ES256' })",
           after: "jwt.sign(payload, signingKeyP384, { algorithm: 'ES384' })",
+          watchOutFor:
+            'Update verifiers to accept both old and new alg/kid before switching signers; future ML-DSA JWTs grow to 3.6–6.7 KB and can overflow 4 KB browser cookies or 8 KB proxy header limits.',
         },
       },
       {
@@ -851,6 +977,36 @@ const ACME_REPORT: ExposureReport = {
           before: '[Peer]\nPublicKey = xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=',
           after: '[Peer]\nPublicKey = xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=\nPresharedKey = <output-of-wg-genpsk>',
           command: 'wg genpsk',
+          watchOutFor:
+            'Both tunnel endpoints must install the exact same PresharedKey simultaneously or the WireGuard handshake will silently drop packets.',
+        },
+      },
+      {
+        id: 'compat-db-column-size',
+        file: 'db/migrations/014_auth_tokens.sql',
+        line: 9,
+        category: 'compatibility',
+        algorithm: 'id_token (1024 chars)',
+        snippet: 'id_token VARCHAR(1024) NOT NULL,',
+        verdict: 'INCONCLUSIVE',
+        severity: 'info',
+        clock: 'cnsa2_2027',
+        message:
+          'Column "id_token" is capped at 1024 characters, which will truncate post-quantum signed token / JWT values (ML-DSA-44/65/87 signed JWTs typically span 3,600–6,700+ characters).',
+        remediation: {
+          id: 'compat-widen-db-col-id_token',
+          title: 'Widen "id_token" from 1024-char cap to unbounded TEXT / BYTEA',
+          stack: 'Database Schema',
+          severity: 'info',
+          verdict: 'INCONCLUSIVE',
+          clock: 'cnsa2_2027',
+          summary:
+            'Migrate "id_token" from a fixed 1024-character limit to TEXT or BYTEA before rotating to ML-DSA signed tokens.',
+          nsaClause: 'PQC Upgrade Compatibility Check (Database Column Width)',
+          before: 'id_token VARCHAR(1024) NOT NULL,',
+          after: 'id_token TEXT NOT NULL,',
+          watchOutFor:
+            'Widening columns to TEXT/BYTEA may require dropping or rebuilding B-tree indexes on that column (PostgreSQL B-tree index entries cap at ~2,704 bytes; index a SHA-256 hash instead).',
         },
       },
     ],
@@ -867,6 +1023,8 @@ const ACME_REPORT: ExposureReport = {
       nsaClause: 'NSA PP-26-4956 Action 2 & Action 4',
       before: 'ssl_protocols TLSv1.2 TLSv1.3;\nssl_ecdh_curve prime256v1;',
       after: 'ssl_protocols TLSv1.3;\nssl_ecdh_curve X25519MLKEM768:X25519:secp384r1;',
+      watchOutFor:
+        'Nginx rejects X25519MLKEM768 on startup if linked to OpenSSL < 3.5; keep X25519/secp384r1 as fallback and test TLS-inspecting corporate firewalls.',
     },
     {
       id: 'wireguard-missing-psk',
@@ -880,6 +1038,8 @@ const ACME_REPORT: ExposureReport = {
       before: '[Peer]\nPublicKey = xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=',
       after: '[Peer]\nPublicKey = xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=\nPresharedKey = <output-of-wg-genpsk>',
       command: 'wg genpsk',
+      watchOutFor:
+        'Both tunnel endpoints must install the exact same PresharedKey simultaneously or the WireGuard handshake will silently drop packets.',
     },
     {
       id: 'email-dkim-weak-s1',
@@ -892,6 +1052,10 @@ const ACME_REPORT: ExposureReport = {
       nsaClause: 'NSA PP-26-4956 Action 1 & CNSA 1.0 Minimum Key Sizes',
       before: 's1._domainkey.acme.example ; RSA-1024',
       after: 's1._domainkey.acme.example ; Rotate to RSA-2048/3072 in SendGrid',
+      command:
+        "dig +short TXT s1._domainkey.acme.example | tr -d '\"\\n ' | sed -n 's/.*p=\\([A-Za-z0-9+/=]*\\).*/\\1/p' | base64 -d | openssl pkey -pubin -inform DER -text -noout | head -n 2",
+      watchOutFor:
+        'RSA-2048/3072 DKIM keys exceed the 255-byte DNS TXT string limit and must be split into quoted chunks; verify the published TXT reassembles into a valid key after rotating.',
     },
     {
       id: 'aws-alb-pq-api.acme.example',
@@ -904,6 +1068,8 @@ const ACME_REPORT: ExposureReport = {
       nsaClause: 'NSA PP-26-4956 Action 2',
       before: 'ssl_policy = "ELBSecurityPolicy-2016-08"',
       after: 'ssl_policy = "ELBSecurityPolicy-TLS13-1-2-PQ-2025-09"',
+      watchOutFor:
+        'AWS PQ TLS policies drop TLS 1.0/1.1 and weak TLS 1.2 ciphers; confirm legacy API clients support TLS 1.2+ ECDHE/GCM before cutting over.',
     },
     {
       id: 'jwt-es256',
@@ -916,6 +1082,8 @@ const ACME_REPORT: ExposureReport = {
       nsaClause: 'NSA PP-26-4956 Action 1 & Action 4',
       before: "jwt.sign(payload, signingKey, { algorithm: 'ES256' })",
       after: "jwt.sign(payload, signingKeyP384, { algorithm: 'ES384' })",
+      watchOutFor:
+        'Update verifiers to accept both old and new alg/kid before switching signers; future ML-DSA JWTs grow to 3.6–6.7 KB and can overflow 4 KB browser cookies or 8 KB proxy header limits.',
     },
     ...ACME_IDENTITY.remediations,
   ],
@@ -971,10 +1139,32 @@ const CLOUDFLARE_REPORT: ExposureReport = {
           name: 'ECDSAP256SHA256',
           keyTag: 2371,
           flags: 257,
+          keyBits: 256,
+          keyBytes: 64,
           verdict: 'PP_26_4956_EXPOSED',
           note: '256-bit ECC DNSSEC key — inventoried under PP-26-4956 while IETF DNSOP PQC DNSSEC matures.',
         },
       ],
+      sizeCheck: buildDnssecSizeCheck({
+        enabled: true,
+        algorithms: [
+          {
+            id: 13,
+            name: 'ECDSAP256SHA256',
+            keyTag: 2371,
+            flags: 257,
+            keyBits: 256,
+            keyBytes: 64,
+            verdict: 'PP_26_4956_EXPOSED',
+            note: '256-bit ECC DNSSEC key.',
+          },
+        ],
+        dnskeyResponseBytes: 394,
+        signedAnswerBytes: 262,
+        source: 'authoritative_tcp',
+        tcpFallbackStatus: 'open',
+        tcpTestedServer: 'ns3.cloudflare.com',
+      }),
       verdict: 'PP_26_4956_EXPOSED',
       summary: 'DNSSEC active (AD=true) with ECDSAP256SHA256 (staged on IETF DNSOP PQC DNSSEC).',
     },
@@ -1003,6 +1193,11 @@ const CLOUDFLARE_REPORT: ExposureReport = {
         keyType: 'RSA',
         keyBits: 2048,
         rawKeyPrefix: 'MIIBIjANBgkqhkiG9w0BAQEF',
+        chunkCount: 2,
+        totalTxtBytes: 422,
+        maxChunkBytes: 255,
+        reassemblyValid: true,
+        healthNote: '2 split TXT chunks (422 B total, max chunk 255 B) reassembled into a valid RSA-2048 SPKI key.',
         verdict: 'CNSA_1_INTERIM',
         note: 'Active DKIM signing key.',
       },
@@ -1080,6 +1275,7 @@ function makeCnsa2Endpoint(
       tls12Supported: false,
       hrrTriggered: false,
       middleboxDropDetected: false,
+      clientHelloBytes: 1790,
       latencyMs,
       opensslReproCmd: `openssl s_client -connect ${host}:443 -servername ${host} -tls1_3 -groups MLKEM1024 </dev/null`,
     },
@@ -1137,10 +1333,32 @@ const GOV_CNSA_REPORT: ExposureReport = {
           name: 'ECDSAP384SHA384',
           keyTag: 48201,
           flags: 257,
+          keyBits: 384,
+          keyBytes: 96,
           verdict: 'CNSA_1_INTERIM',
           note: '384-bit ECC (P-384) DNSSEC key — meets CNSA 1.0 interim guidance.',
         },
       ],
+      sizeCheck: buildDnssecSizeCheck({
+        enabled: true,
+        algorithms: [
+          {
+            id: 14,
+            name: 'ECDSAP384SHA384',
+            keyTag: 48201,
+            flags: 257,
+            keyBits: 384,
+            keyBytes: 96,
+            verdict: 'CNSA_1_INTERIM',
+            note: '384-bit ECC (P-384) DNSSEC key.',
+          },
+        ],
+        dnskeyResponseBytes: 448,
+        signedAnswerBytes: 296,
+        source: 'authoritative_tcp',
+        tcpFallbackStatus: 'open',
+        tcpTestedServer: 'ns1.cnsa-ref.example',
+      }),
       verdict: 'CNSA_1_INTERIM',
       summary: 'DNSSEC active (AD=true) using ECDSAP384SHA384 (Alg 14).',
     },
@@ -1177,6 +1395,11 @@ const GOV_CNSA_REPORT: ExposureReport = {
         keyType: 'RSA',
         keyBits: 4096,
         rawKeyPrefix: 'MIICIjANBgkqhkiG9w0BAQEF',
+        chunkCount: 3,
+        totalTxtBytes: 758,
+        maxChunkBytes: 255,
+        reassemblyValid: true,
+        healthNote: '3 split TXT chunks (758 B total, max chunk 255 B) reassembled into a valid RSA-4096 SPKI key.',
         verdict: 'CNSA_1_INTERIM',
         note: 'RSA-4096 DKIM key exceeds CNSA 1.0 3072-bit interim floor.',
       },

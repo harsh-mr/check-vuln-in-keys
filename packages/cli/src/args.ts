@@ -1,10 +1,34 @@
-export type CliCommand = 'scan' | 'domain' | 'ssh' | 'github' | 'help' | 'version';
+export type CliCommand =
+  | 'scan'
+  | 'domain'
+  | 'ssh'
+  | 'github'
+  | 'verify'
+  | 'fix'
+  | 'init-ci'
+  | 'help'
+  | 'version';
+
+export type VerifyKind = 'tls' | 'dkim' | 'jwks';
 
 export type FailOnThreshold = 'exposed' | 'interim';
 
 export interface ParsedCliArgs {
   command: CliCommand;
+  verifyKind?: VerifyKind;
   target?: string;
+  prod?: string;
+  selector?: string;
+  sha256?: string;
+  oldKid?: string;
+  newKid?: string;
+  saveBaseline?: string;
+  diffBaseline?: string;
+  baseline?: string;
+  apply: boolean;
+  includeCoordinated: boolean;
+  forceUnsafe: boolean;
+  markdown: boolean;
   json: boolean;
   cbom: boolean;
   out?: string;
@@ -31,6 +55,10 @@ export function parseCliArgs(rawArgv: string[]): ParsedCliArgs {
   const argv = rawArgv[0] === '--' ? rawArgv.slice(1) : rawArgv;
   const parsed: ParsedCliArgs = {
     command: 'scan',
+    apply: false,
+    includeCoordinated: false,
+    forceUnsafe: false,
+    markdown: false,
     json: false,
     cbom: false,
     ci: false,
@@ -84,9 +112,65 @@ export function parseCliArgs(rawArgv: string[]): ParsedCliArgs {
       case '--json':
         parsed.json = true;
         break;
+      case '--markdown':
+      case '--md':
+        parsed.markdown = true;
+        break;
       case '--cbom':
         parsed.cbom = true;
         break;
+      case '--apply':
+        parsed.apply = true;
+        break;
+      case '--dry-run':
+        parsed.apply = false;
+        break;
+      case '--include-coordinated':
+        parsed.includeCoordinated = true;
+        break;
+      case '--force-unsafe':
+        parsed.forceUnsafe = true;
+        break;
+      case '--prod': {
+        const val = readValue('--prod');
+        if (val !== undefined) parsed.prod = val.trim();
+        break;
+      }
+      case '--selector': {
+        const val = readValue('--selector');
+        if (val !== undefined) parsed.selector = val.trim();
+        break;
+      }
+      case '--sha256': {
+        const val = readValue('--sha256');
+        if (val !== undefined) parsed.sha256 = val.trim();
+        break;
+      }
+      case '--old-kid': {
+        const val = readValue('--old-kid');
+        if (val !== undefined) parsed.oldKid = val.trim();
+        break;
+      }
+      case '--new-kid': {
+        const val = readValue('--new-kid');
+        if (val !== undefined) parsed.newKid = val.trim();
+        break;
+      }
+      case '--save-baseline': {
+        const val = readValue('--save-baseline');
+        if (val !== undefined) parsed.saveBaseline = val.trim();
+        break;
+      }
+      case '--diff-baseline': {
+        const val = readValue('--diff-baseline');
+        if (val !== undefined) parsed.diffBaseline = val.trim();
+        break;
+      }
+      case '--baseline': {
+        const val = readValue('--baseline');
+        if (val !== undefined) parsed.baseline = val.trim();
+        break;
+      }
       case '-o':
       case '--out': {
         const val = readValue(flag);
@@ -186,6 +270,12 @@ export function parseCliArgs(rawArgv: string[]): ParsedCliArgs {
     if (first === 'scan') {
       parsed.command = 'scan';
       parsed.target = positionals[1];
+    } else if (first === 'fix') {
+      parsed.command = 'fix';
+      parsed.target = positionals[1];
+    } else if (first === 'init-ci') {
+      parsed.command = 'init-ci';
+      parsed.target = positionals[1];
     } else if (first === 'domain') {
       parsed.command = 'domain';
       parsed.target = positionals[1];
@@ -195,6 +285,17 @@ export function parseCliArgs(rawArgv: string[]): ParsedCliArgs {
     } else if (first === 'github') {
       parsed.command = 'github';
       parsed.target = positionals[1];
+    } else if (first === 'verify') {
+      parsed.command = 'verify';
+      const sub = positionals[1]?.toLowerCase();
+      if (sub === 'tls' || sub === 'dkim' || sub === 'jwks') {
+        parsed.verifyKind = sub;
+        parsed.target = positionals[2];
+      } else {
+        parsed.errors.push(
+          `Invalid verify target '${positionals[1] ?? ''}'. Expected: verify tls <host> | verify dkim <domain> --selector <sel> | verify jwks <domain-or-url>.`,
+        );
+      }
     } else if (first === 'help') {
       parsed.command = 'help';
     } else {
@@ -213,19 +314,33 @@ export function renderHelpText(version: string): string {
     'Offline by default · Zero telemetry · Private keys are NEVER read',
     '',
     'USAGE',
-    '  quantafeed [scan] [path]               Audit local toolchain, ~/.ssh pubkeys & repo offline',
-    '  quantafeed domain <domain>             Live full-stack domain audit (CDN Illusion, subdomains, email, SaaS)',
-    '  quantafeed ssh <host> [--port 22]      Live SSH KEXINIT post-quantum probe (mlkem768x25519-sha256)',
-    '  quantafeed github <@user|owner/repo>   Audit GitHub user SSH .keys OR public repo tarball',
+    '  quantafeed [scan] [path]                         Audit local toolchain, ~/.ssh pubkeys & repo offline',
+    '  quantafeed fix [path] [--apply]                  Dependency-aware auto-patcher (dry-run unified diff by default)',
+    '  quantafeed init-ci [--out <file>]                Generate offline GitHub Actions PQC regression-gate workflow',
+    '  quantafeed domain <domain>                       Live full-stack domain audit (CDN Illusion, subdomains, email, SaaS)',
+    '  quantafeed verify tls <staging> [--prod <prod>]  Pre-cutover TLS check (ML-KEM + classical fallback + IW10)',
+    '  quantafeed verify dkim <domain> --selector <s>   Pre-cutover live DKIM split-TXT reassembly & SHA-256 check',
+    '  quantafeed verify jwks <domain|url>              Pre-cutover JWKS zero-logout dual-key rollover check',
+    '  quantafeed ssh <host> [--port 22]                Live SSH KEXINIT post-quantum probe (mlkem768x25519-sha256)',
+    '  quantafeed github <@user|owner/repo>             Audit GitHub user SSH .keys OR public repo tarball',
     '',
     'FLAGS',
+    '  --apply                             Apply safe fixes to disk in `quantafeed fix` (default is dry-run)',
+    '  --include-coordinated               Include coordinated fixes (Dockerfiles, JWT alg, DB schema widening)',
+    '  --force-unsafe                      Bypass OpenSSL < 3.5 / OpenSSH < 9.9 dependency holds in `fix`',
+    '  --baseline <file>                   Compare repo scan against `.quantafeed-baseline.json` (CI fails ONLY on new debt)',
+    '  --save-baseline <file>              Save baseline snapshot (repo `.quantafeed-baseline.json` or domain snapshot)',
+    '  --diff-baseline <file>              Compare live `domain` scan against saved baseline (Before -> After proof)',
     '  --json                              Emit machine-readable JSON to stdout (droppable into Web UI)',
+    '  --markdown, --md                    Emit copy-paste Markdown PR comment / proof receipt',
     '  --cbom                              Emit CycloneDX 1.6 Cryptography Bill of Materials (CBOM) JSON',
-    '  --out, -o <file>                    Write JSON or CBOM report to disk',
+    '  --out, -o <file>                    Write JSON, CBOM, unified `.patch`, or CI workflow file to disk',
+    '  --prod <host>                       Production host to diff against in `verify tls`',
+    '  --selector <name> [--sha256 <hex>]  DKIM selector and optional expected public-key SHA-256 for `verify dkim`',
+    '  --old-kid <kid> --new-kid <kid>     Expected overlapping key IDs for `verify jwks`',
     '  --ci                                Non-interactive CI mode (defaults to --fail-on exposed)',
     '  --fail-on <exposed|interim>         Exit with code 2 when verdict breaches threshold',
-    '                                      (domain/ssh: exit 3 when no verdict could be reached)',
-    '  --allow-inconclusive                Do not fail CI when the scan could not reach a verdict',
+    '  --allow-inconclusive                Do not fail CI when live scan could not reach a verdict',
     '  --demo                              Run instant offline demo (no network required)',
     '  --sync <code>                       Push local metadata to browser session (prompts with privacy manifest)',
     '  --server <url>                      Sync bridge server URL (default: https://www.quantafeed.com)',
@@ -238,13 +353,11 @@ export function renderHelpText(version: string): string {
     '  --help, -h                          Show this help',
     '',
     'EXAMPLES',
-    '  npx quantafeed-pqc-scan                          # Offline local machine + current repo audit',
-    '  npx quantafeed-pqc-scan --ui                     # Launch local Web UI preloaded with findings',
-    '  npx quantafeed-pqc-scan domain cloudflare.com    # Live TLS 1.3 RFC 10024 + CDN Illusion scan',
-    '  npx quantafeed-pqc-scan ssh github.com           # Check SSH KEXINIT for ML-KEM hybrid support',
-    '  npx quantafeed-pqc-scan github @torvalds         # Audit public SSH keys on github.com/torvalds.keys',
-    '  npx quantafeed-pqc-scan github owner/repo --json # Scan a public GitHub repo tarball',
-    '  npx quantafeed-pqc-scan --sync PQ-7K9M           # Bridge local scan into an open browser tab',
-    '  npx quantafeed-pqc-scan --ci --fail-on exposed --cbom -o cbom.json',
+    '  npx quantafeed-pqc-scan fix                                              # Dry-run smart diff (checks Dockerfiles first)',
+    '  npx quantafeed-pqc-scan fix --apply                                      # Apply safe config/IaC patches locally',
+    '  npx quantafeed-pqc-scan scan . --save-baseline .quantafeed-baseline.json # Snapshot current repo debt',
+    '  npx quantafeed-pqc-scan scan . --baseline .quantafeed-baseline.json --ci # Fail CI ONLY on new weak crypto',
+    '  npx quantafeed-pqc-scan init-ci -o .github/workflows/quantafeed-pqc.yml  # Generate offline GitHub Action',
+    '  npx quantafeed-pqc-scan verify tls staging.acme.com --prod api.acme.com',
   ].join('\n');
 }

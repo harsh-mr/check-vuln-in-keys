@@ -264,7 +264,11 @@ export function aggregatePriorityRemediations(
     ...emailDns.remediations,
     ...(identity ? identity.remediations : []),
     ...saasVendors.flatMap((v) => v.tlsResult.remediations),
-    ...(localAudit ? localAudit.codeFindings.map((f) => f.remediation) : []),
+    ...(localAudit
+      ? localAudit.codeFindings
+          .filter((f) => f.category !== 'compatibility')
+          .map((f) => f.remediation)
+      : []),
     ...(localAudit
       ? localAudit.sshKeys
           .map((k) => k.remediation)

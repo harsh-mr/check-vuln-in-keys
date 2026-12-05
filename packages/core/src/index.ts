@@ -5,5 +5,7 @@ export * from './discovery/index.js';
 export * from './scanners/index.js';
 export * from './export/cbom.js';
 export * from './export/badge.js';
+export * from './export/proof-diff.js';
+export * from './verifiers/cutover.js';
 export * from './demo/fixtures.js';
 export * from './orchestrator.js';

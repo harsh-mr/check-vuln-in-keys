@@ -1,0 +1,1633 @@
+{
+  "generatedAt": "2026-12-04T19:31:48.294Z",
+  "advisory": "NSA Cybersecurity Advisory PP-26-4956 (Dec 2, 2026) · IETF RFC 10024",
+  "methodology": "Live raw-wire TLS 1.3 ClientHello probes offering MLKEM1024 (0x0202), SecP384r1MLKEM1024 (0x11ed), and X25519MLKEM768 (0x11ec) against each domain apex and live operational subdomains (api, auth, login, app, mail, docs).",
+  "totals": {
+    "domainsScanned": 50,
+    "apexVerified": 50,
+    "apexPqcReady": 45,
+    "apexPqcPct": 90,
+    "cdnIllusionCount": 9,
+    "cdnIllusionPctOfPqcApex": 20,
+    "fullyPqcReadyCount": 36,
+    "fullyPqcReadyPct": 72,
+    "totalOperationalEndpointsChecked": 129,
+    "exposedOperationalEndpoints": 24
+  },
+  "entries": [
+    {
+      "domain": "google.com",
+      "name": "Google",
+      "category": "Cloud",
+      "apexVerdict": "CNSA_2_READY",
+      "apexGroup": "MLKEM1024",
+      "apexLatencyMs": 231,
+      "subdomainsChecked": 3,
+      "subdomainsExposed": 0,
+      "subdomainsProtected": 3,
+      "hasCdnIllusion": false,
+      "grade": "A+",
+      "score": 100,
+      "subdomains": [
+        {
+          "host": "api.google.com",
+          "verdict": "CNSA_2_READY",
+          "group": "MLKEM1024",
+          "latencyMs": 137
+        },
+        {
+          "host": "mail.google.com",
+          "verdict": "CNSA_2_READY",
+          "group": "MLKEM1024",
+          "latencyMs": 62
+        },
+        {
+          "host": "docs.google.com",
+          "verdict": "CNSA_2_READY",
+          "group": "MLKEM1024",
+          "latencyMs": 66
+        }
+      ],
+      "opensslCmd": "openssl s_client -connect google.com:443 -servername google.com -tls1_3 -groups X25519MLKEM768 </dev/null"
+    },
+    {
+      "domain": "akamai.com",
+      "name": "Akamai",
+      "category": "Cloud",
+      "apexVerdict": "RFC_10024_HYBRID",
+      "apexGroup": "X25519MLKEM768",
+      "apexLatencyMs": 312,
+      "subdomainsChecked": 1,
+      "subdomainsExposed": 0,
+      "subdomainsProtected": 1,
+      "hasCdnIllusion": false,
+      "grade": "A+",
+      "score": 95,
+      "subdomains": [
+        {
+          "host": "docs.akamai.com",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 581
+        }
+      ],
+      "opensslCmd": "openssl s_client -connect akamai.com:443 -servername akamai.com -tls1_3 -groups X25519MLKEM768 </dev/null"
+    },
+    {
+      "domain": "anthropic.com",
+      "name": "Anthropic",
+      "category": "AI",
+      "apexVerdict": "RFC_10024_HYBRID",
+      "apexGroup": "X25519MLKEM768",
+      "apexLatencyMs": 144,
+      "subdomainsChecked": 2,
+      "subdomainsExposed": 0,
+      "subdomainsProtected": 2,
+      "hasCdnIllusion": false,
+      "grade": "A+",
+      "score": 95,
+      "subdomains": [
+        {
+          "host": "api.anthropic.com",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 131
+        },
+        {
+          "host": "docs.anthropic.com",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 2325
+        }
+      ],
+      "opensslCmd": "openssl s_client -connect anthropic.com:443 -servername anthropic.com -tls1_3 -groups X25519MLKEM768 </dev/null"
+    },
+    {
+      "domain": "auth0.com",
+      "name": "Auth0",
+      "category": "Enterprise",
+      "apexVerdict": "RFC_10024_HYBRID",
+      "apexGroup": "X25519MLKEM768",
+      "apexLatencyMs": 201,
+      "subdomainsChecked": 3,
+      "subdomainsExposed": 0,
+      "subdomainsProtected": 3,
+      "hasCdnIllusion": false,
+      "grade": "A+",
+      "score": 95,
+      "subdomains": [
+        {
+          "host": "auth.auth0.com",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 342
+        },
+        {
+          "host": "login.auth0.com",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 277
+        },
+        {
+          "host": "docs.auth0.com",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 320
+        }
+      ],
+      "opensslCmd": "openssl s_client -connect auth0.com:443 -servername auth0.com -tls1_3 -groups X25519MLKEM768 </dev/null"
+    },
+    {
+      "domain": "cloudflare.com",
+      "name": "Cloudflare",
+      "category": "Cloud",
+      "apexVerdict": "RFC_10024_HYBRID",
+      "apexGroup": "X25519MLKEM768",
+      "apexLatencyMs": 154,
+      "subdomainsChecked": 3,
+      "subdomainsExposed": 0,
+      "subdomainsProtected": 3,
+      "hasCdnIllusion": false,
+      "grade": "A+",
+      "score": 95,
+      "subdomains": [
+        {
+          "host": "api.cloudflare.com",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 189
+        },
+        {
+          "host": "auth.cloudflare.com",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 218
+        },
+        {
+          "host": "docs.cloudflare.com",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 248
+        }
+      ],
+      "opensslCmd": "openssl s_client -connect cloudflare.com:443 -servername cloudflare.com -tls1_3 -groups X25519MLKEM768 </dev/null"
+    },
+    {
+      "domain": "cohere.com",
+      "name": "Cohere",
+      "category": "AI",
+      "apexVerdict": "RFC_10024_HYBRID",
+      "apexGroup": "X25519MLKEM768",
+      "apexLatencyMs": 420,
+      "subdomainsChecked": 2,
+      "subdomainsExposed": 0,
+      "subdomainsProtected": 2,
+      "hasCdnIllusion": false,
+      "grade": "A+",
+      "score": 95,
+      "subdomains": [
+        {
+          "host": "api.cohere.com",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 258
+        },
+        {
+          "host": "docs.cohere.com",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 706
+        }
+      ],
+      "opensslCmd": "openssl s_client -connect cohere.com:443 -servername cohere.com -tls1_3 -groups X25519MLKEM768 </dev/null"
+    },
+    {
+      "domain": "coinbase.com",
+      "name": "Coinbase",
+      "category": "Finance",
+      "apexVerdict": "RFC_10024_HYBRID",
+      "apexGroup": "X25519MLKEM768",
+      "apexLatencyMs": 142,
+      "subdomainsChecked": 2,
+      "subdomainsExposed": 0,
+      "subdomainsProtected": 2,
+      "hasCdnIllusion": false,
+      "grade": "A+",
+      "score": 95,
+      "subdomains": [
+        {
+          "host": "api.coinbase.com",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 108
+        },
+        {
+          "host": "login.coinbase.com",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 122
+        }
+      ],
+      "opensslCmd": "openssl s_client -connect coinbase.com:443 -servername coinbase.com -tls1_3 -groups X25519MLKEM768 </dev/null"
+    },
+    {
+      "domain": "datadoghq.com",
+      "name": "Datadog",
+      "category": "DevTools",
+      "apexVerdict": "RFC_10024_HYBRID",
+      "apexGroup": "X25519MLKEM768",
+      "apexLatencyMs": 2375,
+      "subdomainsChecked": 5,
+      "subdomainsExposed": 0,
+      "subdomainsProtected": 5,
+      "hasCdnIllusion": false,
+      "grade": "A+",
+      "score": 95,
+      "subdomains": [
+        {
+          "host": "api.datadoghq.com",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 171
+        },
+        {
+          "host": "auth.datadoghq.com",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 196
+        },
+        {
+          "host": "login.datadoghq.com",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 246
+        },
+        {
+          "host": "app.datadoghq.com",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 245
+        },
+        {
+          "host": "docs.datadoghq.com",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 2453
+        }
+      ],
+      "opensslCmd": "openssl s_client -connect datadoghq.com:443 -servername datadoghq.com -tls1_3 -groups X25519MLKEM768 </dev/null"
+    },
+    {
+      "domain": "digitalocean.com",
+      "name": "DigitalOcean",
+      "category": "Cloud",
+      "apexVerdict": "RFC_10024_HYBRID",
+      "apexGroup": "X25519MLKEM768",
+      "apexLatencyMs": 120,
+      "subdomainsChecked": 2,
+      "subdomainsExposed": 0,
+      "subdomainsProtected": 2,
+      "hasCdnIllusion": false,
+      "grade": "A+",
+      "score": 95,
+      "subdomains": [
+        {
+          "host": "api.digitalocean.com",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 190
+        },
+        {
+          "host": "docs.digitalocean.com",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 308
+        }
+      ],
+      "opensslCmd": "openssl s_client -connect digitalocean.com:443 -servername digitalocean.com -tls1_3 -groups X25519MLKEM768 </dev/null"
+    },
+    {
+      "domain": "discord.com",
+      "name": "Discord",
+      "category": "Enterprise",
+      "apexVerdict": "RFC_10024_HYBRID",
+      "apexGroup": "X25519MLKEM768",
+      "apexLatencyMs": 184,
+      "subdomainsChecked": 2,
+      "subdomainsExposed": 0,
+      "subdomainsProtected": 2,
+      "hasCdnIllusion": false,
+      "grade": "A+",
+      "score": 95,
+      "subdomains": [
+        {
+          "host": "app.discord.com",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 114
+        },
+        {
+          "host": "docs.discord.com",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 820
+        }
+      ],
+      "opensslCmd": "openssl s_client -connect discord.com:443 -servername discord.com -tls1_3 -groups X25519MLKEM768 </dev/null"
+    },
+    {
+      "domain": "docker.com",
+      "name": "Docker",
+      "category": "DevTools",
+      "apexVerdict": "RFC_10024_HYBRID",
+      "apexGroup": "X25519MLKEM768",
+      "apexLatencyMs": 138,
+      "subdomainsChecked": 5,
+      "subdomainsExposed": 0,
+      "subdomainsProtected": 5,
+      "hasCdnIllusion": false,
+      "grade": "A+",
+      "score": 95,
+      "subdomains": [
+        {
+          "host": "api.docker.com",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 171
+        },
+        {
+          "host": "auth.docker.com",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 235
+        },
+        {
+          "host": "login.docker.com",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 235
+        },
+        {
+          "host": "app.docker.com",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 361
+        },
+        {
+          "host": "docs.docker.com",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 2386
+        }
+      ],
+      "opensslCmd": "openssl s_client -connect docker.com:443 -servername docker.com -tls1_3 -groups X25519MLKEM768 </dev/null"
+    },
+    {
+      "domain": "fastly.com",
+      "name": "Fastly",
+      "category": "Cloud",
+      "apexVerdict": "RFC_10024_HYBRID",
+      "apexGroup": "X25519MLKEM768",
+      "apexLatencyMs": 102,
+      "subdomainsChecked": 3,
+      "subdomainsExposed": 0,
+      "subdomainsProtected": 3,
+      "hasCdnIllusion": false,
+      "grade": "A+",
+      "score": 95,
+      "subdomains": [
+        {
+          "host": "api.fastly.com",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 90
+        },
+        {
+          "host": "app.fastly.com",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 198
+        },
+        {
+          "host": "docs.fastly.com",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 396
+        }
+      ],
+      "opensslCmd": "openssl s_client -connect fastly.com:443 -servername fastly.com -tls1_3 -groups X25519MLKEM768 </dev/null"
+    },
+    {
+      "domain": "figma.com",
+      "name": "Figma",
+      "category": "Enterprise",
+      "apexVerdict": "RFC_10024_HYBRID",
+      "apexGroup": "X25519MLKEM768",
+      "apexLatencyMs": 2480,
+      "subdomainsChecked": 1,
+      "subdomainsExposed": 0,
+      "subdomainsProtected": 1,
+      "hasCdnIllusion": false,
+      "grade": "A+",
+      "score": 95,
+      "subdomains": [
+        {
+          "host": "api.figma.com",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 2370
+        }
+      ],
+      "opensslCmd": "openssl s_client -connect figma.com:443 -servername figma.com -tls1_3 -groups X25519MLKEM768 </dev/null"
+    },
+    {
+      "domain": "ietf.org",
+      "name": "IETF",
+      "category": "Gov & Standards",
+      "apexVerdict": "RFC_10024_HYBRID",
+      "apexGroup": "X25519MLKEM768",
+      "apexLatencyMs": 178,
+      "subdomainsChecked": 1,
+      "subdomainsExposed": 0,
+      "subdomainsProtected": 1,
+      "hasCdnIllusion": false,
+      "grade": "A+",
+      "score": 95,
+      "subdomains": [
+        {
+          "host": "auth.ietf.org",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 134
+        }
+      ],
+      "opensslCmd": "openssl s_client -connect ietf.org:443 -servername ietf.org -tls1_3 -groups X25519MLKEM768 </dev/null"
+    },
+    {
+      "domain": "kraken.com",
+      "name": "Kraken",
+      "category": "Finance",
+      "apexVerdict": "RFC_10024_HYBRID",
+      "apexGroup": "X25519MLKEM768",
+      "apexLatencyMs": 160,
+      "subdomainsChecked": 3,
+      "subdomainsExposed": 0,
+      "subdomainsProtected": 3,
+      "hasCdnIllusion": false,
+      "grade": "A+",
+      "score": 95,
+      "subdomains": [
+        {
+          "host": "api.kraken.com",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 96
+        },
+        {
+          "host": "app.kraken.com",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 218
+        },
+        {
+          "host": "docs.kraken.com",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 258
+        }
+      ],
+      "opensslCmd": "openssl s_client -connect kraken.com:443 -servername kraken.com -tls1_3 -groups X25519MLKEM768 </dev/null"
+    },
+    {
+      "domain": "linear.app",
+      "name": "Linear",
+      "category": "DevTools",
+      "apexVerdict": "RFC_10024_HYBRID",
+      "apexGroup": "X25519MLKEM768",
+      "apexLatencyMs": 243,
+      "subdomainsChecked": 2,
+      "subdomainsExposed": 0,
+      "subdomainsProtected": 2,
+      "hasCdnIllusion": false,
+      "grade": "A+",
+      "score": 95,
+      "subdomains": [
+        {
+          "host": "api.linear.app",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 203
+        },
+        {
+          "host": "docs.linear.app",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 186
+        }
+      ],
+      "opensslCmd": "openssl s_client -connect linear.app:443 -servername linear.app -tls1_3 -groups X25519MLKEM768 </dev/null"
+    },
+    {
+      "domain": "mistral.ai",
+      "name": "Mistral AI",
+      "category": "AI",
+      "apexVerdict": "RFC_10024_HYBRID",
+      "apexGroup": "X25519MLKEM768",
+      "apexLatencyMs": 220,
+      "subdomainsChecked": 3,
+      "subdomainsExposed": 0,
+      "subdomainsProtected": 3,
+      "hasCdnIllusion": false,
+      "grade": "A+",
+      "score": 95,
+      "subdomains": [
+        {
+          "host": "api.mistral.ai",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 819
+        },
+        {
+          "host": "auth.mistral.ai",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 447
+        },
+        {
+          "host": "docs.mistral.ai",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 501
+        }
+      ],
+      "opensslCmd": "openssl s_client -connect mistral.ai:443 -servername mistral.ai -tls1_3 -groups X25519MLKEM768 </dev/null"
+    },
+    {
+      "domain": "netlify.com",
+      "name": "Netlify",
+      "category": "Cloud",
+      "apexVerdict": "RFC_10024_HYBRID",
+      "apexGroup": "X25519MLKEM768",
+      "apexLatencyMs": 307,
+      "subdomainsChecked": 6,
+      "subdomainsExposed": 0,
+      "subdomainsProtected": 6,
+      "hasCdnIllusion": false,
+      "grade": "A+",
+      "score": 95,
+      "subdomains": [
+        {
+          "host": "api.netlify.com",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 174
+        },
+        {
+          "host": "auth.netlify.com",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 224
+        },
+        {
+          "host": "login.netlify.com",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 193
+        },
+        {
+          "host": "app.netlify.com",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 214
+        },
+        {
+          "host": "mail.netlify.com",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 215
+        },
+        {
+          "host": "docs.netlify.com",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 2376
+        }
+      ],
+      "opensslCmd": "openssl s_client -connect netlify.com:443 -servername netlify.com -tls1_3 -groups X25519MLKEM768 </dev/null"
+    },
+    {
+      "domain": "npmjs.com",
+      "name": "npm",
+      "category": "DevTools",
+      "apexVerdict": "RFC_10024_HYBRID",
+      "apexGroup": "X25519MLKEM768",
+      "apexLatencyMs": 163,
+      "subdomainsChecked": 2,
+      "subdomainsExposed": 0,
+      "subdomainsProtected": 2,
+      "hasCdnIllusion": false,
+      "grade": "A+",
+      "score": 95,
+      "subdomains": [
+        {
+          "host": "auth.npmjs.com",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 362
+        },
+        {
+          "host": "docs.npmjs.com",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 238
+        }
+      ],
+      "opensslCmd": "openssl s_client -connect npmjs.com:443 -servername npmjs.com -tls1_3 -groups X25519MLKEM768 </dev/null"
+    },
+    {
+      "domain": "openai.com",
+      "name": "OpenAI",
+      "category": "AI",
+      "apexVerdict": "RFC_10024_HYBRID",
+      "apexGroup": "X25519MLKEM768",
+      "apexLatencyMs": 174,
+      "subdomainsChecked": 3,
+      "subdomainsExposed": 0,
+      "subdomainsProtected": 3,
+      "hasCdnIllusion": false,
+      "grade": "A+",
+      "score": 95,
+      "subdomains": [
+        {
+          "host": "api.openai.com",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 212
+        },
+        {
+          "host": "auth.openai.com",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 290
+        },
+        {
+          "host": "login.openai.com",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 275
+        }
+      ],
+      "opensslCmd": "openssl s_client -connect openai.com:443 -servername openai.com -tls1_3 -groups X25519MLKEM768 </dev/null"
+    },
+    {
+      "domain": "perplexity.ai",
+      "name": "Perplexity",
+      "category": "AI",
+      "apexVerdict": "RFC_10024_HYBRID",
+      "apexGroup": "X25519MLKEM768",
+      "apexLatencyMs": 160,
+      "subdomainsChecked": 2,
+      "subdomainsExposed": 0,
+      "subdomainsProtected": 2,
+      "hasCdnIllusion": false,
+      "grade": "A+",
+      "score": 95,
+      "subdomains": [
+        {
+          "host": "api.perplexity.ai",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 193
+        },
+        {
+          "host": "docs.perplexity.ai",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 473
+        }
+      ],
+      "opensslCmd": "openssl s_client -connect perplexity.ai:443 -servername perplexity.ai -tls1_3 -groups X25519MLKEM768 </dev/null"
+    },
+    {
+      "domain": "plaid.com",
+      "name": "Plaid",
+      "category": "Finance",
+      "apexVerdict": "RFC_10024_HYBRID",
+      "apexGroup": "X25519MLKEM768",
+      "apexLatencyMs": 2444,
+      "subdomainsChecked": 1,
+      "subdomainsExposed": 0,
+      "subdomainsProtected": 1,
+      "hasCdnIllusion": false,
+      "grade": "A+",
+      "score": 95,
+      "subdomains": [
+        {
+          "host": "docs.plaid.com",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 2441
+        }
+      ],
+      "opensslCmd": "openssl s_client -connect plaid.com:443 -servername plaid.com -tls1_3 -groups X25519MLKEM768 </dev/null"
+    },
+    {
+      "domain": "postman.com",
+      "name": "Postman",
+      "category": "DevTools",
+      "apexVerdict": "RFC_10024_HYBRID",
+      "apexGroup": "X25519MLKEM768",
+      "apexLatencyMs": 227,
+      "subdomainsChecked": 2,
+      "subdomainsExposed": 0,
+      "subdomainsProtected": 2,
+      "hasCdnIllusion": false,
+      "grade": "A+",
+      "score": 95,
+      "subdomains": [
+        {
+          "host": "api.postman.com",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 178
+        },
+        {
+          "host": "auth.postman.com",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 220
+        }
+      ],
+      "opensslCmd": "openssl s_client -connect postman.com:443 -servername postman.com -tls1_3 -groups X25519MLKEM768 </dev/null"
+    },
+    {
+      "domain": "pypi.org",
+      "name": "PyPI",
+      "category": "DevTools",
+      "apexVerdict": "RFC_10024_HYBRID",
+      "apexGroup": "X25519MLKEM768",
+      "apexLatencyMs": 136,
+      "subdomainsChecked": 1,
+      "subdomainsExposed": 0,
+      "subdomainsProtected": 1,
+      "hasCdnIllusion": false,
+      "grade": "A+",
+      "score": 95,
+      "subdomains": [
+        {
+          "host": "docs.pypi.org",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 486
+        }
+      ],
+      "opensslCmd": "openssl s_client -connect pypi.org:443 -servername pypi.org -tls1_3 -groups X25519MLKEM768 </dev/null"
+    },
+    {
+      "domain": "render.com",
+      "name": "Render",
+      "category": "Cloud",
+      "apexVerdict": "RFC_10024_HYBRID",
+      "apexGroup": "X25519MLKEM768",
+      "apexLatencyMs": 266,
+      "subdomainsChecked": 2,
+      "subdomainsExposed": 0,
+      "subdomainsProtected": 2,
+      "hasCdnIllusion": false,
+      "grade": "A+",
+      "score": 95,
+      "subdomains": [
+        {
+          "host": "api.render.com",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 224
+        },
+        {
+          "host": "docs.render.com",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 322
+        }
+      ],
+      "opensslCmd": "openssl s_client -connect render.com:443 -servername render.com -tls1_3 -groups X25519MLKEM768 </dev/null"
+    },
+    {
+      "domain": "replicate.com",
+      "name": "Replicate",
+      "category": "AI",
+      "apexVerdict": "RFC_10024_HYBRID",
+      "apexGroup": "X25519MLKEM768",
+      "apexLatencyMs": 415,
+      "subdomainsChecked": 2,
+      "subdomainsExposed": 0,
+      "subdomainsProtected": 2,
+      "hasCdnIllusion": false,
+      "grade": "A+",
+      "score": 95,
+      "subdomains": [
+        {
+          "host": "api.replicate.com",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 1220
+        },
+        {
+          "host": "docs.replicate.com",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 2437
+        }
+      ],
+      "opensslCmd": "openssl s_client -connect replicate.com:443 -servername replicate.com -tls1_3 -groups X25519MLKEM768 </dev/null"
+    },
+    {
+      "domain": "robinhood.com",
+      "name": "Robinhood",
+      "category": "Finance",
+      "apexVerdict": "RFC_10024_HYBRID",
+      "apexGroup": "X25519MLKEM768",
+      "apexLatencyMs": 2305,
+      "subdomainsChecked": 2,
+      "subdomainsExposed": 0,
+      "subdomainsProtected": 2,
+      "hasCdnIllusion": false,
+      "grade": "A+",
+      "score": 95,
+      "subdomains": [
+        {
+          "host": "api.robinhood.com",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 2316
+        },
+        {
+          "host": "docs.robinhood.com",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 2455
+        }
+      ],
+      "opensslCmd": "openssl s_client -connect robinhood.com:443 -servername robinhood.com -tls1_3 -groups X25519MLKEM768 </dev/null"
+    },
+    {
+      "domain": "sentry.io",
+      "name": "Sentry",
+      "category": "DevTools",
+      "apexVerdict": "RFC_10024_HYBRID",
+      "apexGroup": "X25519MLKEM768",
+      "apexLatencyMs": 62,
+      "subdomainsChecked": 6,
+      "subdomainsExposed": 0,
+      "subdomainsProtected": 6,
+      "hasCdnIllusion": false,
+      "grade": "A+",
+      "score": 95,
+      "subdomains": [
+        {
+          "host": "api.sentry.io",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 2242
+        },
+        {
+          "host": "auth.sentry.io",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 61
+        },
+        {
+          "host": "login.sentry.io",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 76
+        },
+        {
+          "host": "app.sentry.io",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 69
+        },
+        {
+          "host": "mail.sentry.io",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 2266
+        },
+        {
+          "host": "docs.sentry.io",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 244
+        }
+      ],
+      "opensslCmd": "openssl s_client -connect sentry.io:443 -servername sentry.io -tls1_3 -groups X25519MLKEM768 </dev/null"
+    },
+    {
+      "domain": "shopify.com",
+      "name": "Shopify",
+      "category": "Finance",
+      "apexVerdict": "RFC_10024_HYBRID",
+      "apexGroup": "X25519MLKEM768",
+      "apexLatencyMs": 102,
+      "subdomainsChecked": 4,
+      "subdomainsExposed": 0,
+      "subdomainsProtected": 4,
+      "hasCdnIllusion": false,
+      "grade": "A+",
+      "score": 95,
+      "subdomains": [
+        {
+          "host": "api.shopify.com",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 2354
+        },
+        {
+          "host": "auth.shopify.com",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 197
+        },
+        {
+          "host": "app.shopify.com",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 121
+        },
+        {
+          "host": "docs.shopify.com",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 109
+        }
+      ],
+      "opensslCmd": "openssl s_client -connect shopify.com:443 -servername shopify.com -tls1_3 -groups X25519MLKEM768 </dev/null"
+    },
+    {
+      "domain": "snyk.io",
+      "name": "Snyk",
+      "category": "DevTools",
+      "apexVerdict": "RFC_10024_HYBRID",
+      "apexGroup": "X25519MLKEM768",
+      "apexLatencyMs": 304,
+      "subdomainsChecked": 3,
+      "subdomainsExposed": 0,
+      "subdomainsProtected": 3,
+      "hasCdnIllusion": false,
+      "grade": "A+",
+      "score": 95,
+      "subdomains": [
+        {
+          "host": "api.snyk.io",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 98
+        },
+        {
+          "host": "app.snyk.io",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 2371
+        },
+        {
+          "host": "docs.snyk.io",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 223
+        }
+      ],
+      "opensslCmd": "openssl s_client -connect snyk.io:443 -servername snyk.io -tls1_3 -groups X25519MLKEM768 </dev/null"
+    },
+    {
+      "domain": "supabase.com",
+      "name": "Supabase",
+      "category": "Cloud",
+      "apexVerdict": "RFC_10024_HYBRID",
+      "apexGroup": "X25519MLKEM768",
+      "apexLatencyMs": 190,
+      "subdomainsChecked": 3,
+      "subdomainsExposed": 0,
+      "subdomainsProtected": 3,
+      "hasCdnIllusion": false,
+      "grade": "A+",
+      "score": 95,
+      "subdomains": [
+        {
+          "host": "api.supabase.com",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 240
+        },
+        {
+          "host": "app.supabase.com",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 320
+        },
+        {
+          "host": "docs.supabase.com",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 313
+        }
+      ],
+      "opensslCmd": "openssl s_client -connect supabase.com:443 -servername supabase.com -tls1_3 -groups X25519MLKEM768 </dev/null"
+    },
+    {
+      "domain": "vercel.com",
+      "name": "Vercel",
+      "category": "Cloud",
+      "apexVerdict": "RFC_10024_HYBRID",
+      "apexGroup": "X25519MLKEM768",
+      "apexLatencyMs": 292,
+      "subdomainsChecked": 5,
+      "subdomainsExposed": 0,
+      "subdomainsProtected": 5,
+      "hasCdnIllusion": false,
+      "grade": "A+",
+      "score": 95,
+      "subdomains": [
+        {
+          "host": "api.vercel.com",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 2290
+        },
+        {
+          "host": "auth.vercel.com",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 227
+        },
+        {
+          "host": "login.vercel.com",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 149
+        },
+        {
+          "host": "app.vercel.com",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 180
+        },
+        {
+          "host": "docs.vercel.com",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 2402
+        }
+      ],
+      "opensslCmd": "openssl s_client -connect vercel.com:443 -servername vercel.com -tls1_3 -groups X25519MLKEM768 </dev/null"
+    },
+    {
+      "domain": "wise.com",
+      "name": "Wise",
+      "category": "Finance",
+      "apexVerdict": "RFC_10024_HYBRID",
+      "apexGroup": "X25519MLKEM768",
+      "apexLatencyMs": 810,
+      "subdomainsChecked": 2,
+      "subdomainsExposed": 0,
+      "subdomainsProtected": 2,
+      "hasCdnIllusion": false,
+      "grade": "A+",
+      "score": 95,
+      "subdomains": [
+        {
+          "host": "api.wise.com",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 239
+        },
+        {
+          "host": "docs.wise.com",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 2413
+        }
+      ],
+      "opensslCmd": "openssl s_client -connect wise.com:443 -servername wise.com -tls1_3 -groups X25519MLKEM768 </dev/null"
+    },
+    {
+      "domain": "zoom.us",
+      "name": "Zoom",
+      "category": "Enterprise",
+      "apexVerdict": "RFC_10024_HYBRID",
+      "apexGroup": "X25519MLKEM768",
+      "apexLatencyMs": 1190,
+      "subdomainsChecked": 3,
+      "subdomainsExposed": 0,
+      "subdomainsProtected": 3,
+      "hasCdnIllusion": false,
+      "grade": "A+",
+      "score": 95,
+      "subdomains": [
+        {
+          "host": "api.zoom.us",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 2332
+        },
+        {
+          "host": "app.zoom.us",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 133
+        },
+        {
+          "host": "docs.zoom.us",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 193
+        }
+      ],
+      "opensslCmd": "openssl s_client -connect zoom.us:443 -servername zoom.us -tls1_3 -groups X25519MLKEM768 </dev/null"
+    },
+    {
+      "domain": "apple.com",
+      "name": "Apple",
+      "category": "Enterprise",
+      "apexVerdict": "RFC_10024_HYBRID",
+      "apexGroup": "X25519MLKEM768",
+      "apexLatencyMs": 68,
+      "subdomainsChecked": 0,
+      "subdomainsExposed": 0,
+      "subdomainsProtected": 0,
+      "hasCdnIllusion": false,
+      "grade": "A",
+      "score": 84,
+      "subdomains": [],
+      "opensslCmd": "openssl s_client -connect apple.com:443 -servername apple.com -tls1_3 -groups X25519MLKEM768 </dev/null"
+    },
+    {
+      "domain": "huggingface.co",
+      "name": "Hugging Face",
+      "category": "AI",
+      "apexVerdict": "RFC_10024_HYBRID",
+      "apexGroup": "X25519MLKEM768",
+      "apexLatencyMs": 2298,
+      "subdomainsChecked": 0,
+      "subdomainsExposed": 0,
+      "subdomainsProtected": 0,
+      "hasCdnIllusion": false,
+      "grade": "A",
+      "score": 84,
+      "subdomains": [],
+      "opensslCmd": "openssl s_client -connect huggingface.co:443 -servername huggingface.co -tls1_3 -groups X25519MLKEM768 </dev/null"
+    },
+    {
+      "domain": "atlassian.com",
+      "name": "Atlassian",
+      "category": "Enterprise",
+      "apexVerdict": "RFC_10024_HYBRID",
+      "apexGroup": "X25519MLKEM768",
+      "apexLatencyMs": 2302,
+      "subdomainsChecked": 4,
+      "subdomainsExposed": 1,
+      "subdomainsProtected": 3,
+      "hasCdnIllusion": true,
+      "grade": "A",
+      "score": 84,
+      "subdomains": [
+        {
+          "host": "api.atlassian.com",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 2292
+        },
+        {
+          "host": "auth.atlassian.com",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 2291
+        },
+        {
+          "host": "app.atlassian.com",
+          "verdict": "PP_26_4956_EXPOSED",
+          "latencyMs": 280
+        },
+        {
+          "host": "docs.atlassian.com",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 299
+        }
+      ],
+      "opensslCmd": "openssl s_client -connect atlassian.com:443 -servername atlassian.com -tls1_3 -groups X25519MLKEM768 </dev/null"
+    },
+    {
+      "domain": "cursor.com",
+      "name": "Cursor",
+      "category": "AI",
+      "apexVerdict": "RFC_10024_HYBRID",
+      "apexGroup": "X25519MLKEM768",
+      "apexLatencyMs": 239,
+      "subdomainsChecked": 3,
+      "subdomainsExposed": 1,
+      "subdomainsProtected": 2,
+      "hasCdnIllusion": true,
+      "grade": "B",
+      "score": 80,
+      "subdomains": [
+        {
+          "host": "api.cursor.com",
+          "verdict": "PP_26_4956_EXPOSED",
+          "group": "X25519",
+          "latencyMs": 371
+        },
+        {
+          "host": "auth.cursor.com",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 407
+        },
+        {
+          "host": "docs.cursor.com",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 435
+        }
+      ],
+      "opensslCmd": "openssl s_client -connect cursor.com:443 -servername cursor.com -tls1_3 -groups X25519MLKEM768 </dev/null"
+    },
+    {
+      "domain": "gitlab.com",
+      "name": "GitLab",
+      "category": "DevTools",
+      "apexVerdict": "RFC_10024_HYBRID",
+      "apexGroup": "X25519MLKEM768",
+      "apexLatencyMs": 228,
+      "subdomainsChecked": 2,
+      "subdomainsExposed": 1,
+      "subdomainsProtected": 1,
+      "hasCdnIllusion": true,
+      "grade": "B",
+      "score": 73,
+      "subdomains": [
+        {
+          "host": "api.gitlab.com",
+          "verdict": "PP_26_4956_EXPOSED",
+          "group": "X25519",
+          "latencyMs": 232
+        },
+        {
+          "host": "docs.gitlab.com",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 189
+        }
+      ],
+      "opensslCmd": "openssl s_client -connect gitlab.com:443 -servername gitlab.com -tls1_3 -groups X25519MLKEM768 </dev/null"
+    },
+    {
+      "domain": "notion.so",
+      "name": "Notion",
+      "category": "Enterprise",
+      "apexVerdict": "RFC_10024_HYBRID",
+      "apexGroup": "X25519MLKEM768",
+      "apexLatencyMs": 100,
+      "subdomainsChecked": 2,
+      "subdomainsExposed": 1,
+      "subdomainsProtected": 1,
+      "hasCdnIllusion": true,
+      "grade": "B",
+      "score": 73,
+      "subdomains": [
+        {
+          "host": "login.notion.so",
+          "verdict": "PP_26_4956_EXPOSED",
+          "latencyMs": 385
+        },
+        {
+          "host": "mail.notion.so",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 260
+        }
+      ],
+      "opensslCmd": "openssl s_client -connect notion.so:443 -servername notion.so -tls1_3 -groups X25519MLKEM768 </dev/null"
+    },
+    {
+      "domain": "paypal.com",
+      "name": "PayPal",
+      "category": "Finance",
+      "apexVerdict": "RFC_10024_HYBRID",
+      "apexGroup": "X25519MLKEM768",
+      "apexLatencyMs": 123,
+      "subdomainsChecked": 2,
+      "subdomainsExposed": 1,
+      "subdomainsProtected": 1,
+      "hasCdnIllusion": true,
+      "grade": "B",
+      "score": 73,
+      "subdomains": [
+        {
+          "host": "api.paypal.com",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 177
+        },
+        {
+          "host": "mail.paypal.com",
+          "verdict": "PP_26_4956_EXPOSED",
+          "latencyMs": 185
+        }
+      ],
+      "opensslCmd": "openssl s_client -connect paypal.com:443 -servername paypal.com -tls1_3 -groups X25519MLKEM768 </dev/null"
+    },
+    {
+      "domain": "microsoft.com",
+      "name": "Microsoft",
+      "category": "Enterprise",
+      "apexVerdict": "RFC_10024_HYBRID",
+      "apexGroup": "X25519MLKEM768",
+      "apexLatencyMs": 83,
+      "subdomainsChecked": 3,
+      "subdomainsExposed": 2,
+      "subdomainsProtected": 1,
+      "hasCdnIllusion": true,
+      "grade": "C",
+      "score": 65,
+      "subdomains": [
+        {
+          "host": "api.microsoft.com",
+          "verdict": "PP_26_4956_EXPOSED",
+          "group": "X25519",
+          "latencyMs": 588
+        },
+        {
+          "host": "login.microsoft.com",
+          "verdict": "CNSA_1_INTERIM",
+          "group": "secp384r1",
+          "latencyMs": 235
+        },
+        {
+          "host": "docs.microsoft.com",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 146
+        }
+      ],
+      "opensslCmd": "openssl s_client -connect microsoft.com:443 -servername microsoft.com -tls1_3 -groups X25519MLKEM768 </dev/null"
+    },
+    {
+      "domain": "github.com",
+      "name": "GitHub",
+      "category": "DevTools",
+      "apexVerdict": "PP_26_4956_EXPOSED",
+      "apexGroup": "X25519",
+      "apexLatencyMs": 146,
+      "subdomainsChecked": 1,
+      "subdomainsExposed": 0,
+      "subdomainsProtected": 1,
+      "hasCdnIllusion": false,
+      "grade": "C",
+      "score": 61,
+      "subdomains": [
+        {
+          "host": "docs.github.com",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 136
+        }
+      ],
+      "opensslCmd": "openssl s_client -connect github.com:443 -servername github.com -tls1_3 -groups X25519MLKEM768 </dev/null"
+    },
+    {
+      "domain": "okta.com",
+      "name": "Okta",
+      "category": "Enterprise",
+      "apexVerdict": "RFC_10024_HYBRID",
+      "apexGroup": "X25519MLKEM768",
+      "apexLatencyMs": 2290,
+      "subdomainsChecked": 4,
+      "subdomainsExposed": 3,
+      "subdomainsProtected": 1,
+      "hasCdnIllusion": true,
+      "grade": "C",
+      "score": 61,
+      "subdomains": [
+        {
+          "host": "api.okta.com",
+          "verdict": "PP_26_4956_EXPOSED",
+          "latencyMs": 185
+        },
+        {
+          "host": "auth.okta.com",
+          "verdict": "PP_26_4956_EXPOSED",
+          "latencyMs": 263
+        },
+        {
+          "host": "login.okta.com",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 2302
+        },
+        {
+          "host": "app.okta.com",
+          "verdict": "PP_26_4956_EXPOSED",
+          "latencyMs": 163
+        }
+      ],
+      "opensslCmd": "openssl s_client -connect okta.com:443 -servername okta.com -tls1_3 -groups X25519MLKEM768 </dev/null"
+    },
+    {
+      "domain": "cisa.gov",
+      "name": "CISA",
+      "category": "Gov & Standards",
+      "apexVerdict": "RFC_10024_HYBRID",
+      "apexGroup": "X25519MLKEM768",
+      "apexLatencyMs": 161,
+      "subdomainsChecked": 1,
+      "subdomainsExposed": 1,
+      "subdomainsProtected": 0,
+      "hasCdnIllusion": true,
+      "grade": "D",
+      "score": 50,
+      "subdomains": [
+        {
+          "host": "login.cisa.gov",
+          "verdict": "PP_26_4956_EXPOSED",
+          "latencyMs": 190
+        }
+      ],
+      "opensslCmd": "openssl s_client -connect cisa.gov:443 -servername cisa.gov -tls1_3 -groups X25519MLKEM768 </dev/null"
+    },
+    {
+      "domain": "nist.gov",
+      "name": "NIST",
+      "category": "Gov & Standards",
+      "apexVerdict": "RFC_10024_HYBRID",
+      "apexGroup": "X25519MLKEM768",
+      "apexLatencyMs": 125,
+      "subdomainsChecked": 1,
+      "subdomainsExposed": 1,
+      "subdomainsProtected": 0,
+      "hasCdnIllusion": true,
+      "grade": "D",
+      "score": 50,
+      "subdomains": [
+        {
+          "host": "login.nist.gov",
+          "verdict": "PP_26_4956_EXPOSED",
+          "latencyMs": 303
+        }
+      ],
+      "opensslCmd": "openssl s_client -connect nist.gov:443 -servername nist.gov -tls1_3 -groups X25519MLKEM768 </dev/null"
+    },
+    {
+      "domain": "fly.io",
+      "name": "Fly.io",
+      "category": "Cloud",
+      "apexVerdict": "CNSA_1_INTERIM",
+      "apexGroup": "secp384r1",
+      "apexLatencyMs": 292,
+      "subdomainsChecked": 4,
+      "subdomainsExposed": 3,
+      "subdomainsProtected": 1,
+      "hasCdnIllusion": false,
+      "grade": "D",
+      "score": 41,
+      "subdomains": [
+        {
+          "host": "api.fly.io",
+          "verdict": "CNSA_1_INTERIM",
+          "group": "secp384r1",
+          "latencyMs": 235
+        },
+        {
+          "host": "auth.fly.io",
+          "verdict": "CNSA_1_INTERIM",
+          "group": "secp384r1",
+          "latencyMs": 292
+        },
+        {
+          "host": "app.fly.io",
+          "verdict": "CNSA_1_INTERIM",
+          "group": "secp384r1",
+          "latencyMs": 397
+        },
+        {
+          "host": "docs.fly.io",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 561
+        }
+      ],
+      "opensslCmd": "openssl s_client -connect fly.io:443 -servername fly.io -tls1_3 -groups X25519MLKEM768 </dev/null"
+    },
+    {
+      "domain": "stripe.com",
+      "name": "Stripe",
+      "category": "Finance",
+      "apexVerdict": "PP_26_4956_EXPOSED",
+      "apexGroup": "X25519",
+      "apexLatencyMs": 320,
+      "subdomainsChecked": 4,
+      "subdomainsExposed": 3,
+      "subdomainsProtected": 1,
+      "hasCdnIllusion": false,
+      "grade": "F",
+      "score": 27,
+      "subdomains": [
+        {
+          "host": "api.stripe.com",
+          "verdict": "PP_26_4956_EXPOSED",
+          "group": "X25519",
+          "latencyMs": 267
+        },
+        {
+          "host": "auth.stripe.com",
+          "verdict": "PP_26_4956_EXPOSED",
+          "group": "X25519",
+          "latencyMs": 291
+        },
+        {
+          "host": "mail.stripe.com",
+          "verdict": "RFC_10024_HYBRID",
+          "group": "X25519MLKEM768",
+          "latencyMs": 354
+        },
+        {
+          "host": "docs.stripe.com",
+          "verdict": "PP_26_4956_EXPOSED",
+          "group": "X25519",
+          "latencyMs": 819
+        }
+      ],
+      "opensslCmd": "openssl s_client -connect stripe.com:443 -servername stripe.com -tls1_3 -groups X25519MLKEM768 </dev/null"
+    },
+    {
+      "domain": "wikipedia.org",
+      "name": "Wikipedia",
+      "category": "Gov & Standards",
+      "apexVerdict": "PP_26_4956_EXPOSED",
+      "apexGroup": "X25519",
+      "apexLatencyMs": 148,
+      "subdomainsChecked": 1,
+      "subdomainsExposed": 1,
+      "subdomainsProtected": 0,
+      "hasCdnIllusion": false,
+      "grade": "F",
+      "score": 16,
+      "subdomains": [
+        {
+          "host": "mail.wikipedia.org",
+          "verdict": "PP_26_4956_EXPOSED",
+          "group": "X25519",
+          "latencyMs": 194
+        }
+      ],
+      "opensslCmd": "openssl s_client -connect wikipedia.org:443 -servername wikipedia.org -tls1_3 -groups X25519MLKEM768 </dev/null"
+    },
+    {
+      "domain": "slack.com",
+      "name": "Slack",
+      "category": "Enterprise",
+      "apexVerdict": "PP_26_4956_EXPOSED",
+      "apexGroup": "X25519",
+      "apexLatencyMs": 174,
+      "subdomainsChecked": 5,
+      "subdomainsExposed": 5,
+      "subdomainsProtected": 0,
+      "hasCdnIllusion": false,
+      "grade": "F",
+      "score": 16,
+      "subdomains": [
+        {
+          "host": "api.slack.com",
+          "verdict": "PP_26_4956_EXPOSED",
+          "group": "X25519",
+          "latencyMs": 147
+        },
+        {
+          "host": "auth.slack.com",
+          "verdict": "PP_26_4956_EXPOSED",
+          "group": "X25519",
+          "latencyMs": 217
+        },
+        {
+          "host": "login.slack.com",
+          "verdict": "PP_26_4956_EXPOSED",
+          "group": "X25519",
+          "latencyMs": 241
+        },
+        {
+          "host": "app.slack.com",
+          "verdict": "PP_26_4956_EXPOSED",
+          "group": "X25519",
+          "latencyMs": 247
+        },
+        {
+          "host": "docs.slack.com",
+          "verdict": "PP_26_4956_EXPOSED",
+          "group": "X25519",
+          "latencyMs": 289
+        }
+      ],
+      "opensslCmd": "openssl s_client -connect slack.com:443 -servername slack.com -tls1_3 -groups X25519MLKEM768 </dev/null"
+    }
+  ]
+}

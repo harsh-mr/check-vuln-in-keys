@@ -9,8 +9,16 @@ import {
   inspectPastedCrypto,
   parseSshPublicKeyLine,
   detectOmniInputIntent,
+  estimateJwtTokenHeadroom,
 } from '../scanners/paste-inspector.js';
-import { scanLocalTools, parseSemver, gteSemver } from '../scanners/local-tools.js';
+import {
+  scanLocalTools,
+  parseSemver,
+  gteSemver,
+  parseTpm2AlgorithmsOutput,
+  parseYubikeyInfoOutput,
+  parsePkcs11Output,
+} from '../scanners/local-tools.js';
 import { scanLocalSsh } from '../scanners/ssh-local.js';
 import { scanFileEntries } from '../scanners/repo-rules.js';
 import { scanLocalRepo, scanLocalAndRepo } from '../scanners/repo-scanner.js';
@@ -678,3 +686,160 @@ describe('scanLocalTools smoke test', () => {
     expect(opensslTool!.installed).toBe(true);
   });
 });
+
+// ---------------------------------------------------------------------------
+// 7. "Will the fix break something?" — Token Headroom, Hardware & Repo Checks
+// ---------------------------------------------------------------------------
+
+describe('Token size headroom, hardware parsers, and non-blocking repo compatibility checks', () => {
+  it('computes exact ML-DSA JWT token headroom against 4 KB cookie and 8 KB header limits', () => {
+    const token = makeJwt({ alg: 'ES256', typ: 'JWT' }, { sub: 'user-123', roles: ['admin', 'ops'] });
+    const inspected = inspectPastedCrypto(token);
+    expect(inspected.detectedType).toBe('jwt');
+    expect(inspected.tokenHeadroom).toBeDefined();
+    expect(inspected.tokenHeadroom!.cookieLimitBytes).toBe(4096);
+    expect(inspected.tokenHeadroom!.headerLimitBytes).toBe(8192);
+    expect(inspected.remediations.every((r) => Boolean(r.watchOutFor))).toBe(true);
+
+    const mldsa65 = inspected.tokenHeadroom!.projections.find((p) => p.algorithm === 'ML-DSA-65');
+    const mldsa87 = inspected.tokenHeadroom!.projections.find((p) => p.algorithm === 'ML-DSA-87');
+    expect(mldsa65?.exceedsCookieLimit).toBe(true);
+    expect(mldsa87?.exceedsCookieLimit).toBe(true);
+    expect(mldsa87?.exceedsHeaderLimit).toBe(false);
+
+    // Large OIDC payload (~2.4 KB claims) pushes ML-DSA-87 past the 8,192 B HTTP header limit too
+    const heavyHeadroom = estimateJwtTokenHeadroom(80, 2400, 86, 'ES256');
+    const heavy87 = heavyHeadroom.projections.find((p) => p.algorithm === 'ML-DSA-87');
+    expect(heavy87?.exceedsHeaderLimit).toBe(true);
+  });
+
+  it('parses TPM 2.0, YubiKey/PIV (<5.7 vs >=5.7), and PKCS#11 output while strictly stripping serial numbers', () => {
+    const tpm = parseTpm2AlgorithmsOutput(
+      'TPM2_ALG_RSA:\n  value: 0x1\nTPM2_ALG_ECC:\n  value: 0x23\nTPM2_ALG_SHA256:\n  value: 0xb\nTPM2_ALG_SHA384:\n  value: 0xc',
+      'TPM2_ECC_NIST_P256\nTPM2_ECC_NIST_P384',
+    );
+    expect(tpm.supportsP384).toBe(true);
+    expect(tpm.supportsPqc).toBe(false);
+    expect(tpm.algorithms).toEqual(expect.arrayContaining(['RSA', 'ECC', 'NIST P-384']));
+
+    const ykOld = parseYubikeyInfoOutput(
+      'Device type: YubiKey 5C NFC\nSerial number: 19876543\nFirmware version: 5.4.3\n',
+      'Slot 9a:\n  Algorithm: ECCP256\n',
+    );
+    expect(ykOld.detected).toBe(true);
+    expect(ykOld.status).toBe('limited');
+    expect(ykOld.supportsRsa3072).toBe(false);
+    expect(ykOld.supportsPqc).toBe(false);
+    expect(JSON.stringify(ykOld)).not.toContain('19876543');
+
+    const ykNew = parseYubikeyInfoOutput(
+      'Device type: YubiKey 5C NFC\nSerial number: 28765432\nFirmware version: 5.7.1\n',
+    );
+    expect(ykNew.supportsRsa3072).toBe(true);
+    expect(ykNew.supportsPqc).toBe(false);
+    expect(JSON.stringify(ykNew)).not.toContain('28765432');
+
+    const p11 = parsePkcs11Output(
+      'Slot 0:\n  token label        : CorpHSM\n  token model        : SoftHSM v2\n  serial num         : DEADBEEF9876\n',
+      'Supported mechanisms:\n  RSA-PKCS, keySize={1024,4096}, sign\n  ECDSA, keySize={256,384}, sign\n  CKM_ML_DSA, sign\n',
+    );
+    expect(p11.detected).toBe(true);
+    expect(p11.status).toBe('ready');
+    expect(p11.supportsPqc).toBe(true);
+    expect(p11.supportsRsa3072).toBe(true);
+    expect(JSON.stringify(p11)).not.toContain('DEADBEEF9876');
+  });
+
+  it('flags embedded TLS buffers, Nginx small headers, DB columns, and 32-bit time_t with zero false positives and non-blocking CI verdict', async () => {
+    const { findings } = scanFileEntries([
+      {
+        path: 'firmware/mbedtls_config.h',
+        content: '#define MBEDTLS_SSL_IN_CONTENT_LEN 4096\n#define FP_MAX_BITS 4096\n',
+      },
+      {
+        path: 'firmware/prj.conf',
+        content: 'CONFIG_MBEDTLS_SSL_MAX_CONTENT_LEN=4096\n',
+      },
+      {
+        path: 'deploy/nginx/headers.conf',
+        content: 'server {\n  large_client_header_buffers 4 4k;\n}\n',
+      },
+      {
+        path: 'db/migrations/001_init.sql',
+        content: [
+          'CREATE TABLE tokens (',
+          '  id_token VARCHAR(1024) NOT NULL,',
+          '  signature VARCHAR(255) NOT NULL,',
+          '  public_key VARCHAR(1024),',
+          '  cert_expires_at INT NOT NULL,',
+          '  -- False-positive traps that MUST NOT trigger:',
+          '  api_key VARCHAR(64),',
+          '  primary_key VARCHAR(36),',
+          '  token_hash VARCHAR(64),',
+          '  email_signature VARCHAR(255),',
+          '  not_after TIMESTAMP NOT NULL',
+          ');',
+        ].join('\n'),
+      },
+      {
+        path: 'db/mysql_certs.sql',
+        content: 'CREATE TABLE certs (not_after TIMESTAMP NOT NULL) ENGINE=InnoDB;\n',
+      },
+      {
+        path: 'src/cert_time.c',
+        content: 'int32_t now = (int32_t)time(NULL);\n',
+      },
+      {
+        path: 'Makefile',
+        content: 'CFLAGS += -m32 -O2\n',
+      },
+      {
+        path: 'safe/Makefile',
+        content: 'CFLAGS += -m32 -D_TIME_BITS=64 -D_FILE_OFFSET_BITS=64\n',
+      },
+    ]);
+
+    // Positive detections
+    expect(findings.some((f) => f.id === 'compat-mbedtls-small-buffer' && f.file === 'firmware/mbedtls_config.h')).toBe(true);
+    expect(findings.some((f) => f.id === 'compat-wolfssl-fp-max-bits')).toBe(true);
+    expect(findings.some((f) => f.id === 'compat-mbedtls-small-buffer' && f.file === 'firmware/prj.conf')).toBe(true);
+    expect(findings.some((f) => f.id === 'compat-nginx-small-header-buffer')).toBe(true);
+    expect(findings.some((f) => f.id === 'compat-db-column-size' && f.algorithm.startsWith('id_token'))).toBe(true);
+    expect(findings.some((f) => f.id === 'compat-db-column-size' && f.algorithm.startsWith('signature'))).toBe(true);
+    expect(findings.some((f) => f.id === 'compat-db-column-size' && f.algorithm.startsWith('public_key'))).toBe(true);
+    expect(findings.some((f) => f.id === 'compat-time-t-y2038' && f.file === 'db/migrations/001_init.sql')).toBe(true);
+    expect(findings.some((f) => f.id === 'compat-time-t-y2038' && f.file === 'db/mysql_certs.sql')).toBe(true);
+    expect(findings.some((f) => f.id === 'compat-time-t-y2038' && f.file === 'src/cert_time.c')).toBe(true);
+    expect(findings.some((f) => f.id === 'compat-time-t-y2038' && f.file === 'Makefile')).toBe(true);
+
+    // False-positive guards
+    expect(findings.some((f) => f.algorithm.startsWith('api_key'))).toBe(false);
+    expect(findings.some((f) => f.algorithm.startsWith('primary_key'))).toBe(false);
+    expect(findings.some((f) => f.algorithm.startsWith('token_hash'))).toBe(false);
+    expect(findings.some((f) => f.algorithm.startsWith('email_signature'))).toBe(false);
+    expect(findings.some((f) => f.file === 'db/migrations/001_init.sql' && f.algorithm.includes('not_after'))).toBe(false);
+    expect(findings.some((f) => f.file === 'safe/Makefile')).toBe(false);
+
+    // Every compatibility finding must be category='compatibility', verdict='INCONCLUSIVE', and have watchOutFor
+    for (const f of findings) {
+      expect(f.category).toBe('compatibility');
+      expect(f.verdict).toBe('INCONCLUSIVE');
+      expect(f.remediation.watchOutFor, `missing watchOutFor on ${f.id}`).toBeTruthy();
+    }
+
+    // CI-Gate Safety: A repo containing ONLY compatibility findings must NOT fail --ci --fail-on exposed
+    const compatOnlyDir = await makeTempDir('quantafeed-compat-only-');
+    await fs.writeFile(
+      path.join(compatOnlyDir, 'mbedtls_config.h'),
+      '#define MBEDTLS_SSL_IN_CONTENT_LEN 4096\n',
+    );
+    await fs.writeFile(
+      path.join(compatOnlyDir, 'schema.sql'),
+      'CREATE TABLE auth (id_token VARCHAR(512));\n',
+    );
+    const audit = await scanLocalAndRepo(compatOnlyDir, { skipTools: true, skipSsh: true });
+    expect(audit.codeFindings.length).toBe(2);
+    expect(audit.verdict).toBe('INCONCLUSIVE');
+  });
+});
+

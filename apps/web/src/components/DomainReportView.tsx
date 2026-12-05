@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Award,
+  BookmarkCheck,
   Check,
   ChevronDown,
   Columns2,
@@ -9,13 +10,23 @@ import {
   Printer,
   RefreshCw,
   Share2,
+  ShieldCheck,
   Square,
 } from 'lucide-react';
-import type {
-  ExposureReport,
-  LocalAndRepoAudit,
-  RemediationDiff,
+import {
+  computeProofDiff,
+  extractBaselineSnapshot,
+  type BaselineSnapshot,
+  type ExposureReport,
+  type LocalAndRepoAudit,
+  type RemediationDiff,
 } from '@quantafeed/core/browser';
+import {
+  clearBaselineForDomain,
+  loadBaselineForDomain,
+  readBaselineFromUrl,
+  saveBaselineForDomain,
+} from '../lib/baseline-store';
 import {
   buildBadgeMarkdown,
   buildCycloneDxCbom,
@@ -33,10 +44,12 @@ import {
 import { useAudience } from '../lib/audience';
 import { buildReportSummary } from '../lib/report-summary';
 import { buildFixChecklist, buildScanModel } from '../lib/scan-model';
+import { BadgeEmbedCard } from './BadgeEmbedCard';
 import { EmailDnsTab } from './EmailDnsTab';
 import { FixPlanView } from './FixPlanView';
 import { LocalRepoPanel } from './LocalRepoPanel';
 import { LoginTokensTab } from './LoginTokensTab';
+import { ProofDiffCard } from './ProofDiffCard';
 import { ReportOverview } from './ReportOverview';
 import { SaasVendorsTab } from './SaasVendorsTab';
 import type { ScanTab } from './Sidebar';
@@ -52,6 +65,7 @@ interface DomainReportViewProps {
   onRescanLive: (domain: string) => void;
   onCancelScan?: () => void;
   onCompareWith?: (domainA: string, domainB: string) => void;
+  onNavigatePath?: (path: string) => void;
 }
 
 export function collectRemediations(
@@ -113,13 +127,30 @@ export function DomainReportView({
   onRescanLive,
   onCancelScan,
   onCompareWith,
+  onNavigatePath,
 }: DomainReportViewProps) {
   const { isSimple } = useAudience();
   const [slackCopied, setSlackCopied] = useState(false);
   const [badgeCopied, setBadgeCopied] = useState(false);
   const [showBadgePreview, setShowBadgePreview] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
+  const [savedBaseline, setSavedBaseline] = useState<{
+    snapshot: BaselineSnapshot;
+    fromUrlToken: boolean;
+  } | null>(null);
+  const [baselineJustSaved, setBaselineJustSaved] = useState(false);
   const exportMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const domainLower = live.domain.toLowerCase();
+    const urlSnap = readBaselineFromUrl();
+    if (urlSnap && urlSnap.domain.toLowerCase() === domainLower) {
+      setSavedBaseline({ snapshot: urlSnap, fromUrlToken: true });
+      return;
+    }
+    const localSnap = loadBaselineForDomain(domainLower);
+    setSavedBaseline(localSnap ? { snapshot: localSnap, fromUrlToken: false } : null);
+  }, [live.domain]);
 
   useEffect(() => {
     if (!exportOpen) return;
@@ -239,6 +270,35 @@ export function DomainReportView({
           },
         }
       : null;
+
+  const currentSnapshot = useMemo(
+    () =>
+      exportReport && !live.streaming
+        ? extractBaselineSnapshot(exportReport, quantumScore.score, quantumScore.grade)
+        : null,
+    [exportReport, live.streaming, quantumScore.score, quantumScore.grade],
+  );
+
+  const proofDiff = useMemo(
+    () =>
+      savedBaseline && currentSnapshot
+        ? computeProofDiff(savedBaseline.snapshot, currentSnapshot)
+        : null,
+    [savedBaseline, currentSnapshot],
+  );
+
+  const handleSaveBaseline = () => {
+    if (!currentSnapshot) return;
+    saveBaselineForDomain(currentSnapshot);
+    setSavedBaseline({ snapshot: currentSnapshot, fromUrlToken: false });
+    setBaselineJustSaved(true);
+    window.setTimeout(() => setBaselineJustSaved(false), 1800);
+  };
+
+  const handleClearBaseline = () => {
+    clearBaselineForDomain(live.domain);
+    setSavedBaseline(null);
+  };
 
   const handleCopySlack = async () => {
     if (!exportReport) return;
@@ -375,6 +435,36 @@ export function DomainReportView({
                   </button>
                 )}
 
+                {!savedBaseline && currentSnapshot && (
+                  <button
+                    type="button"
+                    className="qf-pill-btn"
+                    onClick={handleSaveBaseline}
+                    title="Save this scan locally as your Before baseline to prove upgrades after switching"
+                  >
+                    {baselineJustSaved ? (
+                      <Check size={12} strokeWidth={2} />
+                    ) : (
+                      <BookmarkCheck size={12} strokeWidth={1.7} />
+                    )}
+                    <span>{baselineJustSaved ? 'Baseline saved' : 'Save baseline'}</span>
+                  </button>
+                )}
+
+                {onNavigatePath && (
+                  <button
+                    type="button"
+                    className="qf-pill-btn"
+                    onClick={() =>
+                      onNavigatePath(`/verify?tab=tls&prod=${encodeURIComponent(live.domain)}`)
+                    }
+                    title="Verify staging TLS, new DKIM selector, or JWKS rollover before switching prod"
+                  >
+                    <ShieldCheck size={12} strokeWidth={1.7} />
+                    <span>Verify cutover</span>
+                  </button>
+                )}
+
                 {onCompareWith && (
                   <button
                     type="button"
@@ -497,28 +587,42 @@ export function DomainReportView({
 
       {/* ACTIVE SCAN PAGE */}
       {activeTab === 'overview' && (
-        <ReportOverview
-          domain={live.domain}
-          summary={summary}
-          score={quantumScore}
-          model={scanModel}
-          topFixes={checklist.slice(0, 3)}
-          totalFixCount={checklist.length}
-          hasApex={Boolean(apex)}
-          hasIllusion={illusion.hasIllusion}
-          streaming={live.streaming}
-          latestTelemetry={latestTelemetry ? latestTelemetry.message : null}
-          subdomainsChecked={subdomains.length}
-          hasEmailDns={Boolean(emailDns)}
-          vendorsChecked={saasVendors.length}
-          partial={Boolean(report?.partial)}
-          onSelectTab={onSelectTab}
-          onCompareWith={
-            onCompareWith
-              ? (benchmark) => onCompareWith(live.domain, benchmark)
-              : undefined
-          }
-        />
+        <>
+          {savedBaseline && proofDiff && (
+            <ProofDiffCard
+              baseline={savedBaseline.snapshot}
+              diff={proofDiff}
+              fromUrlToken={savedBaseline.fromUrlToken}
+              streaming={live.streaming}
+              onRescan={() => onRescanLive(live.domain)}
+              onUpdateBaseline={handleSaveBaseline}
+              onClearBaseline={handleClearBaseline}
+            />
+          )}
+          <ReportOverview
+            domain={live.domain}
+            summary={summary}
+            score={quantumScore}
+            model={scanModel}
+            topFixes={checklist.slice(0, 3)}
+            totalFixCount={checklist.length}
+            hasApex={Boolean(apex)}
+            hasIllusion={illusion.hasIllusion}
+            streaming={live.streaming}
+            latestTelemetry={latestTelemetry ? latestTelemetry.message : null}
+            subdomainsChecked={subdomains.length}
+            hasEmailDns={Boolean(emailDns)}
+            vendorsChecked={saasVendors.length}
+            partial={Boolean(report?.partial)}
+            onSelectTab={onSelectTab}
+            onCompareWith={
+              onCompareWith
+                ? (benchmark) => onCompareWith(live.domain, benchmark)
+                : undefined
+            }
+          />
+          {!live.streaming && Boolean(apex) && <BadgeEmbedCard domain={live.domain} />}
+        </>
       )}
 
       {activeTab === 'tls' && (
@@ -535,7 +639,12 @@ export function DomainReportView({
       )}
 
       {activeTab === 'login' && (
-        <LoginTokensTab domain={live.domain} identity={identity} streaming={live.streaming} />
+        <LoginTokensTab
+          domain={live.domain}
+          identity={identity}
+          streaming={live.streaming}
+          onNavigatePath={onNavigatePath}
+        />
       )}
 
       {activeTab === 'saas' && (
@@ -566,6 +675,7 @@ export function DomainReportView({
           localAudit={effectiveLocal}
           checklist={checklist}
           streaming={live.streaming}
+          onOpenFixGuide={onNavigatePath}
         />
       )}
 
