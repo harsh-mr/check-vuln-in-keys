@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import {
+  AlertTriangle,
   ChevronDown,
   ChevronRight,
   Cloud,
@@ -145,6 +146,18 @@ export function classifySimpleFinding(item: RemediationDiff, domain: string): Si
       ...login,
       target: shortHost,
       priority: login.priority ?? basePriority,
+    };
+  }
+
+  // 0b. Compatibility / size-limit advisories ("Will the fix break something?")
+  if (item.id.startsWith('compat-')) {
+    return {
+      groupKey: 'compat_advisory',
+      title: 'Check upgrade size or compatibility limit',
+      pluralTitle: (n) => `Check ${n} upgrade size & compatibility limits`,
+      summary: item.summary,
+      target: shortHost,
+      priority: { label: 'Watch out', tone: 'warn' },
     };
   }
 
@@ -434,6 +447,15 @@ export function SimpleFixGroupRow({
       {open && (
         <div className="fix-expanded-body">
           <p className="fix-expanded-summary">{group.meta.summary}</p>
+          {(primary.watchOutFor ?? group.items.find((x) => x.watchOutFor)?.watchOutFor) && (
+            <div className="watch-out-strip">
+              <AlertTriangle size={14} strokeWidth={1.9} aria-hidden="true" />
+              <span>
+                <strong>Watch out for:</strong>{' '}
+                {primary.watchOutFor ?? group.items.find((x) => x.watchOutFor)?.watchOutFor}
+              </span>
+            </div>
+          )}
           {hasCode && (
             <div className="diff-frame" role="region" aria-label={`Fix steps for ${heading}`}>
               <div className="diff-frame-bar no-print">
@@ -554,6 +576,14 @@ export function DiffBlock({
             <h3 className="remediation-title">{item.title}</h3>
           </div>
           <p className="remediation-summary">{item.summary}</p>
+          {item.watchOutFor && (
+            <div className="watch-out-strip">
+              <AlertTriangle size={14} strokeWidth={1.9} aria-hidden="true" />
+              <span>
+                <strong>Watch out for:</strong> {item.watchOutFor}
+              </span>
+            </div>
+          )}
           <div className="remediation-meta">
             <ClockBadge clock={item.clock} />
             <span className="remediation-meta-sep" aria-hidden="true">·</span>

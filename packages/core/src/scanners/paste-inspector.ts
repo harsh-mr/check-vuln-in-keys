@@ -13,6 +13,8 @@ import type {
   SshKeyFinding,
   SshKeySource,
   ThreatClock,
+  TokenSizeHeadroom,
+  TokenSizeProjection,
 } from '../types.js';
 
 // ---------------------------------------------------------------------------
@@ -143,6 +145,65 @@ const SHA256_K = new Uint32Array([
   0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208,
   0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
 ]);
+
+export function decodeBase64Bytes(input: string): Uint8Array | null {
+  return decodeBase64(input);
+}
+
+export function encodeBase64Std(bytes: Uint8Array): string {
+  const base = encodeBase64NoPad(bytes);
+  const rem = base.length % 4;
+  return rem === 0 ? base : base + '='.repeat(4 - rem);
+}
+
+export function encodeBase64Url(bytes: Uint8Array): string {
+  return encodeBase64NoPad(bytes).replace(/\+/g, '-').replace(/\//g, '_');
+}
+
+export function encodeUtf8Bytes(text: string): Uint8Array {
+  if (typeof TextEncoder !== 'undefined') {
+    return new TextEncoder().encode(text);
+  }
+  const out: number[] = [];
+  for (let i = 0; i < text.length; i++) {
+    let cp = text.charCodeAt(i);
+    if (cp >= 0xd800 && cp <= 0xdbff && i + 1 < text.length) {
+      const next = text.charCodeAt(i + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        cp = 0x10000 + ((cp - 0xd800) << 10) + (next - 0xdc00);
+        i++;
+      }
+    }
+    if (cp < 0x80) {
+      out.push(cp);
+    } else if (cp < 0x800) {
+      out.push(0xc0 | (cp >> 6), 0x80 | (cp & 0x3f));
+    } else if (cp < 0x10000) {
+      out.push(0xe0 | (cp >> 12), 0x80 | ((cp >> 6) & 0x3f), 0x80 | (cp & 0x3f));
+    } else {
+      out.push(
+        0xf0 | (cp >> 18),
+        0x80 | ((cp >> 12) & 0x3f),
+        0x80 | ((cp >> 6) & 0x3f),
+        0x80 | (cp & 0x3f),
+      );
+    }
+  }
+  return new Uint8Array(out);
+}
+
+export function decodeUtf8Bytes(bytes: Uint8Array): string {
+  return decodeUtf8(bytes);
+}
+
+export function sha256Hex(data: Uint8Array): string {
+  const digest = sha256Bytes(data);
+  let hex = '';
+  for (let i = 0; i < digest.length; i++) {
+    hex += digest[i]!.toString(16).padStart(2, '0');
+  }
+  return hex;
+}
 
 function sha256Bytes(data: Uint8Array): Uint8Array {
   const bitLenHi = Math.floor((data.length * 8) / 0x100000000);
@@ -381,6 +442,8 @@ export function parseSshPublicKeyLine(
         nsaClause: 'NSA PP-26-4956 Action 3 (Retire Legacy & Weak Classical Keys)',
         command: 'ssh-keygen -t ecdsa -b 384 -f ~/.ssh/id_ecdsa_p384',
         after: '# OpenSSH 10.6+ PQ hybrid key:\nssh-keygen -t mldsa44-ed25519 -f ~/.ssh/id_mldsa44_ed25519',
+        watchOutFor:
+          'Deploy the new public key to authorized_keys / Git forges before removing the old one. Note that OpenSSH ML-DSA public keys are ~1.9–3.5 KB (vs ~80 B for Ed25519) and require OpenSSH 10.6+.',
       };
     } else if (bits !== undefined && bits < 3072) {
       verdict = 'PP_26_4956_EXPOSED';
@@ -398,6 +461,8 @@ export function parseSshPublicKeyLine(
         command: 'ssh-keygen -t rsa -b 4096 -f ~/.ssh/id_rsa_4096',
         after:
           '# ~/.ssh/config (OpenSSH 10.0+ PQ session KEX):\nHost *\n  KexAlgorithms mlkem768x25519-sha256,sntrup761x25519-sha512@openssh.com',
+        watchOutFor:
+          'Older YubiKey PIV firmware (< 5.7) and some TPMs cap hardware RSA keys at 2048 bits; check hardware token support before switching to RSA-4096 or use ECDSA P-384.',
       };
     } else {
       verdict = 'CNSA_1_INTERIM';
@@ -413,6 +478,8 @@ export function parseSshPublicKeyLine(
           'RSA >= 3072 satisfies CNSA 1.0 interim guidance. Ensure session transport uses OpenSSH 10.0+ mlkem768x25519-sha256 and track OpenSSH 10.6 ML-DSA adoption.',
         nsaClause: 'NSA PP-26-4956 Action 2 & CNSA 2.0 2027 Transition',
         command: 'ssh -V && ssh -Q kex | grep mlkem768',
+        watchOutFor:
+          'Before migrating identity keys to ssh-mldsa*, confirm your target hosts, Git hosting providers, and any bastion key database columns (VARCHAR) accept ~2–3.5 KB public keys.',
       };
     }
   }
@@ -437,6 +504,8 @@ export function parseSshPublicKeyLine(
       nsaClause: 'NSA PP-26-4956 Action 1 & 3 (Inventory & Replace 256-bit ECC)',
       command: 'ssh-keygen -t ecdsa -b 384 -f ~/.ssh/id_ecdsa_p384',
       after: '# OpenSSH 10.6+ post-quantum hybrid:\nssh-keygen -t mldsa44-ed25519 -f ~/.ssh/id_mldsa44_ed25519',
+      watchOutFor:
+        'FIDO2 sk-ecdsa security keys and macOS Secure Enclave are hardware-locked to P-256; verify whether your hardware token supports P-384 PIV or wait for PQ FIDO2 tokens while prioritizing ML-KEM KEX.',
     };
   } else if (keyType.startsWith('ecdsa-sha2-nistp384')) {
     bits = 384;
@@ -472,6 +541,8 @@ export function parseSshPublicKeyLine(
       after:
         '# 1) Enforce OpenSSH 10.0+ PQ KEX in ~/.ssh/config:\nHost *\n  KexAlgorithms mlkem768x25519-sha256,sntrup761x25519-sha512@openssh.com\n\n# 2) Rotate identity key on OpenSSH 10.6+ (or CNSA 1.0 interim P-384):\nssh-keygen -t mldsa44-ed25519 -f ~/.ssh/id_mldsa44_ed25519',
       command: 'ssh-keygen -t ecdsa -b 384 -f ~/.ssh/id_ecdsa_p384',
+      watchOutFor:
+        'Enabling mlkem768x25519-sha256 KEX is safe if classical KEX stays as fallback. Switching identity keys to ssh-mldsa44-ed25519 grows public keys from ~80 B to ~1.9 KB—verify target sshd (>= 10.6), Git forges, and bastion DB columns first.',
     };
   }
   // 5. DSA (broken!)
@@ -491,6 +562,8 @@ export function parseSshPublicKeyLine(
         'DSA (1024-bit) provides inadequate classical security and zero post-quantum resistance. Remove from authorized_keys / GitHub immediately and generate a CNSA 1.0+ or ML-DSA key.',
       nsaClause: 'NSA PP-26-4956 Action 3 (Immediate Retirement of Deprecated DSA)',
       command: 'ssh-keygen -t ecdsa -b 384 -f ~/.ssh/id_ecdsa_p384',
+      watchOutFor:
+        'Confirm your replacement key works on every target host before deleting the ssh-dss entry so automated deploy scripts are not locked out.',
     };
   } else {
     verdict = 'INCONCLUSIVE';
@@ -784,6 +857,36 @@ function parseSpkiNode(bytes: Uint8Array, spkiNode: DerNode): ParsedDerKey | nul
   };
 }
 
+/**
+ * Pure-TS ASN.1 SubjectPublicKeyInfo (SPKI) DER decoder (browser-safe, zero Node built-ins).
+ * Also returns the raw inner BIT STRING key bytes (e.g. 32-byte Ed25519 key for RFC 8463 DKIM).
+ */
+export function parseSpkiDerBytes(bytes: Uint8Array): {
+  keyAlgorithm: string;
+  keyBits: number;
+  curve?: string;
+  spkiOid?: string;
+  rawPublicKeyBytes?: Uint8Array;
+} | null {
+  const root = readDerNode(bytes, 0);
+  if (!root || root.tag !== 0x30) return null;
+  const parsed = parseSpkiNode(bytes, root);
+  if (!parsed) return null;
+  const children = readDerChildren(bytes, root);
+  const bitString = children[1];
+  const rawPublicKeyBytes =
+    bitString && bitString.tag === 0x03 && bitString.valueEnd > bitString.valueStart + 1
+      ? bytes.subarray(bitString.valueStart + 1, bitString.valueEnd)
+      : undefined;
+  return {
+    keyAlgorithm: parsed.keyAlgorithm,
+    keyBits: parsed.keyBits,
+    curve: parsed.curve,
+    spkiOid: parsed.spkiOid,
+    rawPublicKeyBytes,
+  };
+}
+
 function parseX509Der(bytes: Uint8Array): ParsedDerKey | null {
   const root = readDerNode(bytes, 0);
   if (!root || root.tag !== 0x30) return null;
@@ -853,7 +956,14 @@ function gradeParsedDerKey(
   if (parsed.subject) details.subject = parsed.subject;
   if (parsed.issuer) details.issuer = parsed.issuer;
   if (parsed.validFrom) details.validFrom = parsed.validFrom;
-  if (parsed.validTo) details.validTo = parsed.validTo;
+  if (parsed.validTo) {
+    details.validTo = parsed.validTo;
+    const expMs = Date.parse(parsed.validTo);
+    if (Number.isFinite(expMs) && expMs > Date.UTC(2038, 0, 19, 3, 14, 7)) {
+      details.y2038Notice =
+        'Expires after Jan 19, 2038 — verify 32-bit embedded/IoT clients compile with 64-bit time_t (_TIME_BITS=64) so they do not reject this certificate as expired in 1901.';
+    }
+  }
 
   const kindLabel = isCert ? 'X.509 Certificate' : 'Public Key PEM';
   const detectedType = isCert ? 'x509_cert' : 'public_key_pem';
@@ -910,6 +1020,8 @@ function gradeParsedDerKey(
             'Replace deprecated DSA or SHA-1/MD5 signed material immediately with ECDSA P-384 / RSA-3072+ (interim) or ML-DSA-87 (OpenSSL 3.5+ internal PKI).',
           nsaClause: 'NSA PP-26-4956 Action 3 (Retire Deprecated Algorithms)',
           command: 'openssl genpkey -algorithm ML-DSA-87 -out pq-key.pem',
+          watchOutFor:
+            'ML-DSA-87 certificates are ~7–10 KB each (15–25 KB full chains) and require OpenSSL 3.5+ on both peers—check embedded TLS buffer caps (MBEDTLS_SSL_IN_CONTENT_LEN) and client trust stores before rolling out.',
         },
       ],
     };
@@ -947,6 +1059,8 @@ function gradeParsedDerKey(
           before: 'openssl ecparam -name prime256v1 -genkey -noout -out key.pem',
           after:
             '# CNSA 1.0 interim:\nopenssl ecparam -name secp384r1 -genkey -noout -out key-p384.pem\n# CNSA 2.0 (OpenSSL 3.5+):\nopenssl genpkey -algorithm ML-DSA-87 -out key-mldsa87.pem',
+          watchOutFor:
+            'ECDSA P-384 is small and fast, whereas ML-DSA-87 certs grow to ~7–10 KB each (breaking <8 KB embedded TLS buffers and exceeding the 14.6 KB TCP first burst). Verify every verifying client supports OpenSSL 3.5+ before deploying ML-DSA certs.',
         },
       ],
     };
@@ -980,6 +1094,8 @@ function gradeParsedDerKey(
             'P-384 / P-521 meets CNSA 1.0 interim guidance only. Test ML-DSA-87 certificates in staging on OpenSSL 3.5+ ahead of Jan 2027.',
           nsaClause: 'NSA PP-26-4956 Action 4 (CNSA 2.0 PKI Transition)',
           command: 'openssl genpkey -algorithm ML-DSA-87 -out key-mldsa87.pem',
+          watchOutFor:
+            'ML-DSA-87 chains are 5–10× larger than P-384 chains (~20 KB vs ~2.5 KB). Check embedded TLS record buffers, HSM/PKCS#11 support, and DB certificate columns before cutover.',
         },
       ],
     };
@@ -1008,6 +1124,8 @@ function gradeParsedDerKey(
             summary: 'Generate at least RSA-3072 / ECDSA P-384 interim or ML-DSA-87.',
             nsaClause: 'NSA PP-26-4956 Action 3',
             command: 'openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:4096 -out key.pem',
+            watchOutFor:
+              'RSA-4096 TLS handshakes cost ~4–6× more server CPU than RSA-2048 and may not fit in older TPMs or YubiKey firmware < 5.7; prefer ECDSA P-384 if high handshake throughput is needed.',
           },
         ],
       };
@@ -1035,6 +1153,8 @@ function gradeParsedDerKey(
             nsaClause: 'NSA PP-26-4956 Action 3 & 4',
             before: 'openssl genrsa 2048 > key.pem',
             after: 'openssl genpkey -algorithm ML-DSA-87 -out key-mldsa87.pem',
+            watchOutFor:
+              'Upgrading TLS certs to RSA-4096 increases handshake CPU ~4–6× and adds ~1 KB to the cert chain; ECDSA P-384 avoids both costs while ML-DSA-87 requires OpenSSL 3.5+ on both ends.',
           },
         ],
       };
@@ -1187,6 +1307,8 @@ function inspectWireGuardConfig(raw: string): PasteInspectionResult {
           before: '[Peer]\nPublicKey = <peer-public-key>\nAllowedIPs = 10.0.0.2/32',
           after:
             '[Peer]\nPublicKey = <peer-public-key>\nPresharedKey = <output-of-wg-genpsk>\nAllowedIPs = 10.0.0.2/32',
+          watchOutFor:
+            'Both endpoints must apply the identical PresharedKey at the same time—updating only one side immediately drops the tunnel until the peer matches. PSK adds 0 bytes on the wire so MTU is unaffected.',
         },
       ],
     };
@@ -1206,14 +1328,80 @@ function inspectWireGuardConfig(raw: string): PasteInspectionResult {
 }
 
 // ---------------------------------------------------------------------------
-// JWT Inspector (Pure-TS Base64URL, Zero Buffer)
+// JWT Inspector & ML-DSA Token Size Headroom (Pure-TS Base64URL, Zero Buffer)
 // ---------------------------------------------------------------------------
+
+export const JWT_COOKIE_LIMIT_BYTES = 4096;
+export const JWT_HEADER_LIMIT_BYTES = 8192;
+
+const JWT_PROJECTION_SPECS: ReadonlyArray<{ algorithm: string; sigChars: number; headerDelta: number }> = [
+  { algorithm: 'ES384 (P-384)', sigChars: 128, headerDelta: 0 },
+  { algorithm: 'ML-DSA-44', sigChars: 3227, headerDelta: 6 },
+  { algorithm: 'ML-DSA-65', sigChars: 4412, headerDelta: 6 },
+  { algorithm: 'ML-DSA-87', sigChars: 6170, headerDelta: 6 },
+];
+
+/**
+ * Estimates total serialized JWT byte size when migrating a token's signature
+ * to ES384 or NIST FIPS 204 ML-DSA-44/65/87, compared against the 4,096 B
+ * browser cookie limit (RFC 6265) and 8,192 B default HTTP header limit.
+ */
+export function estimateJwtTokenHeadroom(
+  headerB64Len: number,
+  payloadB64Len: number,
+  signatureB64Len: number,
+  currentAlg?: string,
+): TokenSizeHeadroom {
+  const headerPayloadBytes = headerB64Len + 1 + payloadB64Len; // "header.payload"
+  const currentBytes = headerPayloadBytes + 1 + signatureB64Len;
+  const alreadyMlDsa = Boolean(currentAlg && /^ML-?DSA/i.test(currentAlg));
+
+  const projections: TokenSizeProjection[] = JWT_PROJECTION_SPECS.map((spec) => {
+    const delta = alreadyMlDsa ? 0 : spec.headerDelta;
+    const totalBytes = headerPayloadBytes + delta + 1 + spec.sigChars;
+    const cookieHeadroomBytes = JWT_COOKIE_LIMIT_BYTES - totalBytes;
+    const headerHeadroomBytes = JWT_HEADER_LIMIT_BYTES - totalBytes;
+    return {
+      algorithm: spec.algorithm,
+      signatureChars: spec.sigChars,
+      totalBytes,
+      cookieHeadroomBytes,
+      headerHeadroomBytes,
+      exceedsCookieLimit: totalBytes > JWT_COOKIE_LIMIT_BYTES,
+      exceedsHeaderLimit: totalBytes > JWT_HEADER_LIMIT_BYTES,
+    };
+  });
+
+  const mldsa44 = projections.find((p) => p.algorithm === 'ML-DSA-44')!;
+  const mldsa65 = projections.find((p) => p.algorithm === 'ML-DSA-65')!;
+  const mldsa87 = projections.find((p) => p.algorithm === 'ML-DSA-87')!;
+
+  const summary = mldsa87.exceedsHeaderLimit
+    ? `Current JWT is ${currentBytes.toLocaleString('en-US')} B. Switching to ML-DSA-65 (~${mldsa65.totalBytes.toLocaleString('en-US')} B) breaks 4 KB browser cookies and ML-DSA-87 (~${mldsa87.totalBytes.toLocaleString('en-US')} B) exceeds even 8 KB default HTTP proxy headers (HTTP 400/431). Trim claims or switch to opaque session IDs.`
+    : mldsa44.exceedsCookieLimit
+      ? `Current JWT is ${currentBytes.toLocaleString('en-US')} B. Every ML-DSA variant (${mldsa44.totalBytes.toLocaleString('en-US')}–${mldsa87.totalBytes.toLocaleString('en-US')} B) exceeds the 4,096 B browser cookie limit, though all stay under 8 KB HTTP headers (${mldsa87.headerHeadroomBytes.toLocaleString('en-US')} B header headroom at ML-DSA-87).`
+      : `Current JWT is ${currentBytes.toLocaleString('en-US')} B. ML-DSA-44 (~${mldsa44.totalBytes.toLocaleString('en-US')} B) barely fits a 4 KB cookie (${mldsa44.cookieHeadroomBytes} B left before cookie attributes), while ML-DSA-65 (~${mldsa65.totalBytes.toLocaleString('en-US')} B) and ML-DSA-87 (~${mldsa87.totalBytes.toLocaleString('en-US')} B) exceed 4 KB cookies and require Authorization headers or opaque session IDs.`;
+
+  return {
+    currentBytes,
+    headerPayloadBytes,
+    signatureBytes: signatureB64Len,
+    cookieLimitBytes: JWT_COOKIE_LIMIT_BYTES,
+    headerLimitBytes: JWT_HEADER_LIMIT_BYTES,
+    projections,
+    summary,
+  };
+}
 
 function inspectJwt(raw: string): PasteInspectionResult | null {
   const match = JWT_RE.exec(raw.trim());
   if (!match) return null;
 
-  const headerBytes = decodeBase64(match[1]!);
+  const headerPart = match[1]!;
+  const payloadPart = match[2]!;
+  const sigPart = match[3] ?? '';
+
+  const headerBytes = decodeBase64(headerPart);
   if (!headerBytes) return null;
 
   let header: Record<string, unknown>;
@@ -1230,12 +1418,22 @@ function inspectJwt(raw: string): PasteInspectionResult | null {
   if (typeof header.alg !== 'string') return null;
 
   const alg = header.alg;
+  const tokenHeadroom = estimateJwtTokenHeadroom(
+    headerPart.length,
+    payloadPart.length,
+    sigPart.length,
+    alg,
+  );
+  const mldsa44 = tokenHeadroom.projections.find((p) => p.algorithm === 'ML-DSA-44')!;
+  const mldsa65 = tokenHeadroom.projections.find((p) => p.algorithm === 'ML-DSA-65')!;
+  const mldsa87 = tokenHeadroom.projections.find((p) => p.algorithm === 'ML-DSA-87')!;
+
   const details: Record<string, string> = { alg };
   if (typeof header.typ === 'string') details.typ = header.typ;
   if (typeof header.kid === 'string') details.kid = header.kid;
 
   // Safely inspect standard public metadata from payload without transmitting anything
-  const payloadBytes = decodeBase64(match[2]!);
+  const payloadBytes = decodeBase64(payloadPart);
   if (payloadBytes) {
     try {
       const payload = JSON.parse(decodeUtf8(payloadBytes)) as Record<string, unknown>;
@@ -1249,6 +1447,11 @@ function inspectJwt(raw: string): PasteInspectionResult | null {
       // Non-JSON payload is allowed by JWS
     }
   }
+
+  details.currentTokenSize = `${tokenHeadroom.currentBytes.toLocaleString('en-US')} B (claims+header ${tokenHeadroom.headerPayloadBytes} B · sig ${tokenHeadroom.signatureBytes} B)`;
+  details.projectedMlDsa44 = `~${mldsa44.totalBytes.toLocaleString('en-US')} B (${mldsa44.exceedsCookieLimit ? 'EXCEEDS 4 KB cookie' : `${mldsa44.cookieHeadroomBytes} B under 4 KB cookie`}; ${mldsa44.exceedsHeaderLimit ? 'EXCEEDS 8 KB header' : `${mldsa44.headerHeadroomBytes.toLocaleString('en-US')} B under 8 KB header`})`;
+  details.projectedMlDsa65 = `~${mldsa65.totalBytes.toLocaleString('en-US')} B (${mldsa65.exceedsCookieLimit ? 'EXCEEDS 4 KB cookie' : 'fits 4 KB cookie'}; ${mldsa65.exceedsHeaderLimit ? 'EXCEEDS 8 KB header' : `${mldsa65.headerHeadroomBytes.toLocaleString('en-US')} B under 8 KB header`})`;
+  details.projectedMlDsa87 = `~${mldsa87.totalBytes.toLocaleString('en-US')} B (${mldsa87.exceedsCookieLimit ? 'EXCEEDS 4 KB cookie' : 'fits 4 KB cookie'}; ${mldsa87.exceedsHeaderLimit ? 'EXCEEDS 8 KB header (HTTP 400/431 risk!)' : `${mldsa87.headerHeadroomBytes.toLocaleString('en-US')} B under 8 KB header`})`;
 
   const algUpper = alg.toUpperCase();
 
@@ -1264,6 +1467,7 @@ function inspectJwt(raw: string): PasteInspectionResult | null {
       summary:
         'JWT specifies `alg: none`, disabling cryptographic signature verification completely. Reject unsigned tokens immediately and enforce explicit asymmetric or PQ signing algorithms.',
       details,
+      tokenHeadroom,
       remediations: [
         {
           id: 'jwt-forbid-none',
@@ -1277,6 +1481,8 @@ function inspectJwt(raw: string): PasteInspectionResult | null {
           nsaClause: 'NSA PP-26-4956 Action 3',
           before: "jwt.verify(token, key)",
           after: "jwt.verify(token, key, { algorithms: ['ES384'] })",
+          watchOutFor:
+            'Ensure every token issuer signs with the pinned algorithm before deploying strict verification so valid users are not logged out.',
         },
       ],
     };
@@ -1291,8 +1497,9 @@ function inspectJwt(raw: string): PasteInspectionResult | null {
       severity: 'pass',
       clock: 'none',
       title: `Post-Quantum JWT Signature (${alg})`,
-      summary: `JWT header specifies NIST FIPS 204 post-quantum signature algorithm ${alg}, ready for CNSA 2.0.`,
+      summary: `JWT header specifies NIST FIPS 204 post-quantum signature algorithm ${alg}, ready for CNSA 2.0. ${tokenHeadroom.summary}`,
       details,
+      tokenHeadroom,
       remediations: [],
     };
   }
@@ -1308,6 +1515,7 @@ function inspectJwt(raw: string): PasteInspectionResult | null {
       title: `JWT Uses 256-bit ECC Signature (${alg})`,
       summary: `JWT is signed with ${alg} (256-bit ECC), explicitly flagged in NSA PP-26-4956. Migrate signing keys to ES384 / PS384 (RSA >= 3072) as CNSA 1.0 interim stopgap and prepare JOSE ML-DSA adoption.`,
       details,
+      tokenHeadroom,
       remediations: [
         {
           id: `jwt-migrate-${alg.toLowerCase()}`,
@@ -1321,6 +1529,8 @@ function inspectJwt(raw: string): PasteInspectionResult | null {
           nsaClause: 'NSA PP-26-4956 Action 1 & 4 (Replace 256-bit ECC Signatures)',
           before: `new SignJWT(payload).setProtectedHeader({ alg: '${alg}' }).sign(key)`,
           after: `new SignJWT(payload).setProtectedHeader({ alg: 'ES384' }).sign(p384Key)`,
+          watchOutFor:
+            `ES384 adds only +42 B, but moving later to ML-DSA grows this token from ${tokenHeadroom.currentBytes} B to ~${mldsa65.totalBytes.toLocaleString('en-US')} B (ML-DSA-65) or ~${mldsa87.totalBytes.toLocaleString('en-US')} B (ML-DSA-87)—overflowing 4 KB cookies${mldsa87.exceedsHeaderLimit ? ' and exceeding 8 KB HTTP headers' : ''}.`,
         },
       ],
     };
@@ -1339,6 +1549,7 @@ function inspectJwt(raw: string): PasteInspectionResult | null {
       summary:
         'Note: HS256 is symmetric HMAC-SHA256, NOT asymmetric 256-bit ECC — so it is not broken by Shor’s algorithm. However, NSA CNSA 2.0 / PP-26-4956 specify SHA-384 or SHA-512 (HS384/HS512 with >= 256-bit secret) for full post-quantum security margins.',
       details,
+      tokenHeadroom,
       remediations: [
         {
           id: 'jwt-hs256-to-hs384',
@@ -1352,6 +1563,8 @@ function inspectJwt(raw: string): PasteInspectionResult | null {
           nsaClause: 'NSA CNSA 2.0 Symmetric Hash Floor (SHA-384 / SHA-512)',
           before: "jwt.sign(payload, secret, { algorithm: 'HS256' })",
           after: "jwt.sign(payload, secret384, { algorithm: 'HS384' })",
+          watchOutFor:
+            'Accept both HS256 and HS384 (keyed by kid) across all verifiers during the active token TTL window so existing user sessions do not fail immediately.',
         },
       ],
     };
@@ -1368,6 +1581,7 @@ function inspectJwt(raw: string): PasteInspectionResult | null {
       title: `Symmetric JWT Uses Quantum-Resilient ${alg}`,
       summary: `${alg} is symmetric HMAC using a >= 384-bit SHA-2 digest, immune to Shor’s algorithm and aligned with CNSA 2.0 symmetric hash guidance (ensure the shared secret has >= 256 bits of entropy).`,
       details,
+      tokenHeadroom,
       remediations: [],
     };
   }
@@ -1385,6 +1599,7 @@ function inspectJwt(raw: string): PasteInspectionResult | null {
       title: `JWT Uses ${alg} — Verify RSA Key Size (>= 3072-bit Required)`,
       summary: `JWT uses ${alg}, which does not expose the RSA modulus size in the header. It qualifies as CNSA 1.0 interim ONLY if signed with an RSA >= 3072-bit key (it is PP-26-4956 exposed if backed by RSA-2048 or smaller). Upgrade to PS384 / RS384 (>= 3072-bit) or ES384 interim and track JOSE ML-DSA.`,
       details,
+      tokenHeadroom,
       remediations: [
         {
           id: `jwt-verify-${alg.toLowerCase()}`,
@@ -1398,6 +1613,8 @@ function inspectJwt(raw: string): PasteInspectionResult | null {
           nsaClause: 'NSA PP-26-4956 Action 3 (RSA >= 3072 Interim Floor)',
           before: `jwt.sign(payload, rsa2048Key, { algorithm: '${alg}' })`,
           after: `jwt.sign(payload, rsa4096Key, { algorithm: 'PS384' })`,
+          watchOutFor:
+            `Moving to RSA-4096 adds ~340 B per token and ~4–6× signing CPU; moving later to ML-DSA-65/87 pushes this token to ~${mldsa65.totalBytes.toLocaleString('en-US')}–${mldsa87.totalBytes.toLocaleString('en-US')} B (exceeding 4 KB cookies${mldsa87.exceedsHeaderLimit ? ' and 8 KB headers' : ''}).`,
         },
       ],
     };
@@ -1421,6 +1638,7 @@ function inspectJwt(raw: string): PasteInspectionResult | null {
       title: `JWT Meets CNSA 1.0 Interim Stopgap (${alg})`,
       summary: `${alg} satisfies the NSA CNSA 1.0 interim stopgap (ensure RSA keys are >= 3072 bits for RS384/PS384). Plan migration to FIPS 204 ML-DSA JOSE signatures ahead of CNSA 2.0.`,
       details,
+      tokenHeadroom,
       remediations: [
         {
           id: 'jwt-cnsa1-plan-mldsa',
@@ -1432,6 +1650,8 @@ function inspectJwt(raw: string): PasteInspectionResult | null {
           summary:
             'Your JWT signing meets CNSA 1.0 interim guidance. Maintain key-rotation agility (kid/JWKS) to adopt ML-DSA JOSE profiles as libraries ship FIPS 204 support.',
           nsaClause: 'NSA PP-26-4956 Action 4 (Cryptographic Agility)',
+          watchOutFor:
+            `Switching this ${tokenHeadroom.currentBytes} B token to ML-DSA-65/87 grows it to ~${mldsa65.totalBytes.toLocaleString('en-US')}–${mldsa87.totalBytes.toLocaleString('en-US')} B—audit cookie storage (4,096 B cap) and Nginx/ALB header buffers (8 KB default) first.`,
         },
       ],
     };
@@ -1446,6 +1666,7 @@ function inspectJwt(raw: string): PasteInspectionResult | null {
     title: `JWT Inspected (alg: ${alg})`,
     summary: `Decoded JWT header locally in-browser. Algorithm "${alg}" is non-standard; verify against NSA PP-26-4956 and NIST FIPS 204.`,
     details,
+    tokenHeadroom,
     remediations: [],
   };
 }

@@ -445,6 +445,8 @@ export function buildIdentityRemediations(providers: IdentityProviderFinding[]):
       nsaClause: 'RFC 7517 (JSON Web Key): a public JWK Set must contain public parameters only',
       before: '{ "kty": "RSA", "kid": "2026-01", "n": "…", "e": "AQAB", "d": "…", "p": "…", "q": "…" }',
       after: '{ "kty": "RSA", "kid": "2026-12", "n": "…", "e": "AQAB", "use": "sig", "alg": "PS384" }',
+      watchOutFor:
+        'Revoking the leaked key immediately invalidates active sessions signed by it—coordinate forced re-login and purge cached copies of the exposed JWKS from CDNs and logs.',
     });
   }
 
@@ -464,6 +466,8 @@ export function buildIdentityRemediations(providers: IdentityProviderFinding[]):
       after: '{ "kty": "EC", "crv": "P-384", "alg": "ES384", "use": "sig", "kid": "…-p384" }',
       command: 'openssl ecparam -name secp384r1 -genkey -noout -out token-signing-p384.pem',
       docsUrl: COSE_MLDSA_DRAFT,
+      watchOutFor:
+        'Keep the old kid in JWKS until every relying party cache and token TTL expires. When moving later to ML-DSA, signatures jump from 86 B to 3.2–6.2 KB—tokens stored in browser cookies will exceed the 4,096 B limit and heavy claim sets can trip 8 KB Nginx/ALB header limits.',
     });
   }
 
@@ -482,6 +486,8 @@ export function buildIdentityRemediations(providers: IdentityProviderFinding[]):
       after: '{ "kty": "RSA", "alg": "PS384", "use": "sig", "n": "<3072-bit modulus>", "e": "AQAB" }',
       command: 'openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out token-signing-rsa3072.pem',
       docsUrl: COSE_MLDSA_DRAFT,
+      watchOutFor:
+        'Verify all relying-party JWT verifiers allow PS384/RS384 (and keep the old kid published during rollover). Longer-term, ML-DSA signatures (3.2–6.2 KB) will overflow 4 KB browser cookies and can hit 8 KB HTTP header limits—prefer opaque session IDs in cookies.',
     });
   }
 
@@ -496,6 +502,8 @@ export function buildIdentityRemediations(providers: IdentityProviderFinding[]):
       clock: 'hndl_kex',
       summary: `${where(enc)} publishes classical encryption keys (RSA-OAEP / ECDH-ES). Tokens encrypted to them can be recorded today and opened later. Move to P-384 ECDH-ES as an interim step and track ML-KEM for JOSE.${managedNote(enc)}`,
       nsaClause: 'NSA PP-26-4956 Action 2 (Harvest-Now-Decrypt-Later)',
+      watchOutFor:
+        'Keep decryption support for the previous kid while in-flight JWE tokens remain valid; ML-KEM encrypted keys will later add ~1.1–1.6 KB per JWE header.',
     });
   }
 
@@ -512,6 +520,8 @@ export function buildIdentityRemediations(providers: IdentityProviderFinding[]):
       nsaClause: 'CNSA 2.0 (ML-DSA-87 for digital signatures)',
       command: 'openssl genpkey -algorithm ML-DSA-87 -out token-signing-mldsa87.pem',
       docsUrl: COSE_MLDSA_DRAFT,
+      watchOutFor:
+        'ML-DSA-65/87 JWT signatures add 4.4–6.2 KB per token—audit browser cookie storage (4,096 B limit), Nginx/ALB header buffers (8 KB default), and DB token VARCHAR columns before turning ML-DSA on.',
     });
   }
 

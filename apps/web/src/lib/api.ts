@@ -1,10 +1,13 @@
 import type {
   CompareReport,
+  DkimCutoverVerifyResult,
   ExposureReport,
   GithubUserKeysResult,
+  JwksRolloverVerifyResult,
   LeaderboardEntry,
   LocalAndRepoAudit,
   ScanEvent,
+  TlsCutoverVerifyResult,
 } from '@quantafeed/core/browser';
 
 async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
@@ -215,3 +218,53 @@ export function subscribeSyncStream(
     es.close();
   };
 }
+
+export async function fetchVerifyTls(
+  staging: string,
+  prod?: string,
+  demo = false,
+): Promise<TlsCutoverVerifyResult> {
+  const qs = new URLSearchParams();
+  if (demo) {
+    qs.set('demo', '1');
+  } else {
+    qs.set('staging', staging.trim());
+    if (prod?.trim()) qs.set('prod', prod.trim());
+  }
+  return fetchJson<TlsCutoverVerifyResult>(`/api/verify/tls?${qs.toString()}`);
+}
+
+export async function fetchVerifyDkim(
+  domain: string,
+  selector: string,
+  expectedSha256?: string,
+  demo = false,
+): Promise<DkimCutoverVerifyResult> {
+  const qs = new URLSearchParams();
+  if (demo) {
+    qs.set('demo', '1');
+  } else {
+    qs.set('domain', domain.trim());
+    qs.set('selector', selector.trim());
+    if (expectedSha256?.trim()) qs.set('expectedSha256', expectedSha256.trim());
+  }
+  return fetchJson<DkimCutoverVerifyResult>(`/api/verify/dkim?${qs.toString()}`);
+}
+
+export async function fetchVerifyJwks(
+  target: string,
+  oldKid?: string,
+  newKid?: string,
+  demo = false,
+): Promise<JwksRolloverVerifyResult> {
+  const qs = new URLSearchParams();
+  if (demo) {
+    qs.set('demo', '1');
+  } else {
+    qs.set('target', target.trim());
+    if (oldKid?.trim()) qs.set('oldKid', oldKid.trim());
+    if (newKid?.trim()) qs.set('newKid', newKid.trim());
+  }
+  return fetchJson<JwksRolloverVerifyResult>(`/api/verify/jwks?${qs.toString()}`);
+}
+

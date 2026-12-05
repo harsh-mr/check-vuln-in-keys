@@ -324,14 +324,16 @@ export function buildReportSummary(input: ReportSummaryInput): ReportSummary {
 
   // Laptop & code (only once attached)
   if (localAudit) {
-    const n = localAudit.codeFindings.length;
+    const cryptoFindings = localAudit.codeFindings.filter((f) => f.category !== 'compatibility');
+    const compatCount = localAudit.codeFindings.length - cryptoFindings.length;
+    const n = cryptoFindings.length;
     const tone = n === 0 ? 'good' : toneForVerdict(localAudit.verdict);
     areas.push({
       key: 'local',
       tab: 'local',
       label: 'Laptop and code',
       status: n === 0 ? 'Nothing to fix' : `${n} thing${n === 1 ? '' : 's'} to fix`,
-      detail: `${localAudit.filesScanned} files, ${localAudit.sshKeys.length} SSH keys checked`,
+      detail: `${localAudit.filesScanned} files, ${localAudit.sshKeys.length} SSH keys checked${compatCount > 0 ? ` · ${compatCount} upgrade watch-out${compatCount === 1 ? '' : 's'}` : ''}`,
       tone: tone === 'unknown' && n > 0 ? 'warn' : tone,
     });
   }
@@ -501,7 +503,7 @@ export function buildReportSummary(input: ReportSummaryInput): ReportSummary {
   });
 
   if (localAudit) {
-    const findings = localAudit.codeFindings;
+    const findings = localAudit.codeFindings.filter((f) => f.category !== 'compatibility');
     strips.push({
       key: 'local',
       tab: 'local',

@@ -202,9 +202,18 @@ export function buildAgentFixPrompt(
   if (mergedLocal && mergedLocal.codeFindings.length > 0) {
     lines.push(`## Codebase / Config Findings (${mergedLocal.codeFindings.length})`);
     for (const f of mergedLocal.codeFindings.slice(0, 15)) {
-      lines.push(`- \`${f.file}:${f.line}\` [${f.category} / ${f.algorithm}] — ${f.message}`);
+      const watchNote = f.remediation.watchOutFor ? ` — Watch out for: ${f.remediation.watchOutFor}` : '';
+      lines.push(`- \`${f.file}:${f.line}\` [${f.category} / ${f.algorithm}] — ${f.message}${watchNote}`);
     }
     lines.push('');
+  }
+
+  const watchOutLines = report.priorityRemediations
+    .filter((r) => Boolean(r.watchOutFor))
+    .slice(0, 8)
+    .map((r) => `- **${r.title}:** ${r.watchOutFor}`);
+  if (watchOutLines.length > 0) {
+    lines.push('## Watch Out For Before Rolling Out', ...watchOutLines, '');
   }
 
   if (exposedSshKeys.length > 0) {
@@ -268,7 +277,7 @@ export function buildAgentFixPrompt(
     );
     if (weakDkim.length > 0) {
       instructions.push(
-        `   - Rotate weak DKIM selector(s): ${weakDkim.map((k) => `\`${k.recordName}\``).join(', ')} to RSA >= 2048-bit (or 3072-bit where supported by the mail provider) using dual-selector zero-downtime rollover.`,
+        `   - Rotate weak DKIM selector(s): ${weakDkim.map((k) => `\`${k.recordName}\``).join(', ')} to RSA >= 2048-bit (or 3072-bit where supported by the mail provider) using dual-selector zero-downtime rollover, and verify the split TXT record reassembles cleanly.`,
       );
     }
     if (mtaStsNeedsWork) {
@@ -367,7 +376,17 @@ export function buildLocalAuditAgentPrompt(audit: LocalAndRepoAudit): string {
   if (audit.codeFindings.length > 0) {
     lines.push(`## Codebase & Config Findings (${audit.codeFindings.length})`);
     for (const f of audit.codeFindings.slice(0, 20)) {
-      lines.push(`- \`${f.file}:${f.line}\` [${f.category} / ${f.algorithm}] — ${f.message}`);
+      const watchNote = f.remediation.watchOutFor ? ` — Watch out for: ${f.remediation.watchOutFor}` : '';
+      lines.push(`- \`${f.file}:${f.line}\` [${f.category} / ${f.algorithm}] — ${f.message}${watchNote}`);
+    }
+    lines.push('');
+  }
+
+  const hwLimits = (audit.hardware ?? []).filter((h) => h.detected && h.status === 'limited');
+  if (hwLimits.length > 0) {
+    lines.push(`## Hardware Compatibility Notes (${hwLimits.length})`);
+    for (const h of hwLimits) {
+      lines.push(`- **${h.label}:** ${h.summary}${h.watchOutFor ? ` Watch out for: ${h.watchOutFor}` : ''}`);
     }
     lines.push('');
   }
@@ -421,6 +440,7 @@ export function buildSingleFindingAgentPrompt(
     `- **Issue:** ${item.title}`,
     `- **Stack:** ${item.stack} (${item.nsaClause})`,
     `- **Details:** ${item.summary}`,
+    ...(item.watchOutFor ? [`- **Watch out for:** ${item.watchOutFor}`] : []),
   ];
 
   if (targets && targets.length > 1) {
@@ -464,12 +484,12 @@ export function buildSingleFindingAgentPrompt(
 
 export function buildBadgeMarkdown(domain: string, origin: string): string {
   const safe = encodeURIComponent(domain);
-  return `[![quantafeed PQC Status](${origin}/badge/${safe}.svg)](${origin}/?domain=${safe})`;
+  return `[![quantafeed PQC Status](${origin}/badge/${safe}.svg)](${origin}/report/${safe})`;
 }
 
 export function buildBadgeHtml(domain: string, origin: string): string {
   const safe = encodeURIComponent(domain);
-  return `<a href="${origin}/?domain=${safe}"><img src="${origin}/badge/${safe}.svg" alt="quantafeed PQC status for ${domain}" /></a>`;
+  return `<a href="${origin}/report/${safe}"><img src="${origin}/badge/${safe}.svg" alt="quantafeed PQC status for ${domain}" /></a>`;
 }
 
 export function buildSlackSummary(

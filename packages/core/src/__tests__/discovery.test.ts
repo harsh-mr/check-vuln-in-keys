@@ -10,9 +10,13 @@ import {
   scoreSubdomainPriority,
 } from '../discovery/subdomains.js';
 import {
+  buildDnsQueryPacket,
+  buildDnssecSizeCheck,
   classifyDnssecAlgorithm,
+  extractDnskeyKeySize,
   inferDkimSelectorsFromSpf,
   parseDkimRecord,
+  parseDnsWireResponse,
   parseMtaStsPolicy,
 } from '../discovery/dns-email.js';
 import {
@@ -439,3 +443,122 @@ describe('GitHub user SSH keys parser & validator', () => {
     expect(findings[5]?.verdict).toBe('CNSA_2_READY');
   });
 });
+
+describe('DNSSEC 1,232 B wire size check & DKIM split-TXT reassembly health', () => {
+  it('builds EDNS0 DO=1 DNS wire queries, parses DNSKEY+RRSIG responses, and projects 1,232 B headroom', () => {
+    const query = buildDnsQueryPacket('example.com', 48, { doBit: true, udpPayloadSize: 4096, id: 0x1234 });
+    expect(query.readUInt16BE(0)).toBe(0x1234);
+    expect(query.readUInt16BE(4)).toBe(1); // QDCOUNT
+    expect(query.readUInt16BE(10)).toBe(1); // ARCOUNT (OPT)
+
+    // Construct a minimal wire DNS response echoing the question + 1 DNSKEY (Alg 13) + 1 RRSIG
+    const qname = Buffer.from([7, ...Buffer.from('example'), 3, ...Buffer.from('com'), 0]);
+    const header = Buffer.alloc(12);
+    header.writeUInt16BE(0x1234, 0);
+    header.writeUInt16BE(0x81a0, 2); // QR=1, RD=1, RA=1, AD=1
+    header.writeUInt16BE(1, 4); // QDCOUNT = 1
+    header.writeUInt16BE(2, 6); // ANCOUNT = 2 (DNSKEY + RRSIG)
+    const question = Buffer.concat([qname, Buffer.from([0x00, 0x30, 0x00, 0x01])]); // DNSKEY IN
+
+    const dnskeyRdata = Buffer.concat([
+      Buffer.from([0x01, 0x01, 0x03, 13]), // flags=257, proto=3, alg=13 (ECDSAP256SHA256)
+      Buffer.alloc(64, 0x42),
+    ]);
+    const dnskeyRr = Buffer.concat([
+      Buffer.from([0xc0, 0x0c]), // compression pointer to qname
+      Buffer.from([0x00, 48, 0x00, 0x01, 0x00, 0x00, 0x0e, 0x10]),
+      Buffer.from([(dnskeyRdata.length >> 8) & 0xff, dnskeyRdata.length & 0xff]),
+      dnskeyRdata,
+    ]);
+
+    const rrsigRdata = Buffer.alloc(96, 0x33);
+    const rrsigRr = Buffer.concat([
+      Buffer.from([0xc0, 0x0c]),
+      Buffer.from([0x00, 46, 0x00, 0x01, 0x00, 0x00, 0x0e, 0x10]),
+      Buffer.from([(rrsigRdata.length >> 8) & 0xff, rrsigRdata.length & 0xff]),
+      rrsigRdata,
+    ]);
+
+    const resp = Buffer.concat([header, question, dnskeyRr, rrsigRr]);
+    const parsed = parseDnsWireResponse(resp);
+    expect(parsed).not.toBeNull();
+    expect(parsed!.totalBytes).toBe(resp.length);
+    expect(parsed!.authenticatedData).toBe(true);
+    expect(parsed!.dnskeyCount).toBe(1);
+    expect(parsed!.rrsigCount).toBe(1);
+
+    // RSA-2048 DNSKEY RDATA size extraction: 1-byte exponent len (3) + 3-byte exponent + 256-byte modulus
+    const rsa2048KeyB64 = Buffer.concat([
+      Buffer.from([0x03, 0x01, 0x00, 0x01]),
+      Buffer.alloc(256, 0xaa),
+    ]).toString('base64');
+    expect(extractDnskeyKeySize(8, rsa2048KeyB64)).toEqual({ keyBits: 2048, keyBytes: 260 });
+    expect(extractDnskeyKeySize(13, Buffer.alloc(64, 0xbb).toString('base64'))).toEqual({
+      keyBits: 256,
+      keyBytes: 64,
+    });
+
+    const sizeCheck = buildDnssecSizeCheck({
+      enabled: true,
+      algorithms: [
+        {
+          id: 13,
+          name: 'ECDSAP256SHA256',
+          keyBits: 256,
+          keyBytes: 64,
+          verdict: 'PP_26_4956_EXPOSED',
+          note: 'P-256 DNSKEY',
+        },
+      ],
+      dnskeyResponseBytes: 1014,
+      signedAnswerBytes: 280,
+      source: 'authoritative_tcp',
+      tcpFallbackStatus: 'open',
+      tcpTestedServer: 'ns1.example.com',
+    });
+    expect(sizeCheck.udpLimitBytes).toBe(1232);
+    expect(sizeCheck.headroomBytes).toBe(218);
+    expect(sizeCheck.exceedsUdpLimit).toBe(false);
+    const rsa4096Proj = sizeCheck.projections.find((p) => p.algorithm.includes('4096'));
+    expect(rsa4096Proj?.exceedsUdpLimit).toBe(true);
+    expect(rsa4096Proj?.estimatedBytes).toBeGreaterThan(1232);
+  });
+
+  it('validates split <=255-byte DKIM TXT chunks and catches truncated/malformed keys', () => {
+    const rsa3072 = crypto.generateKeyPairSync('rsa', { modulusLength: 3072 }).publicKey.export({
+      type: 'spki',
+      format: 'der',
+    });
+    const fullTxt = `v=DKIM1; k=rsa; p=${rsa3072.toString('base64')}`;
+    const chunks: string[] = [];
+    for (let i = 0; i < fullTxt.length; i += 255) {
+      chunks.push(fullTxt.slice(i, i + 255));
+    }
+    expect(chunks.length).toBeGreaterThanOrEqual(3);
+
+    const validDkim = parseDkimRecord('s3072', 's3072._domainkey.example.com', chunks);
+    expect(validDkim).not.toBeNull();
+    expect(validDkim!.keyBits).toBe(3072);
+    expect(validDkim!.chunkCount).toBe(chunks.length);
+    expect(validDkim!.maxChunkBytes).toBeLessThanOrEqual(255);
+    expect(validDkim!.reassemblyValid).toBe(true);
+    expect(validDkim!.healthWarning).toBeUndefined();
+
+    // Truncated at 255 bytes (classic DNS paste bug!)
+    const truncated = parseDkimRecord('broken', 'broken._domainkey.example.com', [fullTxt.slice(0, 255)]);
+    expect(truncated).not.toBeNull();
+    expect(truncated!.reassemblyValid).toBe(false);
+    expect(truncated!.verdict).toBe('PP_26_4956_EXPOSED');
+    expect(truncated!.healthWarning).toBeTruthy();
+
+    // Verify demo acme.example fixture carries sizeCheck, sizeBudget, hardware, and watchOutFor on every priority fix
+    const acme = getDemoReport('acme');
+    expect(acme.emailDns.dnssec.sizeCheck?.udpLimitBytes).toBe(1232);
+    expect(acme.apex.cert?.sizeBudget?.iw10BudgetBytes).toBe(14600);
+    expect(acme.localAudit?.hardware?.length).toBeGreaterThanOrEqual(2);
+    for (const rem of acme.priorityRemediations) {
+      expect(rem.watchOutFor, `missing watchOutFor on ${rem.id}`).toBeTruthy();
+    }
+  });
+});
+

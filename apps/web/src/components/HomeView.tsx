@@ -3,6 +3,7 @@ import { ArrowRight, Check, Code2, Copy, Globe, LayoutGrid, Mail, Terminal } fro
 import { useAudience } from '../lib/audience';
 import { copyToClipboard } from '../lib/exporters';
 import type { PresetItem } from '../lib/samples';
+import { WEB_TOOL_PAGES } from '../lib/seo-pages';
 import { OmniInput, type OmniIntent } from './OmniInput';
 import type { ScanTab } from './Sidebar';
 
@@ -13,6 +14,7 @@ interface HomeViewProps {
   onOpenSampleArea: (tab: ScanTab) => void;
   onOpenLeaderboard: () => void;
   onScanDomain: (domain: string) => void;
+  onNavigatePath?: (path: string) => void;
 }
 
 interface BenchmarkRow {
@@ -70,6 +72,7 @@ export function HomeView({
   onOpenSampleArea,
   onOpenLeaderboard,
   onScanDomain,
+  onNavigatePath,
 }: HomeViewProps) {
   const { isSimple } = useAudience();
   const [cliCopied, setCliCopied] = useState(false);
@@ -241,6 +244,56 @@ export function HomeView({
             </button>
           </div>
         )}
+      </section>
+
+      {/* 4. UNBUNDLED FREE TOOLS & LIVE RESEARCH HUB */}
+      <section className="home-tools-section" aria-label="Free security tools and 2026 research">
+        <div className="home-bench-header">
+          <h2 className="home-bench-heading">Free standalone checkers &amp; 2026 benchmarks</h2>
+          <a
+            href="/reports/state-of-the-cdn-illusion-2026"
+            className="qf-link-btn"
+            onClick={(e) => {
+              if (onNavigatePath) {
+                e.preventDefault();
+                onNavigatePath('/reports/state-of-the-cdn-illusion-2026');
+              }
+            }}
+          >
+            <span>50-domain CDN Illusion study</span>
+            <ArrowRight size={13} strokeWidth={2} />
+          </a>
+        </div>
+
+        <div className="seo-pill-cloud">
+          {WEB_TOOL_PAGES.map((t) => (
+            <a
+              key={t.slug}
+              href={t.path}
+              className="qf-pill-btn sm"
+              onClick={(e) => {
+                if (onNavigatePath) {
+                  e.preventDefault();
+                  onNavigatePath(t.path);
+                }
+              }}
+            >
+              {t.shortName}
+            </a>
+          ))}
+          <a
+            href="/compare/pqc-scanners-2026"
+            className="qf-pill-btn sm"
+            onClick={(e) => {
+              if (onNavigatePath) {
+                e.preventDefault();
+                onNavigatePath('/compare/pqc-scanners-2026');
+              }
+            }}
+          >
+            Compare PQC Scanners (2026)
+          </a>
+        </div>
       </section>
     </div>
   );

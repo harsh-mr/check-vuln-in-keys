@@ -69,7 +69,7 @@ export function ScorePanel({
       typeof window !== 'undefined' && window.location.origin
         ? window.location.origin
         : 'https://www.quantafeed.com';
-    const text = `${domain} — Quantum Safety Score: ${score.score}/100 (Grade ${score.grade}) · ${algo} · ${origin}/?domain=${encodeURIComponent(domain)}`;
+    const text = `${domain} — Quantum Safety Score: ${score.score}/100 (Grade ${score.grade}) · ${algo} · ${origin}/report/${encodeURIComponent(domain)}`;
     const ok = await copyToClipboard(text);
     if (ok) {
       setCopied(true);

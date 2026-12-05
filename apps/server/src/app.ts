@@ -1,9 +1,13 @@
 import { serve, type ServerType } from '@hono/node-server';
 import {
   compareDomains,
+  generateOgCardSvg,
   generateStatusBadgeSvg,
+  getDemoDkimCutoverResult,
+  getDemoJwksRolloverResult,
   getDemoLeaderboard,
   getDemoReport,
+  getDemoTlsCutoverResult,
   normalizeDomainInput,
   quickProbeHost,
   scanDomain,
@@ -11,6 +15,9 @@ import {
   scanPublicGithubRepo,
   SsrfBlockedError,
   streamDomainScan,
+  verifyDkimSelectorCutover,
+  verifyJwksRollover,
+  verifyTlsCutover,
   type LocalAndRepoAudit,
   type QuickHostResult,
   type ScanEvent,
@@ -217,6 +224,7 @@ export function createApp(options: CreateAppOptions = {}): Hono {
   app.use('/api/compare', scanLimiter);
   app.use('/api/quick', quickLimiter);
   app.use('/api/quick/*', quickLimiter);
+  app.use('/api/verify/*', quickLimiter);
   app.use('/api/sync/*', syncLimiter);
   app.use('/badge/*', quickLimiter);
 
@@ -492,6 +500,80 @@ export function createApp(options: CreateAppOptions = {}): Hono {
   });
 
   // -------------------------------------------------------------------------
+  // Zero-Trust Pre-Cutover Live Verifiers (Public Endpoints & Public Keys Only)
+  // -------------------------------------------------------------------------
+
+  app.get('/api/verify/tls', async (c) => {
+    const demo = c.req.query('demo')?.trim().toLowerCase();
+    if (demo === '1' || demo === 'true') {
+      return c.json(getDemoTlsCutoverResult());
+    }
+
+    const staging = c.req.query('staging')?.trim() ?? '';
+    const prod = c.req.query('prod')?.trim() || undefined;
+    if (!staging) {
+      return c.json({ error: 'Missing required query parameter: staging' }, 400);
+    }
+
+    try {
+      const result = await verifyTlsCutover(staging, prod);
+      c.header('Cache-Control', 'no-store');
+      return c.json(result);
+    } catch (err) {
+      const message = getErrorMessage(err);
+      return c.json({ error: message }, statusFromError(err, message));
+    }
+  });
+
+  app.get('/api/verify/dkim', async (c) => {
+    const demo = c.req.query('demo')?.trim().toLowerCase();
+    if (demo === '1' || demo === 'true') {
+      return c.json(getDemoDkimCutoverResult());
+    }
+
+    const domain = c.req.query('domain')?.trim() ?? '';
+    const selector = c.req.query('selector')?.trim() ?? '';
+    const expectedSha256 = c.req.query('expectedSha256')?.trim() || undefined;
+    if (!domain || !selector) {
+      return c.json({ error: 'Missing required query parameters: domain and selector' }, 400);
+    }
+
+    try {
+      const result = await verifyDkimSelectorCutover(domain, selector, {
+        expectedSha256,
+      });
+      c.header('Cache-Control', 'no-store');
+      return c.json(result);
+    } catch (err) {
+      const message = getErrorMessage(err);
+      return c.json({ error: message }, statusFromError(err, message));
+    }
+  });
+
+  app.get('/api/verify/jwks', async (c) => {
+    const demo = c.req.query('demo')?.trim().toLowerCase();
+    if (demo === '1' || demo === 'true') {
+      return c.json(getDemoJwksRolloverResult());
+    }
+
+    const target = c.req.query('target')?.trim() ?? '';
+    const oldKid = c.req.query('oldKid')?.trim() || undefined;
+    const newKid = c.req.query('newKid')?.trim() || undefined;
+    if (!target) {
+      return c.json({ error: 'Missing required query parameter: target' }, 400);
+    }
+
+    try {
+      const result = await verifyJwksRollover(target, { oldKid, newKid });
+      c.header('Cache-Control', 'no-store');
+      return c.json(result);
+    } catch (err) {
+      const message = getErrorMessage(err);
+      return c.json({ error: message }, statusFromError(err, message));
+    }
+  });
+
+  // -------------------------------------------------------------------------
   // Ephemeral CLI-to-Browser Sync Bridge (In-Memory 30-min TTL, Max 200)
   // -------------------------------------------------------------------------
 
@@ -654,6 +736,47 @@ export function createApp(options: CreateAppOptions = {}): Hono {
       } catch (err) {
         const safeDomain = rawDomain.slice(0, 64);
         svg = generateStatusBadgeSvg(
+          safeDomain,
+          buildFallbackQuickResult(safeDomain, getErrorMessage(err)),
+        );
+      }
+    }
+
+    c.header('Content-Type', 'image/svg+xml; charset=utf-8');
+    c.header('Cache-Control', 'public, max-age=600');
+    c.header('X-Content-Type-Options', 'nosniff');
+    return c.body(svg, 200);
+  });
+
+  // -------------------------------------------------------------------------
+  // Dynamic 1200x630 Open Graph Report Card SVG (`/og/<domain>.svg`)
+  // -------------------------------------------------------------------------
+
+  app.get('/og/:file', async (c) => {
+    const file = c.req.param('file')?.trim() ?? '';
+    if (!file.toLowerCase().endsWith('.svg')) {
+      return c.json({ error: 'OG card URL must end with .svg' }, 404);
+    }
+
+    const rawDomain = file.slice(0, -4).trim();
+    if (!rawDomain) {
+      return c.json({ error: 'Missing domain in OG card path' }, 400);
+    }
+
+    let svg: string;
+    const lower = rawDomain.toLowerCase();
+
+    if (lower === 'acme.example' || lower === 'acme') {
+      const demoReport = getDemoReport('acme');
+      svg = generateOgCardSvg('acme.example', demoReport);
+    } else {
+      try {
+        const normalized = normalizeDomainInput(rawDomain);
+        const result = await quickProbeHost(normalized);
+        svg = generateOgCardSvg(normalized, result);
+      } catch (err) {
+        const safeDomain = rawDomain.slice(0, 64);
+        svg = generateOgCardSvg(
           safeDomain,
           buildFallbackQuickResult(safeDomain, getErrorMessage(err)),
         );

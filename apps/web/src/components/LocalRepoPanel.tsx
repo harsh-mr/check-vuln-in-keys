@@ -1,20 +1,34 @@
 import { Fragment, useEffect, useState, type FormEvent } from 'react';
 import {
+  AlertTriangle,
   Check,
   ChevronDown,
   ChevronRight,
+  Cpu,
+  Download,
   FolderGit2,
+  GitBranch,
   RefreshCw,
   Upload,
+  Wrench,
 } from 'lucide-react';
-import type { LocalAndRepoAudit, RemediationDiff } from '@quantafeed/core/browser';
+import {
+  buildGithubActionWorkflowYaml,
+  createRepoBaseline,
+  type LocalAndRepoAudit,
+  type RemediationDiff,
+} from '@quantafeed/core/browser';
 import {
   fetchGithubRepoAudit,
   generateSyncCode,
   subscribeSyncStream,
 } from '../lib/api';
 import { useAudience } from '../lib/audience';
-import { buildLocalAuditAgentPrompt, copyToClipboard } from '../lib/exporters';
+import {
+  buildLocalAuditAgentPrompt,
+  copyToClipboard,
+  downloadJson,
+} from '../lib/exporters';
 import { statusLabel, verdictToTone } from '../lib/scan-model';
 import { AreaSummaryCard, type SummaryBarRow, type SummaryTone } from './AreaSummaryCard';
 import { DiffBlock } from './DiffBlock';
@@ -37,6 +51,7 @@ interface UnifiedCodeRow {
   simpleChangeTo: string;
   type: string;
   tone: SummaryTone;
+  statusOverride?: string;
   message: string;
   snippet?: string;
   remediation?: RemediationDiff;
@@ -44,6 +59,7 @@ interface UnifiedCodeRow {
 
 function friendlyCategory(cat: string): string {
   const c = cat.toLowerCase();
+  if (c === 'compatibility') return 'Upgrade risk';
   if (c.includes('terraform') || c.includes('aws') || c.includes('cloud')) return 'Terraform';
   if (c.includes('vpn') || c.includes('wireguard')) return 'VPN';
   if (c.includes('ssh')) return 'SSH';
@@ -52,8 +68,15 @@ function friendlyCategory(cat: string): string {
   return 'Server config';
 }
 
-function inferChangeTarget(alg: string, message: string): string {
+function inferChangeTarget(alg: string, message: string, category?: string): string {
   const hay = `${alg} ${message}`.toLowerCase();
+  if (category === 'compatibility') {
+    if (/mbedtls|wolfssl|buffer|record/.test(hay)) return 'Raise to 16 KB';
+    if (/fp_max_bits/.test(hay)) return 'Raise to 8192';
+    if (/large_client_header_buffers/.test(hay)) return '4 16k';
+    if (/time_t|2038|timestamp|epoch/.test(hay)) return '64-bit time / BIGINT';
+    return 'TEXT / BYTEA';
+  }
   if (/alb|elb|terraform/.test(hay)) return 'ALB PQ 2025-09';
   if (/es256|rs256|jwt/.test(hay)) return 'ES384';
   if (/psk|wireguard/.test(hay)) return 'PresharedKey';
@@ -76,6 +99,9 @@ export function LocalRepoPanel({
   const [showBridge, setShowBridge] = useState(!audit);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [cliCopied, setCliCopied] = useState(false);
+  const [showCiWorkflow, setShowCiWorkflow] = useState(false);
+
+  const workflowYaml = buildGithubActionWorkflowYaml();
 
   useEffect(() => {
     if (audit) setShowBridge(false);
@@ -118,20 +144,22 @@ export function LocalRepoPanel({
   const rows: UnifiedCodeRow[] = [];
   if (audit) {
     for (const cf of audit.codeFindings) {
-      const tone = verdictToTone(cf.verdict);
+      const isCompat = cf.category === 'compatibility';
+      const tone: SummaryTone = isCompat ? 'warn' : verdictToTone(cf.verdict);
       const shortFile = cf.file.split('/').slice(-1)[0] ?? cf.file;
       const type = friendlyCategory(cf.category);
-      const change = inferChangeTarget(cf.algorithm, cf.message);
+      const change = inferChangeTarget(cf.algorithm, cf.message, cf.category);
       rows.push({
-        id: cf.id,
+        id: `${cf.id}-${cf.file}-${cf.line}`,
         file: `${shortFile}:${cf.line}`,
-        simpleLabel: `${type} (${shortFile})`,
+        simpleLabel: isCompat ? `Watch out (${shortFile})` : `${type} (${shortFile})`,
         now: cf.algorithm,
-        simpleNow: tone === 'bad' ? 'Older setting' : 'Interim setting',
+        simpleNow: isCompat ? 'Size / ABI limit' : tone === 'bad' ? 'Older setting' : 'Interim setting',
         changeTo: change,
-        simpleChangeTo: 'Quantum-safe',
+        simpleChangeTo: isCompat ? 'Widen before upgrade' : 'Quantum-safe',
         type,
         tone,
+        ...(isCompat ? { statusOverride: isSimple ? 'Watch out' : 'Upgrade risk' } : {}),
         message: cf.message,
         snippet: cf.snippet,
         remediation: cf.remediation,
@@ -171,8 +199,10 @@ export function LocalRepoPanel({
     key: label,
     label,
     pct: rows.length > 0 ? Math.round((count / rows.length) * 100) : 0,
-    tone: 'bad',
+    tone: label === 'Upgrade risk' ? 'warn' : 'bad',
   }));
+
+  const hardwareItems = (audit?.hardware ?? []).filter((h) => h.detected || h.status === 'permission_denied');
 
   const handleCopyLocal = async () => {
     if (await copyToClipboard(localCmd)) {
@@ -200,6 +230,90 @@ export function LocalRepoPanel({
             rightSubtitle="Share of all findings."
             bars={typeBars}
           />
+
+          {hardwareItems.length > 0 && (
+            <section className="qf-compat-card" aria-label="Hardware and platform capabilities">
+              <div className="qf-compat-head">
+                <div>
+                  <h2 className="qf-compat-title" style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
+                    <Cpu size={15} strokeWidth={1.8} />
+                    <span>
+                      {isSimple
+                        ? 'Hardware & security-key limits (advisory)'
+                        : 'Hardware & platform capabilities (TPM, YubiKey/PIV, PKCS#11, time_t)'}
+                    </span>
+                  </h2>
+                  <p className="qf-compat-sub">
+                    {isSimple
+                      ? 'Hardware chips and security keys often cap key sizes. These notes never fail your security score.'
+                      : 'Non-blocking local hardware checks — verifies what TPMs, YubiKeys, HSMs, and host time_t can safely support before rotating keys.'}
+                  </p>
+                </div>
+              </div>
+
+              <div className="table-scroll">
+                <table className="qf-clean-table">
+                  <thead>
+                    <tr>
+                      <th>Hardware</th>
+                      <th>Status</th>
+                      <th>Capabilities</th>
+                      <th>Notes / Watch out for</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {hardwareItems.map((hw) => {
+                      const hwTone: SummaryTone =
+                        hw.status === 'ready'
+                          ? 'good'
+                          : hw.status === 'limited'
+                            ? 'warn'
+                            : 'unknown';
+                      return (
+                        <tr key={`${hw.component}-${hw.label}`}>
+                          <td>
+                            <div className="cell-primary-stack">
+                              <span className="cell-strong">{hw.label}</span>
+                              {hw.firmware && (
+                                <span className="cell-sub mono">fw {hw.firmware}</span>
+                              )}
+                            </div>
+                          </td>
+                          <td>
+                            <span className={`qf-status-pill is-${hwTone}`}>
+                              {hw.status === 'ready'
+                                ? 'Ready'
+                                : hw.status === 'limited'
+                                  ? 'Classical cap'
+                                  : hw.status === 'permission_denied'
+                                    ? 'No access'
+                                    : 'Not found'}
+                            </span>
+                          </td>
+                          <td className="mono" style={{ fontSize: 12 }}>
+                            {hw.supportedAlgorithms.length > 0
+                              ? hw.supportedAlgorithms.join(', ')
+                              : '—'}
+                          </td>
+                          <td style={{ fontSize: 12.5, color: 'var(--ink-secondary)' }}>
+                            <div>{hw.summary}</div>
+                            {hw.watchOutFor && (
+                              <div className="fix-row-watchout" style={{ marginTop: 4 }}>
+                                <AlertTriangle size={11} strokeWidth={2} aria-hidden="true" />
+                                <span>
+                                  <strong>Watch out for:</strong> {hw.watchOutFor}
+                                </span>
+                              </div>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          )}
 
           <section className="qf-table-card" aria-label="Code and key findings">
             <div className="qf-table-card-head">
@@ -279,7 +393,7 @@ export function LocalRepoPanel({
                             <td className="cell-muted">{row.type}</td>
                             <td>
                               <span className={`qf-status-pill is-${row.tone}`}>
-                                {statusLabel(row.tone, isSimple)}
+                                {row.statusOverride ?? statusLabel(row.tone, isSimple)}
                               </span>
                             </td>
                             <td className="col-chevron">
@@ -318,6 +432,137 @@ export function LocalRepoPanel({
                     })}
                   </tbody>
                 </table>
+              </div>
+            )}
+          </section>
+
+          <section
+            className="qf-compat-card no-print"
+            aria-label="Local auto-fix and CI baseline gate"
+          >
+            <div className="qf-compat-head">
+              <div>
+                <h2
+                  className="qf-compat-title"
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}
+                >
+                  <Wrench size={15} strokeWidth={1.8} />
+                  <span>
+                    {isSimple
+                      ? 'Auto-fix safely & prevent regressions in CI'
+                      : 'Dependency-aware auto-fix & offline CI baseline gate'}
+                  </span>
+                </h2>
+                <p className="qf-compat-sub">
+                  {isSimple
+                    ? 'Runs locally in your repo and CI with zero uploads. Checks Dockerfiles before patching so configs never fail startup.'
+                    : 'Zero-Trust offline workflow: cross-checks Dockerfile OpenSSL 3.5+ / OpenSSH 9.9+ dependencies before patching, and blocks ONLY new quantum regressions in PRs.'}
+                </p>
+              </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                <button
+                  type="button"
+                  className="qf-pill-btn sm"
+                  onClick={() =>
+                    downloadJson('.quantafeed-baseline.json', createRepoBaseline(audit))
+                  }
+                >
+                  <Download size={12} strokeWidth={1.9} />
+                  <span>Download .quantafeed-baseline.json</span>
+                </button>
+                <button
+                  type="button"
+                  className="qf-pill-btn sm"
+                  onClick={() => setShowCiWorkflow((v) => !v)}
+                >
+                  <GitBranch size={12} strokeWidth={1.9} />
+                  <span>{showCiWorkflow ? 'Hide GitHub Action' : 'View GitHub Action YAML'}</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="bridge-grid" style={{ marginTop: 12 }}>
+              <div className="bridge-card">
+                <div className="bridge-step-num">1 · DRY-RUN AUTO-PATCH</div>
+                <div className="bridge-card-title">Preview safe diffs locally</div>
+                <p className="bridge-card-desc">
+                  Holds back ML-KEM curve edits automatically if a Dockerfile pins OpenSSL &lt; 3.5.
+                  Pass <span className="mono">--apply</span> to write safe fixes.
+                </p>
+                <div className="repro-bar" style={{ padding: '7px 10px' }}>
+                  <code className="repro-cmd" style={{ fontSize: 11.5 }}>
+                    npx quantafeed-pqc-scan fix
+                  </code>
+                  <CopyButton text="npx quantafeed-pqc-scan fix" label="Copy" className="btn btn-xs" />
+                </div>
+              </div>
+
+              <div className="bridge-card">
+                <div className="bridge-step-num">2 · LOCK CURRENT BASELINE</div>
+                <div className="bridge-card-title">Accept existing debt once</div>
+                <p className="bridge-card-desc">
+                  Fingerprints existing findings independent of line numbers so normal edits never
+                  trigger noisy CI failures.
+                </p>
+                <div className="repro-bar" style={{ padding: '7px 10px' }}>
+                  <code className="repro-cmd" style={{ fontSize: 11.5 }}>
+                    npx quantafeed-pqc-scan scan . --save-baseline .quantafeed-baseline.json
+                  </code>
+                  <CopyButton
+                    text="npx quantafeed-pqc-scan scan . --save-baseline .quantafeed-baseline.json"
+                    label="Copy"
+                    className="btn btn-xs"
+                  />
+                </div>
+              </div>
+
+              <div className="bridge-card">
+                <div className="bridge-step-num">3 · OFFLINE GITHUB ACTION</div>
+                <div className="bridge-card-title">Fail PRs only on new weak crypto</div>
+                <p className="bridge-card-desc">
+                  Generates <span className="mono">.github/workflows/quantafeed-pqc.yml</span> with
+                  PR summary + CycloneDX 1.6 CBOM artifact.
+                </p>
+                <div className="repro-bar" style={{ padding: '7px 10px' }}>
+                  <code className="repro-cmd" style={{ fontSize: 11.5 }}>
+                    npx quantafeed-pqc-scan init-ci -o .github/workflows/quantafeed-pqc.yml
+                  </code>
+                  <CopyButton
+                    text="npx quantafeed-pqc-scan init-ci -o .github/workflows/quantafeed-pqc.yml"
+                    label="Copy"
+                    className="btn btn-xs"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {showCiWorkflow && (
+              <div style={{ marginTop: 12 }}>
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    marginBottom: 6,
+                    gap: 8,
+                  }}
+                >
+                  <span className="mono" style={{ fontSize: 12, color: 'var(--ink-secondary)' }}>
+                    .github/workflows/quantafeed-pqc.yml
+                  </span>
+                  <CopyButton
+                    text={workflowYaml}
+                    label="Copy workflow YAML"
+                    copiedLabel="Copied YAML"
+                    className="qf-pill-btn sm"
+                  />
+                </div>
+                <pre
+                  className="code-snippet-box mono"
+                  style={{ maxHeight: 280, overflow: 'auto', fontSize: 11.5 }}
+                >
+                  {workflowYaml}
+                </pre>
               </div>
             )}
           </section>

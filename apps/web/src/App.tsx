@@ -21,10 +21,18 @@ import type { PresetItem } from './lib/samples';
 import { getCnsa2DaysRemaining, type LiveScanProgress } from './lib/verdict';
 import { useAudience } from './lib/audience';
 import { buildScanModel } from './lib/scan-model';
+import {
+  WEB_FIX_PAGES,
+  WEB_FIX_PAGES_BY_SLUG,
+  WEB_TOOL_PAGES,
+  WEB_TOOL_PAGES_BY_SLUG,
+} from './lib/seo-pages';
+import { CdnIllusionReportView } from './components/CdnIllusionReportView';
 import { CompareView } from './components/CompareView';
 import { DomainReportView } from './components/DomainReportView';
 import { DropOverlay } from './components/DropOverlay';
 import { ExtensionModal } from './components/ExtensionModal';
+import { FixArticleView } from './components/FixArticleView';
 import { GithubUserView } from './components/GithubUserView';
 import { HomeView } from './components/HomeView';
 import { LeaderboardView } from './components/LeaderboardView';
@@ -32,7 +40,11 @@ import { LocalRepoPanel } from './components/LocalRepoPanel';
 import { NsaAdvisoryGuide } from './components/NsaAdvisoryGuide';
 import { OmniInput, type OmniIntent } from './components/OmniInput';
 import { PasteResultView } from './components/PasteResultView';
+import { PreCutoverVerifyView, type VerifyTabId } from './components/PreCutoverVerifyView';
+import { ScannerCompareView } from './components/ScannerCompareView';
 import { Sidebar, type NavView, type ScanTab, type SidebarCounts } from './components/Sidebar';
+import { SizeLimitsGuideView } from './components/SizeLimitsGuideView';
+import { ToolLandingView } from './components/ToolLandingView';
 
 function isLocalAuditJson(obj: unknown): obj is LocalAndRepoAudit {
   return (
@@ -75,6 +87,8 @@ export function App() {
   });
 
   const [view, setView] = useState<NavView>('home');
+  const [activeToolSlug, setActiveToolSlug] = useState<string>('ssl-tls-checker');
+  const [activeFixSlug, setActiveFixSlug] = useState<string>('enable-x25519mlkem768-nginx');
   const [scanTab, setScanTab] = useState<ScanTab>('overview');
   const [liveScan, setLiveScan] = useState<LiveScanProgress | null>(null);
   const [localAudit, setLocalAudit] = useState<LocalAndRepoAudit | null>(null);
@@ -100,6 +114,17 @@ export function App() {
     right: 'cloudflare.com',
     autoRun: true,
   });
+  const [verifySeed, setVerifySeed] = useState<{
+    tab: VerifyTabId;
+    domain: string;
+    prod: string;
+    target: string;
+  }>({
+    tab: 'tls',
+    domain: '',
+    prod: '',
+    target: '',
+  });
 
   const [extModalOpen, setExtModalOpen] = useState(false);
   const [draggingJson, setDraggingJson] = useState(false);
@@ -124,32 +149,65 @@ export function App() {
     }
   }, [theme]);
 
-  // Dynamic SEO title, meta description, and canonical URL per active view
+  // Dynamic SEO title, meta description, OG image, and canonical URL per active view
   useEffect(() => {
     const baseOrigin = 'https://www.quantafeed.com';
-    let title = 'QuantaFeed — Quantum Safety Score, NSA PP-26-4956 & Post-Quantum Fix Playbook';
+    let title = 'QuantaFeed — Free SSL/TLS, Post-Quantum (PQC), SSH, JWKS & CBOM Security Scanner';
     let description =
-      'Free Post-Quantum Cryptography (PQC) & NSA PP-26-4956 scanner with a 0–100 Quantum Safety Score, top-site benchmarks, copy-paste server fixes, and 1-click AI coding agent remediation prompts.';
+      'Free open-source SSL/TLS 1.3, Post-Quantum (X25519MLKEM768), CT subdomain, SSH, OIDC/JWKS, DNSSEC, MTA-STS, DKIM, and CycloneDX 1.6 CBOM scanner with copy-paste fixes and CLI.';
     let canonical = `${baseOrigin}/`;
+    let ogImage = `${baseOrigin}/og-card.png`;
 
     if (view === 'domain' && liveScan?.domain) {
-      title = `${liveScan.domain} Quantum Safety Report & Fix Plan — QuantaFeed`;
+      const enc = encodeURIComponent(liveScan.domain);
+      title = `${liveScan.domain} Quantum Safety Report & Fix Playbook — QuantaFeed`;
       description = `Live Post-Quantum Cryptography (RFC 10024 TLS 1.3 ML-KEM) & NSA PP-26-4956 audit for ${liveScan.domain}: apex, subdomains, email, SaaS vendors, 0–100 score, and zero-downtime fixes.`;
-      canonical = `${baseOrigin}/?domain=${encodeURIComponent(liveScan.domain)}`;
+      canonical = `${baseOrigin}/report/${enc}`;
+      ogImage = `${baseOrigin}/og/${enc}.svg`;
+    } else if (view === 'tool') {
+      const toolSpec = WEB_TOOL_PAGES_BY_SLUG.get(activeToolSlug) ?? WEB_TOOL_PAGES[0]!;
+      title = toolSpec.title;
+      description = toolSpec.description;
+      canonical = `${baseOrigin}${toolSpec.path}`;
+    } else if (view === 'fix') {
+      const fixSpec = WEB_FIX_PAGES_BY_SLUG.get(activeFixSlug) ?? WEB_FIX_PAGES[0]!;
+      title = fixSpec.title;
+      description = fixSpec.description;
+      canonical = `${baseOrigin}${fixSpec.path}`;
+    } else if (view === 'scanner_compare') {
+      title = 'Best Free Post-Quantum Cryptography (PQC) & TLS Scanners Compared (2026) — QuantaFeed';
+      description =
+        'Side-by-side comparison of QuantaFeed vs. Qualys SSL Labs, SecurityHeaders, Ciphersound, DigiCert PQC Checker, QuReady, and QRAMM.';
+      canonical = `${baseOrigin}/compare/pqc-scanners-2026`;
+    } else if (view === 'cdn_report') {
+      title = 'State of the CDN Illusion (Dec 2026): Live Post-Quantum Audit of 50 Top Tech & Gov Domains — QuantaFeed';
+      description =
+        'Live RFC 10024 TLS 1.3 audit of 50 major Tech, AI, Cloud, Finance & Gov domains comparing homepage CDN PQC protection against operational subdomains.';
+      canonical = `${baseOrigin}/reports/state-of-the-cdn-illusion-2026`;
     } else if (view === 'compare') {
       title = `Compare ${compareSeed.left} vs ${compareSeed.right} Quantum Safety — QuantaFeed`;
       description = `Side-by-side Post-Quantum Cryptography & NSA PP-26-4956 comparison between ${compareSeed.left} and ${compareSeed.right}.`;
-      canonical = `${baseOrigin}/?compare=${encodeURIComponent(`${compareSeed.left},${compareSeed.right}`)}`;
+      canonical = `${baseOrigin}/compare/${encodeURIComponent(compareSeed.left)}-vs-${encodeURIComponent(compareSeed.right)}`;
     } else if (view === 'leaderboard') {
-      title = 'Top Sites Post-Quantum Benchmarks — QuantaFeed';
+      title = 'Top Sites Post-Quantum & CDN Illusion Benchmarks — QuantaFeed';
       description =
         'Benchmark how major global sites handle RFC 10024 TLS 1.3 ML-KEM across their apex homepage, subdomains, and email infrastructure.';
-      canonical = `${baseOrigin}/?view=leaderboard`;
+      canonical = `${baseOrigin}/leaderboard`;
     } else if (view === 'guide') {
       title = 'Why Post-Quantum Encryption Matters — NSA PP-26-4956 Guide — QuantaFeed';
       description =
         'Plain-English and technical breakdown of NSA Advisory PP-26-4956 (Dec 2, 2026): flagged 256-bit ECC algorithms, six immediate upgrade actions, and 2027–2035 CNSA 2.0 deadlines.';
-      canonical = `${baseOrigin}/?view=guide`;
+      canonical = `${baseOrigin}/guides/nsa-pp-26-4956-december-2026`;
+    } else if (view === 'size_guide') {
+      title = 'Will the Post-Quantum Fix Break Something? PQC Size Limits & Compatibility Guide — QuantaFeed';
+      description =
+        'Field guide to DNSSEC 1,232 B UDP MTU & TCP/53, DKIM split TXT reassembly, TLS IW10 first-burst & middlebox drops, ML-DSA JWT 4 KB cookie / 8 KB header limits, embedded buffers, DB columns, 32-bit time_t, and hardware caps.';
+      canonical = `${baseOrigin}/guides/pqc-size-limits-what-breaks`;
+    } else if (view === 'verify') {
+      title = 'Safe to Switch? Zero-Trust PQC Pre-Cutover Verifiers (TLS, DKIM & JWKS) — QuantaFeed';
+      description =
+        'Verify your post-quantum upgrade BEFORE cutting over production: Staging vs. Prod TLS ML-KEM + classical fallback, DKIM 255-byte public-key splitter & live check, and JWKS zero-logout dual-key rollover.';
+      canonical = `${baseOrigin}/verify`;
     } else if (view === 'github_user' && ghUser.username) {
       title = `@${ghUser.username} GitHub SSH Keys Quantum Audit — QuantaFeed`;
       canonical = `${baseOrigin}/?user=${encodeURIComponent(ghUser.username)}`;
@@ -167,8 +225,10 @@ export function App() {
     setMeta('meta[property="og:title"]', 'content', title);
     setMeta('meta[property="og:description"]', 'content', description);
     setMeta('meta[property="og:url"]', 'content', canonical);
+    setMeta('meta[property="og:image"]', 'content', ogImage);
+    setMeta('meta[name="twitter:image"]', 'content', ogImage);
     setMeta('link[rel="canonical"]', 'href', canonical);
-  }, [view, liveScan?.domain, compareSeed.left, compareSeed.right, ghUser.username, ghRepoState.repo]);
+  }, [view, activeToolSlug, activeFixSlug, liveScan?.domain, compareSeed.left, compareSeed.right, ghUser.username, ghRepoState.repo]);
 
   useEffect(() => {
     return () => {
@@ -181,18 +241,26 @@ export function App() {
     closeStreamRef.current = null;
   }, []);
 
+  const pushCleanPath = useCallback((nextPath: string) => {
+    try {
+      const target = new URL(nextPath, window.location.origin);
+      if (target.pathname + target.search !== window.location.pathname + window.location.search) {
+        window.history.pushState({}, '', target.pathname + target.search);
+      }
+    } catch {
+      // ignore history errors
+    }
+  }, []);
+
   const updateUrlQuery = useCallback((params: Record<string, string | null>) => {
     try {
-      const url = new URL(window.location.href);
-      if (!('view' in params)) {
-        url.searchParams.delete('view');
-      }
+      const url = new URL(window.location.origin + '/');
       for (const [k, v] of Object.entries(params)) {
-        if (v === null) url.searchParams.delete(k);
-        else url.searchParams.set(k, v);
+        if (v !== null) url.searchParams.set(k, v);
       }
-      if (url.toString() !== window.location.href) {
-        window.history.pushState({}, '', url.toString());
+      const next = url.pathname + url.search;
+      if (next !== window.location.pathname + window.location.search) {
+        window.history.pushState({}, '', next);
       }
     } catch {
       // ignore history errors
@@ -209,7 +277,11 @@ export function App() {
       setOmniSeed(domain);
       setScanTab(initialTab);
       setView('domain');
-      updateUrlQuery({ domain, demo: demo ? '1' : null, repo: null, user: null, compare: null });
+      if (demo) {
+        updateUrlQuery({ domain, demo: '1' });
+      } else {
+        pushCleanPath(`/report/${encodeURIComponent(domain)}`);
+      }
 
       const startedAt = new Date().toISOString();
       setLiveScan({
@@ -393,15 +465,134 @@ export function App() {
       const cleanRight = normalizeHostDisplay(right) || 'cloudflare.com';
       setCompareSeed({ left: cleanLeft, right: cleanRight, autoRun: true });
       setView('compare');
-      updateUrlQuery({
-        compare: `${cleanLeft},${cleanRight}`,
-        domain: null,
-        demo: null,
-        repo: null,
-        user: null,
-      });
+      pushCleanPath(`/compare/${encodeURIComponent(cleanLeft)}-vs-${encodeURIComponent(cleanRight)}`);
     },
-    [stopActiveStream, updateUrlQuery],
+    [stopActiveStream, pushCleanPath],
+  );
+
+  const applyLocationPath = useCallback(
+    (pathname: string, search: string, pushHistory = false): boolean => {
+      const cleanPath = pathname.replace(/\/+$/, '') || '/';
+      if (pushHistory) {
+        pushCleanPath(search ? `${cleanPath}${search}` : cleanPath);
+      }
+
+      if (cleanPath.startsWith('/tools/')) {
+        const slug = cleanPath.slice('/tools/'.length).toLowerCase();
+        const found = WEB_TOOL_PAGES_BY_SLUG.get(slug) ?? WEB_TOOL_PAGES[0]!;
+        stopActiveStream();
+        setActiveToolSlug(found.slug);
+        setView('tool');
+        window.scrollTo({ top: 0 });
+        return true;
+      }
+      if (cleanPath.startsWith('/fix/')) {
+        const slug = cleanPath.slice('/fix/'.length).toLowerCase();
+        const found = WEB_FIX_PAGES_BY_SLUG.get(slug) ?? WEB_FIX_PAGES[0]!;
+        stopActiveStream();
+        setActiveFixSlug(found.slug);
+        setView('fix');
+        window.scrollTo({ top: 0 });
+        return true;
+      }
+      if (cleanPath === '/compare/pqc-scanners-2026') {
+        stopActiveStream();
+        setView('scanner_compare');
+        window.scrollTo({ top: 0 });
+        return true;
+      }
+      if (cleanPath.startsWith('/compare/')) {
+        const slug = cleanPath.slice('/compare/'.length);
+        if (slug.includes('-vs-')) {
+          const [a, b] = slug.split('-vs-');
+          stopActiveStream();
+          setCompareSeed({
+            left: normalizeHostDisplay(decodeURIComponent(a || '')) || 'google.com',
+            right: normalizeHostDisplay(decodeURIComponent(b || '')) || 'stripe.com',
+            autoRun: true,
+          });
+          setView('compare');
+          window.scrollTo({ top: 0 });
+          return true;
+        }
+      }
+      if (
+        cleanPath === '/reports/state-of-the-cdn-illusion-2026' ||
+        cleanPath === '/guides/the-cdn-illusion'
+      ) {
+        stopActiveStream();
+        setView('cdn_report');
+        window.scrollTo({ top: 0 });
+        return true;
+      }
+      if (cleanPath === '/guides/nsa-pp-26-4956-december-2026') {
+        stopActiveStream();
+        setView('guide');
+        window.scrollTo({ top: 0 });
+        return true;
+      }
+      if (cleanPath === '/guides/pqc-size-limits-what-breaks') {
+        stopActiveStream();
+        setView('size_guide');
+        window.scrollTo({ top: 0 });
+        return true;
+      }
+      if (cleanPath === '/verify') {
+        stopActiveStream();
+        const params = new URLSearchParams(search);
+        const rawTab = params.get('tab')?.toLowerCase();
+        const tab: VerifyTabId =
+          rawTab === 'dkim' || rawTab === 'jwks' || rawTab === 'tls' ? rawTab : 'tls';
+        setVerifySeed({
+          tab,
+          domain: params.get('domain') ?? '',
+          prod: params.get('prod') ?? '',
+          target: params.get('target') ?? '',
+        });
+        setView('verify');
+        window.scrollTo({ top: 0 });
+        return true;
+      }
+      if (cleanPath === '/leaderboard') {
+        stopActiveStream();
+        setView('leaderboard');
+        window.scrollTo({ top: 0 });
+        return true;
+      }
+      if (cleanPath.startsWith('/report/')) {
+        const rawHost = decodeURIComponent(cleanPath.slice('/report/'.length));
+        const host = normalizeHostDisplay(rawHost);
+        if (host) {
+          if (host === 'acme.example') {
+            void loadDemoAcme('overview');
+          } else {
+            startDomainScan(host, false, 'overview');
+          }
+          return true;
+        }
+      }
+      return false;
+    },
+    [pushCleanPath, stopActiveStream, loadDemoAcme, startDomainScan],
+  );
+
+  const navigatePath = useCallback(
+    (nextPath: string) => {
+      if (nextPath === '/' || nextPath === '') {
+        stopActiveStream();
+        setView('home');
+        pushCleanPath('/');
+        window.scrollTo({ top: 0 });
+        return;
+      }
+      try {
+        const u = new URL(nextPath, window.location.origin);
+        applyLocationPath(u.pathname, u.search, true);
+      } catch {
+        applyLocationPath(nextPath, '', true);
+      }
+    },
+    [applyLocationPath, pushCleanPath, stopActiveStream],
   );
 
   const handleOmniSubmit = useCallback(
@@ -544,42 +735,45 @@ export function App() {
     };
   }, [processImportedFile]);
 
-  // Initial mount: auto-preload (`npx quantafeed-pqc-scan --ui`) AND URL query params
+  // Initial mount: auto-preload (`npx quantafeed-pqc-scan --ui`), clean paths, AND legacy query params
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const domainParam = params.get('domain');
-    const demoParam = params.get('demo') === '1';
-    const repoParam = params.get('repo');
-    const userParam = params.get('user');
-    const compareParam = params.get('compare');
-    const viewParam = params.get('view');
+    let handledRoute = applyLocationPath(window.location.pathname, window.location.search, false);
 
-    let handledRoute = false;
-    if (domainParam) {
-      handledRoute = true;
-      if (demoParam && normalizeHostDisplay(domainParam) === 'acme.example') {
-        void loadDemoAcme('overview');
-      } else {
-        startDomainScan(domainParam, demoParam, 'overview');
+    if (!handledRoute) {
+      const params = new URLSearchParams(window.location.search);
+      const domainParam = params.get('domain');
+      const demoParam = params.get('demo') === '1';
+      const repoParam = params.get('repo');
+      const userParam = params.get('user');
+      const compareParam = params.get('compare');
+      const viewParam = params.get('view');
+
+      if (domainParam) {
+        handledRoute = true;
+        if (demoParam && normalizeHostDisplay(domainParam) === 'acme.example') {
+          void loadDemoAcme('overview');
+        } else {
+          startDomainScan(domainParam, demoParam, 'overview');
+        }
+      } else if (repoParam) {
+        handledRoute = true;
+        void runGithubRepo(repoParam);
+      } else if (userParam) {
+        handledRoute = true;
+        void runGithubUser(userParam);
+      } else if (compareParam) {
+        handledRoute = true;
+        const [a, b] = compareParam.split(',');
+        setCompareSeed({
+          left: a || 'acme.example',
+          right: b || 'cloudflare.com',
+          autoRun: true,
+        });
+        setView('compare');
+      } else if (viewParam === 'guide' || viewParam === 'leaderboard') {
+        handledRoute = true;
+        setView(viewParam);
       }
-    } else if (repoParam) {
-      handledRoute = true;
-      void runGithubRepo(repoParam);
-    } else if (userParam) {
-      handledRoute = true;
-      void runGithubUser(userParam);
-    } else if (compareParam) {
-      handledRoute = true;
-      const [a, b] = compareParam.split(',');
-      setCompareSeed({
-        left: a || 'acme.example',
-        right: b || 'cloudflare.com',
-        autoRun: true,
-      });
-      setView('compare');
-    } else if (viewParam === 'guide' || viewParam === 'leaderboard') {
-      handledRoute = true;
-      setView(viewParam);
     }
 
     void fetchLocalPreload().then((preloaded) => {
@@ -591,6 +785,9 @@ export function App() {
     });
 
     const onPopState = () => {
+      if (applyLocationPath(window.location.pathname, window.location.search, false)) {
+        return;
+      }
       const next = new URLSearchParams(window.location.search);
       const d = next.get('domain');
       const isDemo = next.get('demo') === '1';
@@ -669,24 +866,42 @@ export function App() {
         onGoHome={() => {
           stopActiveStream();
           setView('home');
-          updateUrlQuery({ domain: null, demo: null, repo: null, user: null, compare: null, view: null });
+          pushCleanPath('/');
           window.scrollTo({ top: 0 });
         }}
         onSelectScanTab={handleSelectScanTab}
         onSelectView={(target) => {
           stopActiveStream();
-          setView(target);
-          if (target === 'guide' || target === 'leaderboard') {
-            updateUrlQuery({ domain: null, demo: null, repo: null, user: null, compare: null, view: target });
-          } else if (target === 'compare') {
-            updateUrlQuery({
-              compare: `${compareSeed.left},${compareSeed.right}`,
-              domain: null,
-              demo: null,
-              repo: null,
-              user: null,
-              view: null,
+          if (target === 'verify') {
+            setVerifySeed({
+              tab: 'tls',
+              domain: liveScan?.domain ?? '',
+              prod: liveScan?.domain ?? '',
+              target: liveScan?.domain ?? '',
             });
+            setView('verify');
+            pushCleanPath('/verify');
+          } else if (target === 'guide') {
+            setView('guide');
+            pushCleanPath('/guides/nsa-pp-26-4956-december-2026');
+          } else if (target === 'leaderboard') {
+            setView('leaderboard');
+            pushCleanPath('/leaderboard');
+          } else if (target === 'tool') {
+            setActiveToolSlug('ssl-tls-checker');
+            setView('tool');
+            pushCleanPath('/tools/ssl-tls-checker');
+          } else if (target === 'cdn_report') {
+            setView('cdn_report');
+            pushCleanPath('/reports/state-of-the-cdn-illusion-2026');
+          } else if (target === 'scanner_compare') {
+            setView('scanner_compare');
+            pushCleanPath('/compare/pqc-scanners-2026');
+          } else if (target === 'compare') {
+            setView('compare');
+            pushCleanPath(
+              `/compare/${encodeURIComponent(compareSeed.left)}-vs-${encodeURIComponent(compareSeed.right)}`,
+            );
           }
           window.scrollTo({ top: 0 });
         }}
@@ -728,10 +943,11 @@ export function App() {
               onOpenSampleArea={(tab) => void loadDemoAcme(tab)}
               onOpenLeaderboard={() => {
                 setView('leaderboard');
-                updateUrlQuery({ domain: null, demo: null, repo: null, user: null, compare: null, view: 'leaderboard' });
+                pushCleanPath('/leaderboard');
                 window.scrollTo({ top: 0 });
               }}
               onScanDomain={(d) => startDomainScan(d, false, 'overview')}
+              onNavigatePath={navigatePath}
             />
           )}
 
@@ -752,6 +968,40 @@ export function App() {
                 setLiveScan((prev) => (prev ? { ...prev, streaming: false } : prev));
               }}
               onCompareWith={(a, b) => openCompare(a, b)}
+              onNavigatePath={navigatePath}
+            />
+          )}
+
+          {view === 'tool' && (
+            <ToolLandingView
+              tool={WEB_TOOL_PAGES_BY_SLUG.get(activeToolSlug) ?? WEB_TOOL_PAGES[0]!}
+              busy={Boolean(liveScan?.streaming || ghUser.loading || ghRepoState.loading)}
+              onScanDomain={(d, tab) => startDomainScan(d, false, tab ?? 'overview')}
+              onScanGithubUser={(u) => void runGithubUser(u)}
+              onNavigatePath={navigatePath}
+            />
+          )}
+
+          {view === 'fix' && (
+            <FixArticleView
+              fix={WEB_FIX_PAGES_BY_SLUG.get(activeFixSlug) ?? WEB_FIX_PAGES[0]!}
+              busy={Boolean(liveScan?.streaming || ghUser.loading || ghRepoState.loading)}
+              onScanDomain={(d) => startDomainScan(d, false, 'overview')}
+              onNavigatePath={navigatePath}
+            />
+          )}
+
+          {view === 'scanner_compare' && (
+            <ScannerCompareView
+              onScanDomain={(d) => startDomainScan(d, false, 'overview')}
+              onNavigatePath={navigatePath}
+            />
+          )}
+
+          {view === 'cdn_report' && (
+            <CdnIllusionReportView
+              onLiveRescan={(d) => startDomainScan(d, false, 'overview')}
+              onNavigatePath={navigatePath}
             />
           )}
 
@@ -773,13 +1023,7 @@ export function App() {
                   : startDomainScan(d, false, 'overview')
               }
               onSyncUrl={(a, b) =>
-                updateUrlQuery({
-                  compare: `${a},${b}`,
-                  domain: null,
-                  demo: null,
-                  repo: null,
-                  user: null,
-                })
+                pushCleanPath(`/compare/${encodeURIComponent(a)}-vs-${encodeURIComponent(b)}`)
               }
             />
           )}
@@ -794,6 +1038,25 @@ export function App() {
                 onOpenDemo={() => void loadDemoAcme('overview')}
               />
             </section>
+          )}
+
+          {view === 'size_guide' && (
+            <SizeLimitsGuideView
+              onScanExample={(domain) => startDomainScan(domain, false, 'overview')}
+              onOpenDemo={() => void loadDemoAcme('overview')}
+              onNavigatePath={navigatePath}
+            />
+          )}
+
+          {view === 'verify' && (
+            <PreCutoverVerifyView
+              initialTab={verifySeed.tab}
+              initialDomain={verifySeed.domain}
+              initialProd={verifySeed.prod}
+              initialTarget={verifySeed.target}
+              onScanDomain={(domain) => startDomainScan(domain, false, 'overview')}
+              onNavigatePath={navigatePath}
+            />
           )}
 
           {view === 'paste' && pasteResult && <PasteResultView result={pasteResult} />}
@@ -882,6 +1145,56 @@ export function App() {
             </span>
           </div>
           <nav className="qf-footer-links mono" aria-label="Developer resources">
+            <a
+              href="/verify"
+              onClick={(e) => {
+                e.preventDefault();
+                navigatePath('/verify');
+              }}
+            >
+              Verify cutover
+            </a>
+            <span>·</span>
+            <a
+              href="/tools/ssl-tls-checker"
+              onClick={(e) => {
+                e.preventDefault();
+                navigatePath('/tools/ssl-tls-checker');
+              }}
+            >
+              Tools
+            </a>
+            <span>·</span>
+            <a
+              href="/reports/state-of-the-cdn-illusion-2026"
+              onClick={(e) => {
+                e.preventDefault();
+                navigatePath('/reports/state-of-the-cdn-illusion-2026');
+              }}
+            >
+              2026 Study
+            </a>
+            <span>·</span>
+            <a
+              href="/compare/pqc-scanners-2026"
+              onClick={(e) => {
+                e.preventDefault();
+                navigatePath('/compare/pqc-scanners-2026');
+              }}
+            >
+              Compare
+            </a>
+            <span>·</span>
+            <a
+              href="/guides/pqc-size-limits-what-breaks"
+              onClick={(e) => {
+                e.preventDefault();
+                navigatePath('/guides/pqc-size-limits-what-breaks');
+              }}
+            >
+              What breaks?
+            </a>
+            <span>·</span>
             <a href="/llms.txt" target="_blank" rel="noreferrer">llms.txt</a>
             <span>·</span>
             <a href="/openapi.json" target="_blank" rel="noreferrer">OpenAPI</a>

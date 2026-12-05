@@ -237,6 +237,22 @@ function appendTlsEndpointComponents(
       properties: [
         { name: 'quantafeed:signature-algorithm', value: leaf.signatureAlgorithm },
         { name: 'quantafeed:chain-valid', value: String(endpoint.cert?.valid ?? false) },
+        ...(endpoint.cert?.sizeBudget
+          ? [
+              {
+                name: 'quantafeed:cert-chain-wire-bytes',
+                value: String(endpoint.cert.sizeBudget.chainWireBytes),
+              },
+              {
+                name: 'quantafeed:tls-first-flight-mlkem-bytes',
+                value: String(endpoint.cert.sizeBudget.withMlkemFirstFlightBytes),
+              },
+              {
+                name: 'quantafeed:tls-fits-iw10-mlkem',
+                value: String(endpoint.cert.sizeBudget.fitsIw10WithMlkem),
+              },
+            ]
+          : []),
         { name: 'quantafeed:verdict', value: leaf.verdict },
       ],
     });
@@ -275,6 +291,18 @@ function appendTlsEndpointComponents(
         ? [
             { name: 'quantafeed:tls12-supported', value: String(endpoint.wire.tls12Supported) },
             { name: 'quantafeed:hrr-triggered', value: String(endpoint.wire.hrrTriggered) },
+            {
+              name: 'quantafeed:middlebox-drop-detected',
+              value: String(endpoint.wire.middleboxDropDetected),
+            },
+            ...(endpoint.wire.clientHelloBytes !== undefined
+              ? [
+                  {
+                    name: 'quantafeed:clienthello-bytes',
+                    value: String(endpoint.wire.clientHelloBytes),
+                  },
+                ]
+              : []),
           ]
         : []),
     ],
@@ -350,6 +378,26 @@ export function generateCbom(report: ExposureReport): CbomDocument {
     properties: [
       { name: 'quantafeed:enabled', value: String(report.emailDns.dnssec.enabled) },
       { name: 'quantafeed:authenticated-data', value: String(report.emailDns.dnssec.authenticatedData) },
+      ...(report.emailDns.dnssec.sizeCheck
+        ? [
+            ...(report.emailDns.dnssec.sizeCheck.dnskeyResponseBytes !== undefined
+              ? [
+                  {
+                    name: 'quantafeed:dnskey-wire-bytes',
+                    value: String(report.emailDns.dnssec.sizeCheck.dnskeyResponseBytes),
+                  },
+                ]
+              : []),
+            {
+              name: 'quantafeed:dns-udp-limit-bytes',
+              value: String(report.emailDns.dnssec.sizeCheck.udpLimitBytes),
+            },
+            {
+              name: 'quantafeed:dns-tcp-status',
+              value: report.emailDns.dnssec.sizeCheck.tcpFallbackStatus,
+            },
+          ]
+        : []),
       { name: 'quantafeed:verdict', value: report.emailDns.dnssec.verdict },
     ],
   });
@@ -375,6 +423,12 @@ export function generateCbom(report: ExposureReport): CbomDocument {
         { name: 'quantafeed:dkim-selector', value: dkim.selector },
         { name: 'quantafeed:dkim-record', value: dkim.recordName },
         { name: 'quantafeed:key-type', value: dkim.keyType },
+        ...(dkim.chunkCount !== undefined
+          ? [{ name: 'quantafeed:dkim-chunk-count', value: String(dkim.chunkCount) }]
+          : []),
+        ...(dkim.reassemblyValid !== undefined
+          ? [{ name: 'quantafeed:dkim-reassembly-valid', value: String(dkim.reassemblyValid) }]
+          : []),
         { name: 'quantafeed:nist-quantum-level', value: '0' },
         { name: 'quantafeed:verdict', value: dkim.verdict },
       ],
@@ -459,8 +513,27 @@ export function generateCbom(report: ExposureReport): CbomDocument {
     });
   }
 
-  // 7. Attached Local Machine & Repo Audit (SSH keys & code findings)
+  // 7. Attached Local Machine & Repo Audit (SSH keys, hardware capabilities & code findings)
   if (report.localAudit) {
+    for (const hw of report.localAudit.hardware ?? []) {
+      if (!hw.detected) continue;
+      addComponentUnique(components, seenRefs, {
+        type: 'device',
+        'bom-ref': `hw:${slug(hw.component)}:${slug(hw.label)}`,
+        name: hw.label,
+        version: hw.firmware,
+        description: hw.summary,
+        properties: [
+          { name: 'quantafeed:hardware-kind', value: hw.component },
+          { name: 'quantafeed:status', value: hw.status },
+          { name: 'quantafeed:supports-pqc', value: String(hw.supportsPqc) },
+          ...(hw.supportedAlgorithms.length > 0
+            ? [{ name: 'quantafeed:algorithms', value: hw.supportedAlgorithms.join(', ') }]
+            : []),
+        ],
+      });
+    }
+
     for (const sshKey of report.localAudit.sshKeys) {
       if (sshKey.source === 'private_unread') continue;
       const isPqc = sshKey.verdict === 'CNSA_2_READY' || sshKey.verdict === 'RFC_10024_HYBRID';

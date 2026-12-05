@@ -210,6 +210,8 @@ export function buildTlsRemediations(
       nsaClause: 'NSA PP-26-4956 Action 4 — Ensure network middleboxes permit TLS 1.3 hybrid PQ key shares',
       command: `openssl s_client -connect ${host}:${wire.port} -tls1_3 -groups X25519MLKEM768`,
       docsUrl: 'https://www.rfc-editor.org/rfc/rfc10024',
+      watchOutFor:
+        'Turning on ML-KEM before patching this WAF/DPI firewall will time out modern Chrome/Firefox/Safari handshakes (~1.5 KB ClientHello spans 2 TCP packets). Fix middlebox TLS reassembly first.',
     });
   }
 
@@ -243,6 +245,8 @@ export function buildTlsRemediations(
           command:
             'curl -X PATCH "https://api.cloudflare.com/client/v4/zones/$CF_ZONE_ID/settings/tls_1_3" -H "Authorization: Bearer $CF_API_TOKEN" -H "Content-Type: application/json" --data \'{"value":"on"}\'',
           docsUrl: 'https://developers.cloudflare.com/ssl/post-quantum-cryptography/',
+          watchOutFor:
+            'Edge PQC is safe for browsers, but enabling Cloudflare Origin Post-Quantum Encryption requires an origin stack that accepts ~1.5 KB ClientHellos—verify any WAF or load balancer sitting in front of your origin first.',
         });
       } else if (cdnProvider === 'CloudFront') {
         remediations.push({
@@ -257,6 +261,8 @@ export function buildTlsRemediations(
           before: `resource "aws_lb_listener" "https" {\n  ssl_policy = "ELBSecurityPolicy-TLS13-1-2-2021-06"\n}`,
           after: `resource "aws_lb_listener" "https" {\n  ssl_policy = "ELBSecurityPolicy-TLS13-1-2-PQ-2025-09"\n}`,
           docsUrl: 'https://docs.aws.amazon.com/elasticloadbalancing/latest/application/describe-ssl-policies.html',
+          watchOutFor:
+            'Choosing a TLS13-1-2-PQ policy preserves classical fallback for legacy clients; switching straight to a TLS 1.3-only policy will reject TLS 1.2 webhooks, Java 8, and older embedded clients.',
         });
       } else {
         remediations.push({
@@ -274,6 +280,8 @@ export function buildTlsRemediations(
           after: `ssl_protocols TLSv1.3;\nssl_ecdh_curve X25519MLKEM768:SecP384r1MLKEM1024:X25519:secp384r1;`,
           command: wire.opensslReproCmd,
           docsUrl: 'https://www.rfc-editor.org/rfc/rfc10024',
+          watchOutFor:
+            'ML-KEM grows the TLS 1.3 ClientHello to ~1.5 KB (2 TCP packets) and requires OpenSSL >= 3.5. Keep X25519/secp384r1 as fallback curves, and test behind any inline WAF/IPS before rolling out.',
         });
 
         remediations.push({
@@ -287,6 +295,8 @@ export function buildTlsRemediations(
           nsaClause: 'NSA PP-26-4956 Action 4 — Enable TLS 1.3 hybrid post-quantum key exchange',
           before: `${host} {\n  tls {\n    protocols tls1.2 tls1.3\n  }\n}`,
           after: `${host} {\n  tls {\n    protocols tls1.3\n    curves x25519mlkem768 secp384r1\n  }\n}`,
+          watchOutFor:
+            'Dropping tls1.2 in Caddy blocks legacy TLS 1.2 clients; if you still serve older API integrations, keep protocols tls1.2 tls1.3 while enabling x25519mlkem768.',
         });
       }
     } else if (group?.category === 'rfc10024_hybrid') {
@@ -305,6 +315,8 @@ export function buildTlsRemediations(
           nsaClause: 'NSA PP-26-4956 Action 4 — CNSA 2.0 ML-KEM-1024 target for NSS environments (Jan 2027)',
           before: `ssl_ecdh_curve X25519MLKEM768:X25519:secp384r1;`,
           after: `ssl_ecdh_curve SecP384r1MLKEM1024:MLKEM1024:X25519MLKEM768:secp384r1;`,
+          watchOutFor:
+            'Most browsers send a speculative X25519MLKEM768 key_share by default; putting MLKEM1024 ahead of it without keeping X25519MLKEM768 accepted can trigger an extra HelloRetryRequest round trip on every handshake.',
         });
       }
     }
@@ -326,6 +338,8 @@ export function buildTlsRemediations(
         nsaClause: 'NSA PP-26-4956 Action 4 — Transition TLS endpoints to TLS 1.3 and retire legacy TLS 1.2',
         before: `ssl_protocols TLSv1.2 TLSv1.3;`,
         after: `ssl_protocols TLSv1.3;`,
+        watchOutFor:
+          'Disabling TLS 1.2 breaks legacy clients (old Android <10, Java 8, older embedded devices, legacy webhook senders). Check TLS 1.2 traffic logs for 7–14 days before shutting it off.',
       });
     }
   }
@@ -344,6 +358,8 @@ export function buildTlsRemediations(
         summary: `Certificate for "${firstWeak.subject}" uses deprecated cryptography (${firstWeak.keyAlgorithm}-${firstWeak.keyBits}, signed with ${firstWeak.signatureAlgorithm}). Reissue immediately with ECDSA P-384 or RSA-3072+.`,
         nsaClause: 'NSA PP-26-4956 Action 2 — Immediately retire RSA < 2048, DSA, and SHA-1 certificates',
         command: `certbot certonly --key-type ecdsa --elliptic-curve secp384r1 -d ${host}`,
+        watchOutFor:
+          'If choosing RSA-4096 instead of ECDSA P-384, plan for ~4–6× higher TLS handshake CPU cost and ~1 KB larger certificate chains; if choosing P-384, confirm older embedded/Java clients trust the ECDSA issuer chain.',
       });
     } else if (
       (cert.leaf.keyAlgorithm === 'EC' && cert.leaf.keyBits === 256) ||
@@ -360,6 +376,8 @@ export function buildTlsRemediations(
         nsaClause: 'NSA PP-26-4956 Action 2 — Use P-384 / RSA >= 3072 as CNSA 1.0 interim until ML-DSA PKI is available',
         before: `certbot certonly --key-type ecdsa --elliptic-curve secp256r1 -d ${host}`,
         after: `certbot certonly --key-type ecdsa --elliptic-curve secp384r1 -d ${host}`,
+        watchOutFor:
+          'Avoid RSA-4096 unless required (~4–6× TLS CPU cost and bigger cert chains vs ECDSA P-384). Wait for public WebPKI CA support before trying ML-DSA certificates on public websites—and budget for 15–25 KB chains exceeding the 14.6 KB TCP first burst.',
       });
     }
   }

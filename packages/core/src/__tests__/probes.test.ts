@@ -20,8 +20,10 @@ import {
   GROUP_X25519_KYBER768_DRAFT00,
   GROUP_X25519_MLKEM768,
   HRR_MAGIC_RANDOM,
+  TLS_IW10_FIRST_BURST_BYTES,
   buildClientHello,
   buildKeySharePayload,
+  computeTlsSizeBudget,
   generateValidMlkemEk,
   gradeSshAlgorithms,
   isPrivateOrReservedIp,
@@ -607,6 +609,9 @@ describe('NSA PP-26-4956 policy helpers', () => {
       undefined,
     );
     expect(remediations.some((r) => r.after?.includes('X25519MLKEM768'))).toBe(true);
+    for (const rem of remediations) {
+      expect(rem.watchOutFor, `missing watchOutFor on TLS remediation ${rem.id}`).toBeTruthy();
+    }
 
     const draft = buildVendorInquiryDraft('AcmeSaaS', 'api.acmesaas.com', 'mycompany.com', {
       host: 'api.acmesaas.com',
@@ -620,6 +625,61 @@ describe('NSA PP-26-4956 policy helpers', () => {
     expect(draft).toContain('PP-26-4956');
     expect(draft).toContain('api.acmesaas.com');
     expect(draft).toContain('X25519MLKEM768');
+  });
+
+  it('computes TLS first-burst IW10 size budget excluding appended self-signed root CA and flags Y2038 certs', () => {
+    const budget = computeTlsSizeBudget([
+      {
+        subject: 'CN=app.example.com',
+        issuer: 'CN=Intermediate CA',
+        validFrom: '2026-01-01T00:00:00Z',
+        validTo: '2027-01-01T00:00:00Z',
+        keyAlgorithm: 'EC',
+        keyBits: 256,
+        curve: 'P-256',
+        signatureAlgorithm: 'ecdsa-with-SHA256',
+        derBytes: 1200,
+        expiresAfterY2038: false,
+        verdict: 'CNSA_1_INTERIM',
+        note: 'Leaf',
+      },
+      {
+        subject: 'CN=Intermediate CA',
+        issuer: 'CN=Local Root CA',
+        validFrom: '2024-01-01T00:00:00Z',
+        validTo: '2039-06-01T00:00:00Z',
+        keyAlgorithm: 'RSA',
+        keyBits: 2048,
+        signatureAlgorithm: 'sha256WithRSAEncryption',
+        derBytes: 1500,
+        expiresAfterY2038: true,
+        verdict: 'CNSA_1_INTERIM',
+        note: 'Intermediate expiring after 2038',
+      },
+      {
+        subject: 'CN=Local Root CA',
+        issuer: 'CN=Local Root CA',
+        validFrom: '2018-01-01T00:00:00Z',
+        validTo: '2040-01-01T00:00:00Z',
+        keyAlgorithm: 'RSA',
+        keyBits: 4096,
+        signatureAlgorithm: 'sha256WithRSAEncryption',
+        isSelfSigned: true,
+        derBytes: 2100,
+        expiresAfterY2038: true,
+        verdict: 'CNSA_1_INTERIM',
+        note: 'Self-signed root appended by Node trust store',
+      },
+    ]);
+
+    expect(budget.iw10BudgetBytes).toBe(TLS_IW10_FIRST_BURST_BYTES);
+    expect(budget.wireCertCount).toBe(2);
+    expect(budget.chainWireBytes).toBe(2700); // 1200 + 1500 (excludes 2100 B local root!)
+    expect(budget.chainTotalBytes).toBe(4800);
+    expect(budget.fitsIw10Now).toBe(true);
+    expect(budget.fitsIw10WithMlkem).toBe(true);
+    expect(budget.projectedMldsa65FirstFlightBytes).toBeGreaterThan(budget.withMlkemFirstFlightBytes);
+    expect(budget.y2038CertCount).toBe(2);
   });
 });
 

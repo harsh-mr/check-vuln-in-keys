@@ -4,6 +4,7 @@ import {
   BookOpen,
   Code2,
   Columns2,
+  FileText,
   Globe,
   KeyRound,
   LayoutGrid,
@@ -12,6 +13,7 @@ import {
   Menu,
   Moon,
   Puzzle,
+  ShieldCheck,
   Sun,
   Upload,
   Wrench,
@@ -27,8 +29,14 @@ export type NavView =
   | 'github_repo'
   | 'local'
   | 'compare'
+  | 'verify'
   | 'leaderboard'
-  | 'guide';
+  | 'guide'
+  | 'size_guide'
+  | 'tool'
+  | 'fix'
+  | 'scanner_compare'
+  | 'cdn_report';
 
 export type ScanTab = 'overview' | 'tls' | 'email' | 'login' | 'saas' | 'local' | 'fix_plan';
 
@@ -50,7 +58,9 @@ interface SidebarProps {
   theme: 'light' | 'dark';
   onGoHome: () => void;
   onSelectScanTab: (tab: ScanTab) => void;
-  onSelectView: (view: 'leaderboard' | 'compare' | 'guide') => void;
+  onSelectView: (
+    view: 'verify' | 'leaderboard' | 'compare' | 'guide' | 'tool' | 'cdn_report' | 'scanner_compare',
+  ) => void;
   onOpenExtensionModal: () => void;
   onTriggerImportJson: () => void;
   onToggleTheme: () => void;
@@ -168,6 +178,15 @@ export function Sidebar({
           </div>
           <button
             type="button"
+            className={`qf-nav-item${activeView === 'verify' ? ' active' : ''}`}
+            aria-current={activeView === 'verify' ? 'page' : undefined}
+            onClick={() => closeAnd(() => onSelectView('verify'))}
+          >
+            <ShieldCheck size={15} strokeWidth={1.7} className="qf-nav-icon" aria-hidden="true" />
+            <span className="qf-nav-text">Pre-cutover verify</span>
+          </button>
+          <button
+            type="button"
             className={`qf-nav-item${activeView === 'leaderboard' ? ' active' : ''}`}
             aria-current={activeView === 'leaderboard' ? 'page' : undefined}
             onClick={() => closeAnd(() => onSelectView('leaderboard'))}
@@ -183,6 +202,24 @@ export function Sidebar({
           >
             <Columns2 size={15} strokeWidth={1.7} className="qf-nav-icon" aria-hidden="true" />
             <span className="qf-nav-text">Compare</span>
+          </button>
+          <button
+            type="button"
+            className={`qf-nav-item${activeView === 'tool' || activeView === 'fix' ? ' active' : ''}`}
+            aria-current={activeView === 'tool' || activeView === 'fix' ? 'page' : undefined}
+            onClick={() => closeAnd(() => onSelectView('tool'))}
+          >
+            <Wrench size={15} strokeWidth={1.7} className="qf-nav-icon" aria-hidden="true" />
+            <span className="qf-nav-text">Free tools</span>
+          </button>
+          <button
+            type="button"
+            className={`qf-nav-item${activeView === 'cdn_report' ? ' active' : ''}`}
+            aria-current={activeView === 'cdn_report' ? 'page' : undefined}
+            onClick={() => closeAnd(() => onSelectView('cdn_report'))}
+          >
+            <FileText size={15} strokeWidth={1.7} className="qf-nav-icon" aria-hidden="true" />
+            <span className="qf-nav-text">CDN Illusion study</span>
           </button>
           <button
             type="button"

@@ -1,5 +1,6 @@
 import { Fragment, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -29,6 +30,7 @@ import {
   letterGradeFromScore,
   type FixChecklistItem,
 } from '../lib/scan-model';
+import { matchFixSlugForFinding } from '../lib/seo-pages';
 import { FixPlaybookPanel } from './FixPlaybookPanel';
 import { CopyButton } from './VerdictBadge';
 
@@ -43,6 +45,7 @@ interface FixPlanViewProps {
   localAudit: LocalAndRepoAudit | null;
   checklist: FixChecklistItem[];
   streaming: boolean;
+  onOpenFixGuide?: (path: string) => void;
 }
 
 export function FixPlanView({
@@ -56,6 +59,7 @@ export function FixPlanView({
   localAudit,
   checklist,
   streaming,
+  onOpenFixGuide,
 }: FixPlanViewProps) {
   const { isSimple } = useAudience();
   const [checkedIds, setCheckedIds] = useState<Set<string>>(() => new Set());
@@ -342,6 +346,15 @@ export function FixPlanView({
                           <span className="is-good-ink">{item.changeTo}</span>
                         </div>
                       )}
+
+                      {item.watchOutFor && (
+                        <div className="fix-row-watchout">
+                          <AlertTriangle size={11} strokeWidth={2} aria-hidden="true" />
+                          <span>
+                            <strong>Watch out for:</strong> {item.watchOutFor}
+                          </span>
+                        </div>
+                      )}
                     </button>
 
                     <span className="fix-area-col">{item.area}</span>
@@ -395,7 +408,34 @@ export function FixPlanView({
 
                   {expanded && (
                     <div className="fix-row-drawer">
-                      <p className="fix-drawer-summary">{item.summary}</p>
+                      <p className="fix-drawer-summary">
+                        {item.summary}{' '}
+                        {(() => {
+                          const fixPath = `/fix/${matchFixSlugForFinding(`${item.target} ${primary.stack} ${primary.title}`)}`;
+                          return (
+                            <a
+                              href={fixPath}
+                              className="qf-inline-link no-print"
+                              onClick={(e) => {
+                                if (onOpenFixGuide) {
+                                  e.preventDefault();
+                                  onOpenFixGuide(fixPath);
+                                }
+                              }}
+                            >
+                              Full fix guide →
+                            </a>
+                          );
+                        })()}
+                      </p>
+                      {item.watchOutFor && (
+                        <div className="watch-out-strip">
+                          <AlertTriangle size={14} strokeWidth={1.9} aria-hidden="true" />
+                          <span>
+                            <strong>Watch out for:</strong> {item.watchOutFor}
+                          </span>
+                        </div>
+                      )}
                       {hasCode && (
                         <div className="diff-frame">
                           <div className="diff-frame-bar no-print">

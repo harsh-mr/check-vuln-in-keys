@@ -174,13 +174,14 @@ export function buildPlainEnglishTakeaway(
       body: `${names.join(', ') || `${illusion.exposedVendors} connected app(s)`} detected via public DNS still use older encryption on their own servers — separate from ${domain}'s own infrastructure.`,
     });
   } else if (localAudit) {
-    const issueCount = localAudit.codeFindings.length;
+    const issueCount = localAudit.codeFindings.filter((f) => f.category !== 'compatibility').length;
+    const compatCount = localAudit.codeFindings.length - issueCount;
     bullets.push({
       tone: issueCount > 0 ? 'warn' : 'good',
       title: `Developer laptop & code scan attached (${issueCount} item${issueCount === 1 ? '' : 's'})`,
       body:
         issueCount > 0
-          ? `Found ${issueCount} older encryption settings inside local configs/code and ${localAudit.sshKeys.length} SSH key record(s). Private keys were never read.`
+          ? `Found ${issueCount} older encryption settings inside local configs/code${compatCount > 0 ? ` (+ ${compatCount} non-blocking upgrade compatibility note${compatCount === 1 ? '' : 's'})` : ''} and ${localAudit.sshKeys.length} SSH key record(s). Private keys were never read.`
           : 'No outdated encryption settings found in the attached local scan.',
     });
   } else if (emailDns && !emailDns.dnssec.enabled) {
@@ -297,7 +298,8 @@ export function deriveLiveIllusion(
       if (exposedEndpoints > 0) parts.push(`${exposedEndpoints} exposed endpoint${exposedEndpoints === 1 ? '' : 's'}`);
       if (exposedVendors > 0) parts.push(`${exposedVendors} exposed SaaS vendor${exposedVendors === 1 ? '' : 's'}`);
       if (localAudit && localAudit.verdict === 'PP_26_4956_EXPOSED') {
-        parts.push(`${localAudit.codeFindings.length} local/repo finding${localAudit.codeFindings.length === 1 ? '' : 's'}`);
+        const localIssues = localAudit.codeFindings.filter((f) => f.category !== 'compatibility').length;
+        parts.push(`${localIssues} local/repo finding${localIssues === 1 ? '' : 's'}`);
       }
       headline = `Front door negotiates ${edgeGroup ?? 'hybrid PQC'}${live.apex?.cdnProvider ? ` via ${live.apex.cdnProvider}` : ''}, while ${parts.join(', ') || 'downstream infrastructure'} remains exposed under NSA PP-26-4956.`;
     } else if (isPqcProtected(surfaceVerdict)) {
@@ -519,7 +521,8 @@ export function computeQuantumScore(
   // Optional local audit adjustment (only when user attaches their own Layer 2 scan)
   let localPenalty = 0;
   if (localAudit && localAudit.verdict === 'PP_26_4956_EXPOSED') {
-    localPenalty = Math.min(15, localAudit.codeFindings.length * 3 + 3);
+    const cryptoIssues = localAudit.codeFindings.filter((f) => f.category !== 'compatibility').length;
+    localPenalty = Math.min(15, cryptoIssues * 3 + 3);
   }
 
   const rawTotal = frontDoorPts + subdomainPts + transportPts + emailPts + vendorPts - localPenalty;

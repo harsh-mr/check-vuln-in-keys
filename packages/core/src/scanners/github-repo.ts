@@ -323,7 +323,9 @@ export async function scanPublicGithubRepo(
   });
 
   const { findings, filesScanned } = scanFileEntries(entries);
-  const verdict = aggregateLocalVerdict(findings.map((f) => f.verdict));
+  const verdict = aggregateLocalVerdict(
+    findings.filter((f) => f.category !== 'compatibility').map((f) => f.verdict),
+  );
 
   return {
     scannedAt: new Date().toISOString(),

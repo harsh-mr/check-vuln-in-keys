@@ -1,10 +1,11 @@
 import { Fragment, useState } from 'react';
-import { ChevronDown, ChevronRight, Info } from 'lucide-react';
-import type {
-  IdentityProviderFinding,
-  IdentityTokenAudit,
-  JwkKeyFinding,
-  RemediationDiff,
+import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Info } from 'lucide-react';
+import {
+  estimateJwtTokenHeadroom,
+  type IdentityProviderFinding,
+  type IdentityTokenAudit,
+  type JwkKeyFinding,
+  type RemediationDiff,
 } from '@quantafeed/core/browser';
 import { useAudience } from '../lib/audience';
 import { statusLabel, verdictToTone } from '../lib/scan-model';
@@ -15,6 +16,7 @@ interface LoginTokensTabProps {
   domain: string;
   identity?: IdentityTokenAudit;
   streaming?: boolean;
+  onNavigatePath?: (path: string) => void;
 }
 
 interface KeyRow {
@@ -66,7 +68,7 @@ function simpleNowFor(k: JwkKeyFinding, tone: SummaryTone): string {
   return 'Unknown key';
 }
 
-export function LoginTokensTab({ domain, identity, streaming }: LoginTokensTabProps) {
+export function LoginTokensTab({ domain, identity, streaming, onNavigatePath }: LoginTokensTabProps) {
   const { isSimple } = useAudience();
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
@@ -143,6 +145,21 @@ export function LoginTokensTab({ domain, identity, streaming }: LoginTokensTabPr
     .filter(([t]) => count(t) > 0)
     .map(([t, label]) => ({ key: t, label, pct: Math.round((count(t) / total) * 100), tone: t }));
 
+  // Estimate ML-DSA token size headroom assuming a typical OIDC ID/access token (~520 B header+payload)
+  const firstSigKey = rows.find((r) => r.key.use !== 'enc')?.key;
+  const currentSigChars =
+    firstSigKey?.kty === 'RSA'
+      ? Math.ceil(((firstSigKey.keyBits ?? 2048) / 8) * (4 / 3))
+      : firstSigKey?.alg?.includes('384')
+        ? 128
+        : 86;
+  const estimatedHeadroom = estimateJwtTokenHeadroom(
+    64,
+    460,
+    currentSigChars,
+    firstSigKey?.alg ?? firstSigKey?.algorithm,
+  );
+
   return (
     <div className="area-page-stack">
       <AreaSummaryCard
@@ -160,6 +177,62 @@ export function LoginTokensTab({ domain, identity, streaming }: LoginTokensTabPr
         rightSubtitle={`${identity.providers.length} sign-in ${identity.providers.length === 1 ? 'provider' : 'providers'} found.`}
         bars={bars}
       />
+
+      <section className="qf-compat-card" aria-label="Post-quantum token size headroom">
+        <div className="qf-compat-head">
+          <div>
+            <h2 className="qf-compat-title">
+              {isSimple
+                ? 'Will quantum-safe login tokens break browser cookies or headers?'
+                : 'Token size headroom: ML-DSA JWTs vs 4 KB cookie & 8 KB HTTP header limits'}
+            </h2>
+            <p className="qf-compat-sub">
+              {isSimple
+                ? 'Quantum-safe signatures add ~3.2–6.2 KB per login token. Store tokens server-side (opaque session cookie) or split cookies before switching to ML-DSA.'
+                : `Estimated for a typical ~525 B OIDC header+payload (${firstSigKey?.alg ?? firstSigKey?.algorithm ?? 'classical'} ≈ ${estimatedHeadroom.currentBytes} B today). Paste a real JWT in the JWT Inspector for exact byte headroom.`}
+            </p>
+          </div>
+          {onNavigatePath && (
+            <button
+              type="button"
+              className="qf-pill-btn sm no-print"
+              onClick={() => onNavigatePath('/guides/pqc-size-limits-what-breaks')}
+            >
+              Size limits guide →
+            </button>
+          )}
+        </div>
+
+        <div className="qf-proj-grid">
+          {estimatedHeadroom.projections.map((p) => (
+            <div
+              key={p.algorithm}
+              className={`qf-proj-chip ${p.exceedsHeaderLimit ? 'is-bad' : p.exceedsCookieLimit ? 'is-over' : 'is-ok'}`}
+            >
+              <span className="qf-proj-alg mono">{p.algorithm}</span>
+              <span className="qf-proj-bytes mono tabular">~{p.totalBytes.toLocaleString()} B</span>
+              <span className="qf-proj-status">
+                {p.exceedsHeaderLimit ? (
+                  <>
+                    <AlertTriangle size={10} strokeWidth={2.2} style={{ marginRight: 3, verticalAlign: 'middle' }} />
+                    Over 8 KB header
+                  </>
+                ) : p.exceedsCookieLimit ? (
+                  <>
+                    <AlertTriangle size={10} strokeWidth={2.2} style={{ marginRight: 3, verticalAlign: 'middle' }} />
+                    Over 4 KB cookie
+                  </>
+                ) : (
+                  <>
+                    <CheckCircle2 size={10} strokeWidth={2.2} style={{ marginRight: 3, verticalAlign: 'middle' }} />
+                    Fits cookie &amp; header
+                  </>
+                )}
+              </span>
+            </div>
+          ))}
+        </div>
+      </section>
 
       <section className="qf-table-card" aria-label="Login signing keys">
         <div className="qf-table-card-head">

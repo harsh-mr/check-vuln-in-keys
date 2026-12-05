@@ -4,29 +4,51 @@ import path from 'node:path';
 import readline from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
 import {
+  applyRepoFixPlan,
+  buildGithubActionWorkflowYaml,
+  buildProofDiffMarkdown,
+  compareRepoAgainstBaseline,
+  computeProofDiff,
+  createRepoBaseline,
+  decodeBaselineToken,
+  extractBaselineSnapshot,
   generateCbom,
+  getDemoDkimCutoverResult,
+  getDemoJwksRolloverResult,
   getDemoReport,
+  getDemoTlsCutoverResult,
   normalizeDomainInput,
+  planLocalRepoFixes,
   probeSshHost,
   scanGithubUserKeys,
   scanLocalAndRepo,
   scanPublicGithubRepo,
   streamDomainScan,
+  verifyDkimSelectorCutover,
+  verifyJwksRollover,
+  verifyTlsCutover,
+  type BaselineSnapshot,
   type ExposureReport,
   type LocalAndRepoAudit,
   type PqcVerdict,
+  type RepoBaselineDocument,
 } from '@quantafeed/core';
 import { formatVerdict, sanitizeTerminalOutput, setColorEnabled, style } from './ansi.js';
 import { parseCliArgs, renderHelpText } from './args.js';
 import {
   buildLocalCbom,
   CLI_VERSION,
+  computeCliDomainScore,
   formatStreamProgressLine,
   formatSyncPrivacyManifest,
+  renderCutoverResult,
   renderDomainReport,
   renderGithubUserKeys,
   renderLocalAudit,
   renderPrivacyBanner,
+  renderProofDiff,
+  renderRepoBaselineComparison,
+  renderRepoFixPlan,
   renderSshProbe,
   verdictBreachesThreshold,
 } from './formatters.js';
@@ -235,7 +257,180 @@ export async function runCli(argv: string[], io: CliIo = defaultIo): Promise<num
     return 1;
   }
 
-  const machineOutput = parsed.json || parsed.cbom;
+  const machineOutput = parsed.json || parsed.cbom || parsed.markdown;
+
+  // -------------------------------------------------------------------------
+  // Command: `quantafeed init-ci [--out .github/workflows/quantafeed-pqc.yml]`
+  // -------------------------------------------------------------------------
+  if (parsed.command === 'init-ci') {
+    const workflowYaml = buildGithubActionWorkflowYaml(parsed.baseline || '.quantafeed-baseline.json');
+    if (parsed.out) {
+      const resolved = path.resolve(parsed.out);
+      fs.mkdirSync(path.dirname(resolved), { recursive: true });
+      fs.writeFileSync(resolved, workflowYaml, 'utf8');
+      io.stderr(style.boldGreen(`✓ Wrote offline GitHub Actions workflow to ${resolved}`));
+      io.stderr(
+        style.dim(
+          'Next: run `npx quantafeed-pqc-scan scan . --save-baseline .quantafeed-baseline.json` and commit both files.',
+        ),
+      );
+    } else {
+      io.stdout(workflowYaml);
+    }
+    return 0;
+  }
+
+  // -------------------------------------------------------------------------
+  // Command: `quantafeed fix [path] [--apply] [--include-coordinated] [--out fix.patch]`
+  // -------------------------------------------------------------------------
+  if (parsed.command === 'fix') {
+    const targetDir = parsed.target ? path.resolve(parsed.target) : process.cwd();
+    try {
+      const plan = await planLocalRepoFixes(targetDir, {
+        includeCoordinated: parsed.includeCoordinated,
+        forceUnsafe: parsed.forceUnsafe,
+        skipTools: parsed.skipTools,
+      });
+
+      let applied = undefined;
+      if (parsed.apply && plan.readyCount > 0) {
+        applied = await applyRepoFixPlan(targetDir, plan);
+      }
+
+      if (parsed.out) {
+        const resolved = path.resolve(parsed.out);
+        fs.mkdirSync(path.dirname(resolved), { recursive: true });
+        if (parsed.json || resolved.endsWith('.json')) {
+          fs.writeFileSync(resolved, `${JSON.stringify({ plan, applied }, null, 2)}\n`, 'utf8');
+          io.stderr(style.dim(`Wrote fix plan JSON to ${resolved}`));
+        } else {
+          fs.writeFileSync(resolved, plan.unifiedDiff ? `${plan.unifiedDiff}\n` : '', 'utf8');
+          io.stderr(style.dim(`Wrote git-apply unified patch to ${resolved}`));
+        }
+      }
+
+      if (parsed.json) {
+        io.stdout(JSON.stringify({ plan, applied }, null, 2));
+      } else {
+        io.stdout(renderRepoFixPlan(plan, applied));
+      }
+      return 0;
+    } catch (err) {
+      io.stderr(style.boldRed(`Auto-fix failed: ${getErrorMessage(err)}`));
+      return 1;
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Command: `quantafeed verify <tls|dkim|jwks> ...`
+  // -------------------------------------------------------------------------
+  if (parsed.command === 'verify') {
+    const kind = parsed.verifyKind;
+    try {
+      if (kind === 'tls') {
+        const res = parsed.demo
+          ? getDemoTlsCutoverResult()
+          : await (async () => {
+              if (!parsed.target) {
+                throw new Error('Missing staging host. Usage: quantafeed verify tls <staging-host> [--prod <prod-host>]');
+              }
+              return verifyTlsCutover(parsed.target, parsed.prod, { port: parsed.port });
+            })();
+        if (parsed.out) {
+          const written = writeOutFile(parsed.out, res);
+          io.stderr(style.dim(`Wrote TLS cutover verification JSON to ${written}`));
+        }
+        if (parsed.json) {
+          io.stdout(JSON.stringify(res, null, 2));
+        } else if (parsed.markdown) {
+          io.stdout(res.markdownProof);
+        } else {
+          io.stdout(
+            renderCutoverResult(
+              `TLS Pre-Cutover Verification — ${res.stagingHost}${res.prodHost ? ` vs ${res.prodHost}` : ''}`,
+              res.status,
+              res.summary,
+              res.checks,
+            ),
+          );
+        }
+        return res.status === 'blocked' ? 2 : 0;
+      }
+
+      if (kind === 'dkim') {
+        const res = parsed.demo
+          ? getDemoDkimCutoverResult()
+          : await (async () => {
+              if (!parsed.target || !parsed.selector) {
+                throw new Error(
+                  'Missing domain or selector. Usage: quantafeed verify dkim <domain> --selector <selector> [--sha256 <hex>]',
+                );
+              }
+              return verifyDkimSelectorCutover(parsed.target, parsed.selector, {
+                expectedSha256: parsed.sha256,
+              });
+            })();
+        if (parsed.out) {
+          const written = writeOutFile(parsed.out, res);
+          io.stderr(style.dim(`Wrote DKIM cutover verification JSON to ${written}`));
+        }
+        if (parsed.json) {
+          io.stdout(JSON.stringify(res, null, 2));
+        } else if (parsed.markdown) {
+          io.stdout(res.markdownProof);
+        } else {
+          io.stdout(
+            renderCutoverResult(
+              `DKIM Pre-Cutover Verification — ${res.recordName}`,
+              res.status,
+              res.summary,
+              res.checks,
+            ),
+          );
+        }
+        return res.status === 'blocked' ? 2 : 0;
+      }
+
+      if (kind === 'jwks') {
+        const res = parsed.demo
+          ? getDemoJwksRolloverResult()
+          : await (async () => {
+              if (!parsed.target) {
+                throw new Error(
+                  'Missing target. Usage: quantafeed verify jwks <domain-or-jwks-url> [--old-kid <kid>] [--new-kid <kid>]',
+                );
+              }
+              return verifyJwksRollover(parsed.target, {
+                oldKid: parsed.oldKid,
+                newKid: parsed.newKid,
+              });
+            })();
+        if (parsed.out) {
+          const written = writeOutFile(parsed.out, res);
+          io.stderr(style.dim(`Wrote JWKS rollover verification JSON to ${written}`));
+        }
+        if (parsed.json) {
+          io.stdout(JSON.stringify(res, null, 2));
+        } else if (parsed.markdown) {
+          io.stdout(res.markdownProof);
+        } else {
+          io.stdout(
+            renderCutoverResult(
+              `JWKS Rollover Verification — ${res.jwksUri ?? res.target}`,
+              res.status,
+              res.summary,
+              res.checks,
+            ),
+          );
+        }
+        return res.status === 'blocked' ? 2 : 0;
+      }
+    } catch (err) {
+      io.stderr(style.boldRed(`Verification failed: ${getErrorMessage(err)}`));
+      return 1;
+    }
+    return 1;
+  }
 
   // -------------------------------------------------------------------------
   // Command: `quantafeed domain <domain>`
@@ -334,6 +529,63 @@ export async function runCli(argv: string[], io: CliIo = defaultIo): Promise<num
       return 1;
     }
 
+    const { score: cliScore, grade: cliGrade } = computeCliDomainScore(finalReport);
+    const currentSnapshot = extractBaselineSnapshot(finalReport, cliScore, cliGrade);
+
+    if (parsed.saveBaseline) {
+      const savedPath = writeOutFile(parsed.saveBaseline, currentSnapshot);
+      io.stderr(
+        style.dim(
+          `Saved public baseline snapshot (${cliScore}/100 ${cliGrade}) to ${savedPath}`,
+        ),
+      );
+    }
+
+    if (parsed.diffBaseline) {
+      let beforeSnapshot: BaselineSnapshot | null = null;
+      try {
+        const raw = fs.readFileSync(path.resolve(parsed.diffBaseline), 'utf8').trim();
+        if (raw.startsWith('qf1.')) {
+          beforeSnapshot = decodeBaselineToken(raw);
+        } else {
+          const parsedJson = JSON.parse(raw) as Partial<BaselineSnapshot>;
+          if (parsedJson && parsedJson.version === 1 && typeof parsedJson.domain === 'string') {
+            beforeSnapshot = parsedJson as BaselineSnapshot;
+          }
+        }
+      } catch (err) {
+        io.stderr(style.boldRed(`Failed to read baseline file: ${getErrorMessage(err)}`));
+        return 1;
+      }
+
+      if (!beforeSnapshot) {
+        io.stderr(
+          style.boldRed(
+            `Invalid baseline file '${parsed.diffBaseline}'. Save one first with --save-baseline <file>.`,
+          ),
+        );
+        return 1;
+      }
+
+      const diff = computeProofDiff(beforeSnapshot, currentSnapshot);
+      if (parsed.out) {
+        const written = writeOutFile(parsed.out, diff);
+        io.stderr(style.dim(`Wrote Before → After proof JSON to ${written}`));
+      }
+      if (parsed.json) {
+        io.stdout(JSON.stringify(diff, null, 2));
+      } else if (parsed.markdown) {
+        io.stdout(buildProofDiffMarkdown(diff));
+      } else {
+        io.stdout('');
+        io.stdout(renderProofDiff(diff));
+      }
+      if (parsed.ci && diff.outcome === 'regressed') {
+        return 2;
+      }
+      return 0;
+    }
+
     const payload = parsed.cbom ? generateCbom(finalReport) : finalReport;
 
     if (parsed.out) {
@@ -341,8 +593,11 @@ export async function runCli(argv: string[], io: CliIo = defaultIo): Promise<num
       io.stderr(style.dim(`Wrote ${parsed.cbom ? 'CycloneDX 1.6 CBOM' : 'JSON report'} to ${written}`));
     }
 
-    if (machineOutput) {
+    if (parsed.json || parsed.cbom) {
       io.stdout(JSON.stringify(payload, null, 2));
+    } else if (parsed.markdown) {
+      const selfDiff = computeProofDiff(currentSnapshot, currentSnapshot);
+      io.stdout(buildProofDiffMarkdown(selfDiff));
     } else {
       io.stdout('');
       io.stdout(renderDomainReport(finalReport));
@@ -528,6 +783,70 @@ export async function runCli(argv: string[], io: CliIo = defaultIo): Promise<num
     if (!ok) {
       return 1;
     }
+  }
+
+  if (parsed.saveBaseline) {
+    const baselineDoc = createRepoBaseline(audit);
+    const savedPath = writeOutFile(parsed.saveBaseline, baselineDoc);
+    io.stderr(
+      style.dim(
+        `Saved repository baseline (${baselineDoc.entries.length} finding fingerprint(s)) to ${savedPath}`,
+      ),
+    );
+  }
+
+  if (parsed.baseline) {
+    let baselineDoc: RepoBaselineDocument | null = null;
+    try {
+      const raw = fs.readFileSync(path.resolve(parsed.baseline), 'utf8');
+      const parsedJson = JSON.parse(raw) as Partial<RepoBaselineDocument>;
+      if (parsedJson && parsedJson.version === 1 && Array.isArray(parsedJson.entries)) {
+        baselineDoc = parsedJson as RepoBaselineDocument;
+      }
+    } catch (err) {
+      io.stderr(style.boldRed(`Failed to read baseline file: ${getErrorMessage(err)}`));
+      return 1;
+    }
+
+    if (!baselineDoc) {
+      io.stderr(
+        style.boldRed(
+          `Invalid repository baseline file '${parsed.baseline}'. Create one first with: quantafeed scan . --save-baseline .quantafeed-baseline.json`,
+        ),
+      );
+      return 1;
+    }
+
+    const comparison = compareRepoAgainstBaseline(
+      audit,
+      baselineDoc,
+      parsed.failOn ?? 'exposed',
+    );
+
+    if (parsed.out) {
+      const resolved = path.resolve(parsed.out);
+      fs.mkdirSync(path.dirname(resolved), { recursive: true });
+      if (parsed.markdown && !resolved.endsWith('.json')) {
+        fs.writeFileSync(resolved, `${comparison.markdownComment}\n`, 'utf8');
+        io.stderr(style.dim(`Wrote baseline Markdown report to ${resolved}`));
+      } else {
+        const written = writeOutFile(parsed.out, comparison);
+        io.stderr(style.dim(`Wrote baseline comparison JSON to ${written}`));
+      }
+    }
+
+    if (parsed.json) {
+      io.stdout(JSON.stringify(comparison, null, 2));
+    } else if (parsed.markdown) {
+      io.stdout(comparison.markdownComment);
+    } else {
+      io.stdout(renderRepoBaselineComparison(comparison));
+    }
+
+    if ((parsed.ci || parsed.failOn) && !comparison.passesCiGate) {
+      return 2;
+    }
+    return 0;
   }
 
   const payload = parsed.cbom

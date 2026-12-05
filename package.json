@@ -14,7 +14,8 @@
     "build": "pnpm -r build",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r --if-present test",
-    "cli": "tsx --conditions=development packages/cli/src/index.ts"
+    "cli": "tsx --conditions=development packages/cli/src/index.ts",
+    "scan:report": "tsx --conditions=development scripts/scan-cdn-illusion-report.ts"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",

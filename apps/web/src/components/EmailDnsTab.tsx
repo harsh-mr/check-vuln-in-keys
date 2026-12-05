@@ -1,5 +1,5 @@
 import { Fragment, useState } from 'react';
-import { ChevronDown, ChevronRight, Info } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Info } from 'lucide-react';
 import type { EmailDnsAudit, Port25Status } from '@quantafeed/core/browser';
 import { useAudience } from '../lib/audience';
 import { buildEmailCheckRows, statusLabel } from '../lib/scan-model';
@@ -63,6 +63,46 @@ export function EmailDnsTab({ emailDns, streaming }: EmailDnsTabProps) {
       : []),
   ];
 
+  const sizeCheck = emailDns.dnssec.sizeCheck;
+  const dnskeyBytes = sizeCheck?.dnskeyResponseBytes;
+  const udpLimit = sizeCheck?.udpLimitBytes ?? 1232;
+  const dnsFillPct =
+    dnskeyBytes !== undefined ? Math.min(100, Math.round((dnskeyBytes / udpLimit) * 100)) : 0;
+  const dnsBarTone: SummaryTone =
+    dnskeyBytes === undefined
+      ? 'unknown'
+      : dnskeyBytes > udpLimit
+        ? 'bad'
+        : dnskeyBytes > Math.round(udpLimit * 0.78)
+          ? 'warn'
+          : 'good';
+
+  const tcpBadge = (() => {
+    if (!sizeCheck) return null;
+    switch (sizeCheck.tcpFallbackStatus) {
+      case 'open':
+        return {
+          tone: 'good' as const,
+          label: isSimple ? 'TCP backup works' : `TCP/53 open${sizeCheck.tcpTestedServer ? ` (${sizeCheck.tcpTestedServer})` : ''}`,
+        };
+      case 'refused':
+        return {
+          tone: 'bad' as const,
+          label: isSimple ? 'TCP backup refused' : 'TCP/53 refused',
+        };
+      case 'blocked_or_timeout':
+        return {
+          tone: 'warn' as const,
+          label: isSimple ? 'TCP backup not verified' : 'TCP/53 blocked / timed out',
+        };
+      default:
+        return {
+          tone: 'unknown' as const,
+          label: isSimple ? 'TCP backup not checked' : 'TCP/53 skipped',
+        };
+    }
+  })();
+
   return (
     <div className="area-page-stack">
       <AreaSummaryCard
@@ -80,6 +120,66 @@ export function EmailDnsTab({ emailDns, streaming }: EmailDnsTabProps) {
         rightSubtitle="Share of email checks."
         bars={bars}
       />
+
+      {sizeCheck && (
+        <section className="qf-compat-card" aria-label="DNS packet size and TCP fallback headroom">
+          <div className="qf-compat-head">
+            <div>
+              <h2 className="qf-compat-title">
+                {isSimple
+                  ? 'Will bigger domain keys break DNS lookups?'
+                  : 'DNS packet size & TCP/53 headroom (1,232 B UDP limit)'}
+              </h2>
+              <p className="qf-compat-sub">{sizeCheck.summary}</p>
+            </div>
+            {tcpBadge && (
+              <span className={`qf-status-pill is-${tcpBadge.tone}`}>{tcpBadge.label}</span>
+            )}
+          </div>
+
+          {dnskeyBytes !== undefined && (
+            <div className="qf-meter-block">
+              <div className="qf-meter-labels mono">
+                <span>
+                  DNSKEY answer: <strong>{dnskeyBytes.toLocaleString()} B</strong> of{' '}
+                  {udpLimit.toLocaleString()} B UDP limit
+                  {sizeCheck.signedAnswerBytes !== undefined
+                    ? ` · Signed SOA: ${sizeCheck.signedAnswerBytes.toLocaleString()} B`
+                    : ''}
+                </span>
+                <span>
+                  {sizeCheck.headroomBytes !== undefined
+                    ? sizeCheck.headroomBytes >= 0
+                      ? `${sizeCheck.headroomBytes.toLocaleString()} B headroom`
+                      : `${Math.abs(sizeCheck.headroomBytes).toLocaleString()} B over UDP MTU`
+                    : ''}
+                </span>
+              </div>
+              <div className="qf-meter-track" role="progressbar" aria-valuenow={dnsFillPct} aria-valuemin={0} aria-valuemax={100}>
+                <div className={`qf-meter-fill tone-${dnsBarTone}`} style={{ width: `${Math.max(4, dnsFillPct)}%` }} />
+              </div>
+            </div>
+          )}
+
+          {sizeCheck.projections.length > 0 && (
+            <div className="qf-proj-grid">
+              {sizeCheck.projections.map((proj) => (
+                <div
+                  key={proj.algorithm}
+                  className={`qf-proj-chip${proj.exceedsUdpLimit ? ' is-over' : ' is-ok'}`}
+                  title={proj.note}
+                >
+                  <span className="qf-proj-alg mono">{proj.algorithm}</span>
+                  <span className="qf-proj-bytes mono tabular">~{proj.estimatedBytes.toLocaleString()} B</span>
+                  <span className="qf-proj-status">
+                    {proj.exceedsUdpLimit ? 'Forces TCP' : 'Fits UDP'}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
 
       <section className="qf-table-card" aria-label="Email records">
         <div className="qf-table-card-head">
@@ -101,10 +201,22 @@ export function EmailDnsTab({ emailDns, streaming }: EmailDnsTabProps) {
             <tbody>
               {sortedRows.map((row) => {
                 const isOpen = expandedId === row.id;
-                const matchingRem = emailDns.remediations.find((rem) => {
-                  const hay = `${rem.title} ${rem.summary}`.toLowerCase();
-                  return hay.includes(row.type.toLowerCase());
-                });
+                const dkimMatch =
+                  row.type === 'DKIM'
+                    ? emailDns.dkim.find((d) => `dkim-${d.recordName}` === row.id)
+                    : undefined;
+                const matchingRem =
+                  (dkimMatch
+                    ? emailDns.remediations.find(
+                        (rem) =>
+                          rem.id.toLowerCase().includes(dkimMatch.selector.toLowerCase()) ||
+                          rem.title.toLowerCase().includes(`"${dkimMatch.selector.toLowerCase()}"`),
+                      )
+                    : undefined) ??
+                  emailDns.remediations.find((rem) => {
+                    const hay = `${rem.title} ${rem.summary}`.toLowerCase();
+                    return hay.includes(row.type.toLowerCase());
+                  });
                 return (
                   <Fragment key={row.id}>
                     <tr
@@ -112,14 +224,25 @@ export function EmailDnsTab({ emailDns, streaming }: EmailDnsTabProps) {
                       onClick={() => setExpandedId(isOpen ? null : row.id)}
                     >
                       <td>
-                        {isSimple ? (
-                          <div className="cell-primary-stack">
-                            <span className="cell-strong">{row.simpleLabel}</span>
-                            <span className="cell-sub mono">{row.record}</span>
-                          </div>
-                        ) : (
-                          <span className="cell-strong mono">{row.record}</span>
-                        )}
+                        <div className="cell-primary-stack">
+                          <span className={`cell-strong${isSimple ? '' : ' mono'}`}>
+                            {isSimple ? row.simpleLabel : row.record}
+                          </span>
+                          {isSimple && <span className="cell-sub mono">{row.record}</span>}
+                          {dkimMatch && dkimMatch.reassemblyValid === false && (
+                            <span className="cell-sub is-trans-bad">
+                              Split TXT broken — key did not reassemble
+                            </span>
+                          )}
+                          {dkimMatch &&
+                            dkimMatch.reassemblyValid === true &&
+                            dkimMatch.chunkCount !== undefined &&
+                            dkimMatch.chunkCount > 1 && (
+                              <span className="cell-sub mono">
+                                {dkimMatch.chunkCount} split TXT chunks ({dkimMatch.totalTxtBytes ?? '—'} B) · valid
+                              </span>
+                            )}
+                        </div>
                       </td>
                       <td>
                         <span className={`cell-algo tone-${row.tone}${isSimple ? '' : ' mono'}`}>
@@ -163,11 +286,32 @@ export function EmailDnsTab({ emailDns, streaming }: EmailDnsTabProps) {
                           <div className="wire-proof-drawer">
                             <p style={{ fontSize: 13, color: 'var(--ink-secondary)' }}>{row.detail}</p>
 
+                            {dkimMatch && (dkimMatch.healthNote || dkimMatch.healthWarning) && (
+                              <div
+                                className={`qf-health-strip ${dkimMatch.reassemblyValid === false ? 'is-bad' : 'is-good'}`}
+                              >
+                                {dkimMatch.reassemblyValid === false ? (
+                                  <AlertTriangle size={14} strokeWidth={1.8} style={{ flexShrink: 0, marginTop: 2 }} />
+                                ) : (
+                                  <CheckCircle2 size={14} strokeWidth={1.8} style={{ flexShrink: 0, marginTop: 2 }} />
+                                )}
+                                <span>
+                                  <strong>
+                                    {dkimMatch.reassemblyValid === false
+                                      ? 'DKIM TXT reassembly failed: '
+                                      : 'DKIM TXT record health: '}
+                                  </strong>
+                                  {dkimMatch.healthWarning ?? dkimMatch.healthNote}
+                                </span>
+                              </div>
+                            )}
+
                             {row.type === 'DNSSEC' && emailDns.dnssec.algorithms.length > 0 && (
                               <div className="group-chip-list">
                                 {emailDns.dnssec.algorithms.map((alg, i) => (
                                   <span key={i} className="group-chip">
                                     Alg {alg.id} · {alg.name}
+                                    {alg.keyBits ? ` (${alg.keyBits}-bit)` : ''}
                                   </span>
                                 ))}
                               </div>
