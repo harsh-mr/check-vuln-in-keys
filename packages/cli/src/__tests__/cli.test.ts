@@ -145,7 +145,7 @@ describe('runCli end-to-end (offline demo, JSON, CBOM, CI exit code, sync manife
     expect(code).toBe(0);
     const out = cap.getStdout();
     expect(out).toContain(
-      'quantafeed v0.1.1 · Offline by default · Zero telemetry · Private keys are NEVER read',
+      'quantafeed v0.2.0 · Offline by default · Zero telemetry · Private keys are NEVER read',
     );
     expect(out).toContain('Local Toolchain PQC Support');
     expect(out).toContain('Hardware & Platform Capabilities (Non-Blocking)');
@@ -267,7 +267,7 @@ describe('runCli end-to-end (offline demo, JSON, CBOM, CI exit code, sync manife
       const health = await (await fetch(`${started.url}/api/health`)).json();
       expect(health).toEqual({
         ok: true,
-        version: '0.1.1',
+        version: '0.2.0',
         mode: 'local-ui',
         hasLocalPreload: true,
       });

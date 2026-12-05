@@ -28,7 +28,7 @@ import {
 } from './ansi.js';
 import type { FailOnThreshold } from './args.js';
 
-export const CLI_VERSION = '0.1.1';
+export const CLI_VERSION = '0.2.0';
 
 export function renderPrivacyBanner(): string {
   const line = `quantafeed v${CLI_VERSION} · Offline by default · Zero telemetry · Private keys are NEVER read`;
