@@ -13,6 +13,7 @@ import {
   Menu,
   Moon,
   Puzzle,
+  Search,
   ShieldCheck,
   Sun,
   Upload,
@@ -99,11 +100,16 @@ export function Sidebar({
 
   useEffect(() => {
     if (!drawerOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setDrawerOpen(false);
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
   }, [drawerOpen]);
 
   const closeAnd = (fn: () => void) => {
@@ -112,6 +118,29 @@ export function Sidebar({
   };
 
   const hasActiveScan = Boolean(counts.activeDomain);
+  const totalExposed =
+    (counts.websiteExposed ?? 0) +
+    (counts.emailIssues ?? 0) +
+    (counts.loginExposed ?? 0) +
+    (counts.appsExposed ?? 0) +
+    (counts.codeFindings ?? 0);
+  const isScanTabActive =
+    !drawerOpen &&
+    (activeView === 'home' ||
+      activeView === 'domain' ||
+      activeView === 'paste' ||
+      activeView === 'github_user' ||
+      activeView === 'github_repo' ||
+      activeView === 'local');
+  const isMoreTabActive =
+    drawerOpen ||
+    activeView === 'leaderboard' ||
+    activeView === 'tool' ||
+    activeView === 'fix' ||
+    activeView === 'cdn_report' ||
+    activeView === 'scanner_compare' ||
+    activeView === 'guide' ||
+    activeView === 'size_guide';
 
   const scanItems: {
     id: ScanTab;
@@ -349,7 +378,7 @@ export function Sidebar({
 
           <button
             type="button"
-            className="qf-util-btn icon-only"
+            className="qf-util-btn icon-only qf-mobile-menu-trigger"
             onClick={() => setDrawerOpen((v) => !v)}
             aria-expanded={drawerOpen}
             aria-label={drawerOpen ? 'Close navigation menu' : 'Open navigation menu'}
@@ -359,7 +388,7 @@ export function Sidebar({
         </div>
       </header>
 
-      {/* Mobile slide-over drawer */}
+      {/* Mobile slide-over drawer / phone bottom sheet */}
       {drawerOpen && (
         <div
           className="qf-drawer-backdrop no-print"
@@ -368,10 +397,98 @@ export function Sidebar({
           }}
         >
           <div className="qf-drawer-sheet" role="dialog" aria-modal="true" aria-label="Navigation menu">
+            <div className="qf-sheet-handle" aria-hidden="true" />
+            <div className="qf-sheet-header">
+              <span className="qf-sheet-title">Navigation</span>
+              <button
+                type="button"
+                className="qf-util-btn icon-only"
+                onClick={() => setDrawerOpen(false)}
+                aria-label="Close navigation menu"
+              >
+                <X size={16} strokeWidth={1.8} />
+              </button>
+            </div>
             {renderNavBody()}
           </div>
         </div>
       )}
+
+      {/* Fixed native-style mobile bottom tab bar (<= 680px) */}
+      <nav className="qf-bottom-nav no-print" aria-label="Primary mobile navigation">
+        <button
+          type="button"
+          className={`qf-bottom-tab${isScanTabActive ? ' active' : ''}`}
+          aria-current={isScanTabActive ? 'page' : undefined}
+          onClick={() => {
+            setDrawerOpen(false);
+            if (hasActiveScan && activeView !== 'domain') {
+              onSelectScanTab(activeScanTab);
+            } else {
+              onGoHome();
+            }
+          }}
+        >
+          <span className="qf-bottom-tab-icon">
+            <Search size={19} strokeWidth={isScanTabActive ? 2.1 : 1.75} aria-hidden="true" />
+            {hasActiveScan && totalExposed > 0 && <span className="qf-bottom-dot" aria-hidden="true" />}
+          </span>
+          <span className="qf-bottom-tab-label">Scan</span>
+        </button>
+
+        <button
+          type="button"
+          className={`qf-bottom-tab${!drawerOpen && activeView === 'network' ? ' active' : ''}`}
+          aria-current={!drawerOpen && activeView === 'network' ? 'page' : undefined}
+          onClick={() => closeAnd(() => onSelectView('network'))}
+        >
+          <span className="qf-bottom-tab-icon">
+            <Wifi size={19} strokeWidth={!drawerOpen && activeView === 'network' ? 2.1 : 1.75} aria-hidden="true" />
+          </span>
+          <span className="qf-bottom-tab-label">Network</span>
+        </button>
+
+        <button
+          type="button"
+          className={`qf-bottom-tab${!drawerOpen && activeView === 'verify' ? ' active' : ''}`}
+          aria-current={!drawerOpen && activeView === 'verify' ? 'page' : undefined}
+          onClick={() => closeAnd(() => onSelectView('verify'))}
+        >
+          <span className="qf-bottom-tab-icon">
+            <ShieldCheck size={19} strokeWidth={!drawerOpen && activeView === 'verify' ? 2.1 : 1.75} aria-hidden="true" />
+          </span>
+          <span className="qf-bottom-tab-label">Verify</span>
+        </button>
+
+        <button
+          type="button"
+          className={`qf-bottom-tab${!drawerOpen && activeView === 'compare' ? ' active' : ''}`}
+          aria-current={!drawerOpen && activeView === 'compare' ? 'page' : undefined}
+          onClick={() => closeAnd(() => onSelectView('compare'))}
+        >
+          <span className="qf-bottom-tab-icon">
+            <Columns2 size={19} strokeWidth={!drawerOpen && activeView === 'compare' ? 2.1 : 1.75} aria-hidden="true" />
+          </span>
+          <span className="qf-bottom-tab-label">Compare</span>
+        </button>
+
+        <button
+          type="button"
+          className={`qf-bottom-tab${isMoreTabActive ? ' active' : ''}`}
+          aria-expanded={drawerOpen}
+          aria-label={drawerOpen ? 'Close more menu' : 'Open more menu'}
+          onClick={() => setDrawerOpen((v) => !v)}
+        >
+          <span className="qf-bottom-tab-icon">
+            {drawerOpen ? (
+              <X size={19} strokeWidth={2.1} aria-hidden="true" />
+            ) : (
+              <Menu size={19} strokeWidth={isMoreTabActive ? 2.1 : 1.75} aria-hidden="true" />
+            )}
+          </span>
+          <span className="qf-bottom-tab-label">More</span>
+        </button>
+      </nav>
     </>
   );
 }

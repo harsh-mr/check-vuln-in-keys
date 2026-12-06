@@ -199,6 +199,9 @@ html,
 body {
   margin: 0;
   padding: 0;
+  overflow-x: clip;
+  overscroll-behavior-x: none;
+  -webkit-text-size-adjust: 100%;
   background-color: var(--bg-ground);
   color: var(--ink-primary);
   font-family: var(--font-sans);
@@ -268,6 +271,16 @@ a {
 
 a:hover {
   text-decoration-color: var(--ink-primary);
+}
+
+a,
+button,
+summary,
+input,
+textarea,
+select {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
 }
 
 button,
@@ -1469,7 +1482,10 @@ button {
 /* Precision Data Tables */
 .table-scroll {
   width: 100%;
+  max-width: 100%;
   overflow-x: auto;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
 }
 
 .metro-table {

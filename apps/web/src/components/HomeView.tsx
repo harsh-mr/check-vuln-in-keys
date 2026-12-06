@@ -76,6 +76,7 @@ export function HomeView({
 }: HomeViewProps) {
   const { isSimple } = useAudience();
   const [cliCopied, setCliCopied] = useState(false);
+  const [mobilePane, setMobilePane] = useState<'benchmarks' | 'tools'>('benchmarks');
 
   const capabilities: {
     tab: ScanTab;
@@ -122,7 +123,7 @@ export function HomeView({
   };
 
   return (
-    <div className="home-canvas">
+    <div className="home-canvas" data-active-pane={mobilePane}>
       {/* 1. HERO SCAN CARD */}
       <section className="home-hero-card" aria-label="Check your domain for quantum safety">
         <svg
@@ -182,8 +183,33 @@ export function HomeView({
         })}
       </section>
 
+      <div className="qf-mobile-seg qf-mobile-seg-2 no-print" role="tablist" aria-label="Home sections">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mobilePane === 'benchmarks'}
+          className={`qf-mobile-seg-btn${mobilePane === 'benchmarks' ? ' active' : ''}`}
+          onClick={() => setMobilePane('benchmarks')}
+        >
+          <span>Top sites</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mobilePane === 'tools'}
+          className={`qf-mobile-seg-btn${mobilePane === 'tools' ? ' active' : ''}`}
+          onClick={() => setMobilePane('tools')}
+        >
+          <span>Free tools</span>
+        </button>
+      </div>
+
       {/* 3. HOW WELL-KNOWN SITES DO */}
-      <section className="home-bench-section" aria-label="How well-known sites do">
+      <section
+        className="home-bench-section"
+        data-mobile-pane="benchmarks"
+        aria-label="How well-known sites do"
+      >
         <div className="home-bench-header">
           <h2 className="home-bench-heading">How well-known sites do</h2>
           <button type="button" className="qf-link-btn" onClick={onOpenLeaderboard}>
@@ -247,7 +273,11 @@ export function HomeView({
       </section>
 
       {/* 4. UNBUNDLED FREE TOOLS & LIVE RESEARCH HUB */}
-      <section className="home-tools-section" aria-label="Free security tools and 2026 research">
+      <section
+        className="home-tools-section"
+        data-mobile-pane="tools"
+        aria-label="Free security tools and 2026 research"
+      >
         <div className="home-bench-header">
           <h2 className="home-bench-heading">Free standalone checkers &amp; 2026 benchmarks</h2>
           <a

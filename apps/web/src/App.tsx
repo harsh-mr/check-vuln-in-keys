@@ -929,7 +929,11 @@ export function App() {
         <main className="qf-main-stage">
           {/* Compact universal scan bar on non-Home / non-Compare views so you can always scan another domain */}
           {view !== 'home' && view !== 'compare' && (
-            <div className="qf-top-search no-print">
+            <div
+              className={`qf-top-search no-print${
+                view === 'network' || view === 'verify' ? ' qf-top-search-hide-mobile' : ''
+              }`}
+            >
               <OmniInput
                 key={`compact-${omniSeed}`}
                 compact

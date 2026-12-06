@@ -379,6 +379,33 @@ export function DomainReportView({
         </div>
       </div>
 
+      <nav className="qf-mobile-subtabs no-print" aria-label="Scan report sections">
+        {(
+          [
+            { id: 'overview' as const, label: 'Overview' },
+            { id: 'tls' as const, label: 'Website', badge: scanModel.areaStats.website.exposed },
+            { id: 'email' as const, label: 'Email', badge: scanModel.areaStats.email.exposed },
+            { id: 'login' as const, label: 'Logins', badge: scanModel.areaStats.login.exposed },
+            { id: 'saas' as const, label: 'Apps', badge: scanModel.areaStats.apps.exposed },
+            { id: 'local' as const, label: 'Code', badge: scanModel.areaStats.code.exposed },
+            { id: 'fix_plan' as const, label: 'Fix plan' },
+          ]
+        ).map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            className={`qf-mobile-subtab${activeTab === tab.id ? ' active' : ''}`}
+            aria-current={activeTab === tab.id ? 'page' : undefined}
+            onClick={() => onSelectTab(tab.id)}
+          >
+            <span>{tab.label}</span>
+            {typeof tab.badge === 'number' && tab.badge > 0 && (
+              <span className="qf-mobile-subtab-badge tabular">{tab.badge}</span>
+            )}
+          </button>
+        ))}
+      </nav>
+
       {/* Page Header (matches Overview.png & AreaPage mockups; Fix plan renders its own header) */}
       {activeTab !== 'fix_plan' && (
         <div className="page-header-row no-print">

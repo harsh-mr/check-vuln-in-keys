@@ -142,6 +142,7 @@ export function NetworkTestView({ onNavigatePath }: NetworkTestViewProps) {
   const [benchResult, setBenchResult] = useState<DeviceBenchResult | null>(null);
   const [benchError, setBenchError] = useState<string | null>(null);
   const [copiedShare, setCopiedShare] = useState(false);
+  const [mobilePane, setMobilePane] = useState<'network' | 'speed' | 'info'>('network');
 
   const benchAbortRef = useRef<AbortController | null>(null);
 
@@ -291,7 +292,11 @@ export function NetworkTestView({ onNavigatePath }: NetworkTestViewProps) {
   const verdict = netResult?.verdict ?? 'unknown';
 
   return (
-    <div className="area-page-stack nettest-page" aria-label="Test your network for post-quantum readiness">
+    <div
+      className="area-page-stack nettest-page"
+      data-active-pane={mobilePane}
+      aria-label="Test your network for post-quantum readiness"
+    >
       <div className="page-header-row">
         <div>
           <span className="qf-eyebrow mono">CLIENT-SIDE NETWORK &amp; DEVICE CHECK</span>
@@ -330,8 +335,45 @@ export function NetworkTestView({ onNavigatePath }: NetworkTestViewProps) {
         </div>
       </div>
 
+      <div className="qf-mobile-seg no-print" role="tablist" aria-label="Network check sections">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mobilePane === 'network'}
+          className={`qf-mobile-seg-btn${mobilePane === 'network' ? ' active' : ''}`}
+          onClick={() => setMobilePane('network')}
+        >
+          <span>Network</span>
+          {hasLiveResults && (
+            <span
+              className={`qf-seg-dot is-${verdict === 'ready' ? 'good' : verdict === 'partly' ? 'warn' : verdict === 'not_ready' ? 'bad' : 'unknown'}`}
+              aria-hidden="true"
+            />
+          )}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mobilePane === 'speed'}
+          className={`qf-mobile-seg-btn${mobilePane === 'speed' ? ' active' : ''}`}
+          onClick={() => setMobilePane('speed')}
+        >
+          <span>Speed</span>
+          {benchLoading && !benchResult && <span className="spinner qf-seg-spin" aria-hidden="true" />}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mobilePane === 'info'}
+          className={`qf-mobile-seg-btn${mobilePane === 'info' ? ' active' : ''}`}
+          onClick={() => setMobilePane('info')}
+        >
+          <span>Privacy &amp; CLI</span>
+        </button>
+      </div>
+
       {/* 1. VERDICT HERO */}
-      <section className={`nettest-hero-card nettest-verdict-${verdict}`} aria-live="polite">
+      <section className={`nettest-hero-card nettest-verdict-${verdict}`} data-mobile-pane="network" aria-live="polite">
         <div className="nettest-hero-top">
           <div className="nettest-hero-left">
             <div className="nettest-hero-kicker">
@@ -440,7 +482,11 @@ export function NetworkTestView({ onNavigatePath }: NetworkTestViewProps) {
 
       {/* 2. TECHNICAL RAW TIMINGS & PROTOCOL TABLE (Technical mode, or when endpoints ran) */}
       {!isSimple && netResult && (
-        <section className="qf-table-card" aria-label="Raw network probe timings and protocols">
+        <section
+          className="qf-table-card"
+          data-mobile-pane="network"
+          aria-label="Raw network probe timings and protocols"
+        >
           <div className="qf-table-card-head">
             <h2 className="qf-table-card-title">Raw probe timings &amp; nextHopProtocol</h2>
             <span className="cell-muted mono" style={{ fontSize: 12 }}>
@@ -511,7 +557,11 @@ export function NetworkTestView({ onNavigatePath }: NetworkTestViewProps) {
       )}
 
       {/* 3. DEVICE SPEED TEST (ML-KEM-768 & ML-DSA-65 vs WebCrypto classical) */}
-      <section className="qf-table-card nettest-bench-card" aria-label="Post-quantum device speed benchmark">
+      <section
+        className="qf-table-card nettest-bench-card"
+        data-mobile-pane="speed"
+        aria-label="Post-quantum device speed benchmark"
+      >
         <div className="qf-table-card-head">
           <div>
             <h2 className="qf-table-card-title" style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
@@ -652,7 +702,7 @@ export function NetworkTestView({ onNavigatePath }: NetworkTestViewProps) {
       </section>
 
       {/* 4. COLLAPSIBLE "WHAT WE COLLECT" PRIVACY DISCLOSURE */}
-      <details className="qf-details-box">
+      <details className="qf-details-box" data-mobile-pane="info">
         <summary className="qf-details-summary">
           <ChevronRight size={14} strokeWidth={1.8} className="qf-details-caret" aria-hidden="true" />
           <ShieldCheck size={14} strokeWidth={1.8} style={{ color: 'var(--status-cnsa2-fg)' }} aria-hidden="true" />
@@ -713,7 +763,7 @@ export function NetworkTestView({ onNavigatePath }: NetworkTestViewProps) {
       </details>
 
       {/* 5. CLI & SIZE-LIMITS CROSS-LINKS */}
-      <section className="qf-compat-card no-print" aria-label="Related post-quantum tools">
+      <section className="qf-compat-card no-print" data-mobile-pane="info" aria-label="Related post-quantum tools">
         <div className="qf-compat-head">
           <div>
             <h2 className="qf-compat-title" style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
