@@ -45,6 +45,8 @@ export interface CliNetworkReport {
   tests: CliNettestItem[];
 }
 
+export const DEFAULT_CLI_NETTEST_HOST = 'https://quantafeed.com';
+
 const DEFAULT_TIMEOUT_MS = 6000;
 const FAST_FAIL_MS = 300;
 const TLS13_SUITES = [0x1302, 0x1301, 0x1303];
@@ -57,13 +59,28 @@ export function resolveCliNettestEndpoints(
     const trimmed = v?.trim();
     return trimmed && trimmed.length > 0 ? trimmed : undefined;
   };
-  return {
+  const resolved: CliNettestEndpoints = {
     pq_only: clean(flags.pq_only ?? env.QUANTAFEED_NETTEST_PQ_ONLY),
     control: clean(flags.control ?? env.QUANTAFEED_NETTEST_CONTROL),
     big_chain: clean(flags.big_chain ?? env.QUANTAFEED_NETTEST_BIG_CHAIN),
     h3: clean(flags.h3 ?? env.QUANTAFEED_NETTEST_H3),
     big_dns: clean(flags.big_dns ?? env.QUANTAFEED_NETTEST_BIG_DNS),
   };
+
+  // Zero-config default: when no flags or QUANTAFEED_NETTEST_* env vars are set,
+  // probe quantafeed.com directly with raw PQ-only and classical ClientHellos.
+  const anyExplicit = Boolean(
+    resolved.pq_only || resolved.control || resolved.big_chain || resolved.h3 || resolved.big_dns,
+  );
+  if (!anyExplicit) {
+    return {
+      ...resolved,
+      pq_only: DEFAULT_CLI_NETTEST_HOST,
+      control: DEFAULT_CLI_NETTEST_HOST,
+    };
+  }
+
+  return resolved;
 }
 
 function parseTargetHostPort(raw: string): { host: string; port: number; url: string } {

@@ -78,7 +78,9 @@ function verdictShortWord(verdict: NettestRunResult['verdict']): string {
   return 'Unknown';
 }
 
-function buildDevMockEndpoints(preset: 'ready' | 'partly' | 'not_ready'): NettestEndpointsConfig {
+type DevMockPreset = 'cf_ready' | 'ready' | 'partly' | 'not_ready';
+
+function buildDevMockEndpoints(preset: Exclude<DevMockPreset, 'cf_ready'>): NettestEndpointsConfig {
   if (preset === 'ready') {
     return {
       pq_only: '/nettest/mock/ok',
@@ -106,11 +108,13 @@ function buildDevMockEndpoints(preset: 'ready' | 'partly' | 'not_ready'): Nettes
   };
 }
 
-function readDevMockPreset(): 'ready' | 'partly' | 'not_ready' | null {
+function readDevMockPreset(): DevMockPreset | null {
   const isDev = Boolean((import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV);
   if (!isDev || typeof window === 'undefined') return null;
   const param = new URLSearchParams(window.location.search).get('mock')?.toLowerCase();
-  if (param === 'ready' || param === 'partly' || param === 'not_ready') return param;
+  if (param === 'cf_ready' || param === 'ready' || param === 'partly' || param === 'not_ready') {
+    return param;
+  }
   return null;
 }
 
@@ -123,7 +127,7 @@ export function NetworkTestView({ onNavigatePath }: NetworkTestViewProps) {
     [envEndpoints],
   );
 
-  const [devMockPreset, setDevMockPreset] = useState<'ready' | 'partly' | 'not_ready' | null>(() =>
+  const [devMockPreset, setDevMockPreset] = useState<DevMockPreset | null>(() =>
     readDevMockPreset(),
   );
   const [netLoading, setNetLoading] = useState(false);
@@ -138,14 +142,18 @@ export function NetworkTestView({ onNavigatePath }: NetworkTestViewProps) {
   const benchAbortRef = useRef<AbortController | null>(null);
 
   const activeEndpoints = useMemo<NettestEndpointsConfig>(() => {
-    if (devMockPreset && isDev) return buildDevMockEndpoints(devMockPreset);
+    if (devMockPreset && isDev) {
+      return devMockPreset === 'cf_ready' ? {} : buildDevMockEndpoints(devMockPreset);
+    }
     return envEndpoints;
   }, [devMockPreset, envEndpoints, isDev]);
 
-  const anyEndpointsActive = useMemo(
-    () => NETTEST_ORDER.some((id) => Boolean(activeEndpoints[id])),
-    [activeEndpoints],
-  );
+  const activeCloudflareTraceUrl = useMemo<string | undefined>(() => {
+    if (devMockPreset === 'cf_ready' && isDev) {
+      return '/nettest/mock/cf-trace?kex=X25519MLKEM768&http=http/3';
+    }
+    return undefined;
+  }, [devMockPreset, isDev]);
 
   const browserPreview = useMemo(
     () =>
@@ -155,11 +163,18 @@ export function NetworkTestView({ onNavigatePath }: NetworkTestViewProps) {
   const devicePreview = useMemo(() => classifyDeviceClass(), []);
 
   const executeNetworkTest = useCallback(
-    async (endpointsToUse: NettestEndpointsConfig, isMockRun: boolean) => {
+    async (
+      endpointsToUse: NettestEndpointsConfig,
+      isMockRun: boolean,
+      traceUrlOverride?: string,
+    ) => {
       setNetLoading(true);
       setSubmittedState('idle');
       try {
-        const res = await runNetworkTests({ endpoints: endpointsToUse });
+        const res = await runNetworkTests({
+          endpoints: endpointsToUse,
+          ...(traceUrlOverride !== undefined ? { cloudflareTraceUrl: traceUrlOverride } : {}),
+        });
         setNetResult(res);
         if (isMockRun) {
           setSubmittedState('skipped_mock');
@@ -199,8 +214,8 @@ export function NetworkTestView({ onNavigatePath }: NetworkTestViewProps) {
   }, []);
 
   useEffect(() => {
-    void executeNetworkTest(activeEndpoints, Boolean(devMockPreset));
-  }, [activeEndpoints, devMockPreset, executeNetworkTest]);
+    void executeNetworkTest(activeEndpoints, Boolean(devMockPreset), activeCloudflareTraceUrl);
+  }, [activeEndpoints, activeCloudflareTraceUrl, devMockPreset, executeNetworkTest]);
 
   useEffect(() => {
     void executeDeviceBench();
@@ -208,6 +223,9 @@ export function NetworkTestView({ onNavigatePath }: NetworkTestViewProps) {
       benchAbortRef.current?.abort();
     };
   }, [executeDeviceBench]);
+
+  const hasLiveResults = Boolean(netResult?.anyConfigured);
+  const isCloudflareMode = netResult?.mode === 'cloudflare_trace';
 
   const tileSegments = useMemo<StripSegment[]>(() => {
     if (!netResult) {
@@ -218,7 +236,11 @@ export function NetworkTestView({ onNavigatePath }: NetworkTestViewProps) {
         tone: netLoading ? 'pending' : 'unknown',
       }));
     }
-    return netResult.tests.map((t) => ({
+    const visibleTests =
+      netResult.mode === 'cloudflare_trace'
+        ? netResult.tests.filter((t) => t.outcome !== 'not_configured')
+        : netResult.tests;
+    return visibleTests.map((t) => ({
       key: t.id,
       short: isSimple ? t.simpleLabel : t.label,
       title: `${t.label}: ${outcomeLabel(t.outcome, isSimple)} — ${t.detail}`,
@@ -261,14 +283,20 @@ export function NetworkTestView({ onNavigatePath }: NetworkTestViewProps) {
           <p className="page-sub">
             {isSimple
               ? 'Check whether your Wi-Fi, VPN, firewall, browser, and device handle post-quantum encryption cleanly.'
-              : 'Measure real-world browser and network compatibility with RFC 10024 X25519MLKEM768, ~16 KB cert flights, HTTP/3 (QUIC), >1,232 B DNSSEC, and local ML-KEM / ML-DSA speed.'}
+              : 'Measure real-world browser and network compatibility with RFC 10024 X25519MLKEM768, HTTP/3 (QUIC), optional custom cert/DNS probes, and local ML-KEM / ML-DSA speed.'}
           </p>
         </div>
         <div className="page-header-actions no-print">
           <button
             type="button"
             className="qf-pill-btn"
-            onClick={() => void executeNetworkTest(activeEndpoints, Boolean(devMockPreset))}
+            onClick={() =>
+              void executeNetworkTest(
+                activeEndpoints,
+                Boolean(devMockPreset),
+                activeCloudflareTraceUrl,
+              )
+            }
             disabled={netLoading}
           >
             <RefreshCw size={13} strokeWidth={1.8} className={netLoading ? 'spin' : undefined} />
@@ -296,40 +324,46 @@ export function NetworkTestView({ onNavigatePath }: NetworkTestViewProps) {
               <span className={`qf-status-pill ${verdictPillClass(verdict)}`}>
                 {netLoading
                   ? 'Testing…'
-                  : !anyEndpointsActive
+                  : !hasLiveResults
                     ? 'Test servers not configured'
                     : verdictShortWord(verdict)}
               </span>
             </div>
             <h2 className="nettest-hero-title">
               {netLoading
-                ? 'Probing post-quantum endpoints from your browser…'
-                : !anyEndpointsActive
+                ? 'Checking your live post-quantum connection…'
+                : !hasLiveResults
                   ? 'Test servers not configured in this environment'
                   : netResult?.verdictHeadline ?? 'Ready to test'}
             </h2>
             <p className="nettest-hero-sub">
               {netLoading
-                ? 'Comparing hybrid X25519MLKEM768 against a classical TLS control, large certificate flight, HTTP/3, and DNSSEC.'
-                : !anyEndpointsActive
+                ? 'Checking negotiated TLS 1.3 key exchange (X25519MLKEM768) and HTTP/3 (QUIC) from your browser.'
+                : !hasLiveResults
                   ? isSimple
-                    ? 'This server does not have live network probe endpoints set up yet. Your browser check and local device speed test below still run 100% locally.'
-                    : 'Set VITE_NETTEST_PQ_ONLY, VITE_NETTEST_CONTROL, VITE_NETTEST_BIG_CHAIN, VITE_NETTEST_H3, and VITE_NETTEST_BIG_DNS (see infra/nettest/README.md) to enable live network probing. Your browser check and device speed test below run locally.'
+                    ? 'Live network probes activate automatically behind Cloudflare (or with custom probe servers). Your browser check and local device speed test below still run 100% locally.'
+                    : 'Serve behind Cloudflare (auto-reads /cdn-cgi/trace for live kex & http/3) or set VITE_NETTEST_* endpoints (see infra/nettest/README.md). Your browser check and device speed test below run locally.'
                   : netResult?.verdictSummary}
             </p>
           </div>
 
           <div className="nettest-browser-chip">
-            <div className="nettest-browser-chip-label">YOUR BROWSER</div>
+            <div className="nettest-browser-chip-label">
+              {isCloudflareMode && netResult?.cloudflareTrace?.kex ? 'LIVE TLS & BROWSER' : 'YOUR BROWSER'}
+            </div>
             <div className="nettest-browser-chip-val mono">
-              {browserPreview.family} {browserPreview.major || '?'}
+              {isCloudflareMode && netResult?.cloudflareTrace?.kex
+                ? netResult.cloudflareTrace.kex
+                : `${browserPreview.family} ${browserPreview.major || '?'}`}
             </div>
             <div className="nettest-browser-chip-note">
-              {browserPreview.supportsMlkem === true
-                ? 'X25519MLKEM768 on by default'
-                : browserPreview.supportsMlkem === false
-                  ? `Needs ${browserPreview.minSupportedMajor}+ for ML-KEM`
-                  : 'Inferred via live probe'}
+              {isCloudflareMode && netResult?.cloudflareTrace
+                ? `${browserPreview.family} ${browserPreview.major || '?'} · ${netResult.cloudflareTrace.tls ?? 'TLS'} · ${netResult.cloudflareTrace.http ?? 'https'}`
+                : browserPreview.supportsMlkem === true
+                  ? 'X25519MLKEM768 on by default'
+                  : browserPreview.supportsMlkem === false
+                    ? `Needs ${browserPreview.minSupportedMajor}+ for ML-KEM`
+                    : 'Inferred via live probe'}
             </div>
           </div>
         </div>
@@ -340,14 +374,20 @@ export function NetworkTestView({ onNavigatePath }: NetworkTestViewProps) {
             <span className="mono" style={{ fontSize: 11.5, color: 'var(--ink-muted)' }}>
               Local dev mock (`/nettest/mock/*`):
             </span>
-            {(['ready', 'partly', 'not_ready'] as const).map((preset) => (
+            {(['cf_ready', 'ready', 'partly', 'not_ready'] as const).map((preset) => (
               <button
                 key={preset}
                 type="button"
                 className={`qf-pill-btn sm${devMockPreset === preset ? ' strong' : ''}`}
                 onClick={() => setDevMockPreset(preset)}
               >
-                {preset === 'ready' ? 'Simulate Ready' : preset === 'partly' ? 'Simulate Partly' : 'Simulate Not ready'}
+                {preset === 'cf_ready'
+                  ? 'Simulate CF Edge'
+                  : preset === 'ready'
+                    ? 'Simulate Ready'
+                    : preset === 'partly'
+                      ? 'Simulate Partly'
+                      : 'Simulate Not ready'}
               </button>
             ))}
             {devMockPreset && (
@@ -368,11 +408,15 @@ export function NetworkTestView({ onNavigatePath }: NetworkTestViewProps) {
             segments={tileSegments}
             label="Post-quantum network test checks"
             caption={
-              anyEndpointsActive
+              isCloudflareMode
                 ? isSimple
-                  ? 'Each check tests one way post-quantum encryption can break on a real network'
-                  : 'Endpoint probes (closed lock = passed, open lock = failed/dropped, ? = unconfigured)'
-                : 'Live network probes waiting for VITE_NETTEST_* endpoint configuration'
+                  ? 'Measured live over your connection to Cloudflare (post-quantum TLS + HTTP/3)'
+                  : 'Live Cloudflare /cdn-cgi/trace inspection (kex + http + tls; optional big-chain & big-dns probes require custom VPS)'
+                : hasLiveResults
+                  ? isSimple
+                    ? 'Each check tests one way post-quantum encryption can break on a real network'
+                    : 'Endpoint probes (closed lock = passed, open lock = failed/dropped, ? = unconfigured)'
+                  : 'Live network probes activate automatically behind Cloudflare or with VITE_NETTEST_* endpoints'
             }
           />
         </div>
@@ -384,7 +428,9 @@ export function NetworkTestView({ onNavigatePath }: NetworkTestViewProps) {
           <div className="qf-table-card-head">
             <h2 className="qf-table-card-title">Raw probe timings &amp; nextHopProtocol</h2>
             <span className="cell-muted mono" style={{ fontSize: 12 }}>
-              {netResult.browser.note}
+              {netResult.cloudflareTrace
+                ? `Cloudflare edge trace: kex=${netResult.cloudflareTrace.kex} · ${netResult.cloudflareTrace.tls ?? 'TLS'} · ${netResult.cloudflareTrace.http ?? '?'}`
+                : netResult.browser.note}
             </span>
           </div>
           <div className="table-scroll">
@@ -395,7 +441,7 @@ export function NetworkTestView({ onNavigatePath }: NetworkTestViewProps) {
                   <th>Outcome</th>
                   <th>TLS handshake</th>
                   <th>Total</th>
-                  <th>Protocol</th>
+                  <th>Protocol / KEX</th>
                   <th>Detail</th>
                 </tr>
               </thead>
@@ -424,7 +470,11 @@ export function NetworkTestView({ onNavigatePath }: NetworkTestViewProps) {
                         {t.totalMs !== null ? `${t.totalMs.toFixed(1)} ms` : '—'}
                       </td>
                       <td className="mono" style={{ whiteSpace: 'nowrap' }}>
-                        {t.nextHopProtocol ? (
+                        {t.id === 'pq_only' && t.negotiatedKex ? (
+                          <span className={t.outcome === 'ok' ? 'is-good-ink' : undefined}>
+                            {t.negotiatedKex}
+                          </span>
+                        ) : t.nextHopProtocol ? (
                           <span className={t.id === 'h3' && t.quicConfirmed ? 'is-good-ink' : undefined}>
                             {t.nextHopProtocol}
                           </span>
@@ -600,7 +650,8 @@ export function NetworkTestView({ onNavigatePath }: NetworkTestViewProps) {
         </summary>
         <div className="qf-details-body nettest-privacy-body">
           <p>
-            When live test endpoints are configured and your browser does not send{' '}
+            When live checks run (via same-origin Cloudflare <code>/cdn-cgi/trace</code> or custom
+            probe endpoints) and your browser does not send{' '}
             <code>Global Privacy Control (GPC)</code> or <code>Do Not Track (DNT)</code>, this page
             posts a single anonymous counter increment to <code>POST /api/nettest</code> containing
             ONLY:
@@ -623,7 +674,10 @@ export function NetworkTestView({ onNavigatePath }: NetworkTestViewProps) {
           </ul>
           <p>
             <strong>Never stored:</strong> IP addresses, cookies, device IDs, raw User-Agent
-            strings, exact timestamps, or device CPU/RAM specs. Public summaries (
+            strings, exact timestamps, or device CPU/RAM specs. When reading{' '}
+            <code>/cdn-cgi/trace</code>, your browser extracts only <code>kex</code>,{' '}
+            <code>http</code>, and <code>tls</code> and discards <code>ip</code>,{' '}
+            <code>uag</code>, and <code>ts</code> immediately in memory. Public summaries (
             <code>GET /api/nettest/summary</code>) suppress every bucket with fewer than{' '}
             <strong>20 observations (k ≥ 20)</strong>.
           </p>

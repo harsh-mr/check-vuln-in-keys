@@ -5,7 +5,10 @@ import {
   computeNetworkVerdict,
   detectBrowserMlkemSupport,
   extractResourceTiming,
+  formatNetworkShareText,
   isPrivacyOptOutEnabled,
+  isStandardizedMlkemKex,
+  parseCloudflareTrace,
   runNetworkTests,
   submitAnonymousNettest,
   type NettestResourceTimingSample,
@@ -313,5 +316,135 @@ describe('Network probe classification, Resource Timing, verdict & GPC/DNT', () 
     expect(median([9, 1, 5])).toBe(5);
     expect(median([10, 2, 4, 8])).toBe(6);
     expect(median([])).toBeNull();
+  });
+});
+
+describe('Zero-VPS Cloudflare /cdn-cgi/trace auto-detection (strictly zero-PII)', () => {
+  const sampleTrace = [
+    'fl=735f78',
+    'h=www.quantafeed.com',
+    'ip=203.0.113.42',
+    'ts=1796544327.000',
+    'visit_scheme=https',
+    'uag=Mozilla/5.0 SecretAgent',
+    'colo=ORD',
+    'http=http/3',
+    'loc=US',
+    'tls=TLSv1.3',
+    'kex=X25519MLKEM768',
+  ].join('\n');
+
+  it('extracts ONLY kex, http, and tls (strictly discards ip, uag, ts, loc, colo) and rejects HTML fallbacks', () => {
+    const parsed = parseCloudflareTrace(sampleTrace);
+    expect(parsed).toEqual({
+      kex: 'X25519MLKEM768',
+      http: 'http/3',
+      tls: 'TLSv1.3',
+    });
+    expect(Object.keys(parsed!).sort()).toEqual(['http', 'kex', 'tls']);
+    expect(JSON.stringify(parsed)).not.toContain('203.0.113.42');
+    expect(JSON.stringify(parsed)).not.toContain('SecretAgent');
+
+    expect(isStandardizedMlkemKex('X25519MLKEM768')).toBe(true);
+    expect(isStandardizedMlkemKex('SecP256r1MLKEM768')).toBe(true);
+    expect(isStandardizedMlkemKex('X25519')).toBe(false);
+    expect(isStandardizedMlkemKex('X25519Kyber768Draft00')).toBe(false);
+
+    // SPA HTML fallback or JSON response must never be mistaken for a Cloudflare trace
+    expect(parseCloudflareTrace('<!doctype html><html><body>SPA</body></html>')).toBeNull();
+    expect(parseCloudflareTrace('{"ok":true}')).toBeNull();
+    expect(parseCloudflareTrace('plain text without trace keys')).toBeNull();
+  });
+
+  it('auto-detects Ready, Partly, Not ready (downgrade), Unsupported browser, and SPA fallback cleanly', async () => {
+    const modernUa =
+      'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36';
+    const oldUa =
+      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Safari/605.1.15';
+
+    // 1. Live X25519MLKEM768 + HTTP/3 -> Ready
+    const readyCf = await runNetworkTests({
+      userAgent: modernUa,
+      endpoints: {},
+      fetchImpl: (async () =>
+        new Response(sampleTrace, {
+          status: 200,
+          headers: { 'content-type': 'text/plain; charset=utf-8' },
+        })) as typeof fetch,
+      lookupResourceTiming: () => null,
+    });
+    expect(readyCf.mode).toBe('cloudflare_trace');
+    expect(readyCf.anyConfigured).toBe(true);
+    expect(readyCf.verdict).toBe('ready');
+    expect(readyCf.tests.find((t) => t.id === 'pq_only')?.outcome).toBe('ok');
+    expect(readyCf.tests.find((t) => t.id === 'pq_only')?.negotiatedKex).toBe('X25519MLKEM768');
+    expect(readyCf.tests.find((t) => t.id === 'h3')?.quicConfirmed).toBe(true);
+    expect(readyCf.tests.find((t) => t.id === 'big_chain')?.outcome).toBe('not_configured');
+    const shareText = formatNetworkShareText(readyCf);
+    expect(shareText).toContain('X25519MLKEM768');
+    expect(shareText).not.toContain('203.0.113.42');
+
+    // 2. Live X25519MLKEM768 + HTTP/2 -> Partly (PQ TLS ready, H3 not confirmed yet)
+    const h2Trace = sampleTrace.replace('http=http/3', 'http=http/2');
+    const partlyCf = await runNetworkTests({
+      userAgent: modernUa,
+      endpoints: {},
+      fetchImpl: (async () =>
+        new Response(h2Trace, {
+          status: 200,
+          headers: { 'content-type': 'text/plain' },
+        })) as typeof fetch,
+      lookupResourceTiming: () => null,
+    });
+    expect(partlyCf.mode).toBe('cloudflare_trace');
+    expect(partlyCf.verdict).toBe('partly');
+    expect(partlyCf.tests.find((t) => t.id === 'h3')?.quicConfirmed).toBe(false);
+
+    // 3. Modern browser downgraded to classical X25519 (proxy/firewall) -> Not ready
+    const downgradedTrace = sampleTrace.replace('kex=X25519MLKEM768', 'kex=X25519');
+    const notReadyCf = await runNetworkTests({
+      userAgent: modernUa,
+      endpoints: {},
+      fetchImpl: (async () =>
+        new Response(downgradedTrace, {
+          status: 200,
+          headers: { 'content-type': 'text/plain' },
+        })) as typeof fetch,
+      lookupResourceTiming: () => null,
+    });
+    expect(notReadyCf.mode).toBe('cloudflare_trace');
+    expect(notReadyCf.verdict).toBe('not_ready');
+    expect(notReadyCf.tests.find((t) => t.id === 'pq_only')?.outcome).toBe('failed_fast');
+    expect(notReadyCf.verdictSummary).toContain('X25519');
+
+    // 4. Old Safari 18 negotiating classical X25519 -> unsupported / Browser needs update
+    const oldBrowserCf = await runNetworkTests({
+      userAgent: oldUa,
+      endpoints: {},
+      fetchImpl: (async () =>
+        new Response(downgradedTrace, {
+          status: 200,
+          headers: { 'content-type': 'text/plain' },
+        })) as typeof fetch,
+      lookupResourceTiming: () => null,
+    });
+    expect(oldBrowserCf.mode).toBe('cloudflare_trace');
+    expect(oldBrowserCf.verdict).toBe('unknown');
+    expect(oldBrowserCf.tests.find((t) => t.id === 'pq_only')?.outcome).toBe('unsupported');
+
+    // 5. HTML SPA fallback (localhost / non-Cloudflare) -> cleanly unconfigured
+    const spaFallback = await runNetworkTests({
+      userAgent: modernUa,
+      endpoints: {},
+      fetchImpl: (async () =>
+        new Response('<!doctype html><html><body>QuantaFeed</body></html>', {
+          status: 200,
+          headers: { 'content-type': 'text/html; charset=utf-8' },
+        })) as typeof fetch,
+      lookupResourceTiming: () => null,
+    });
+    expect(spaFallback.mode).toBe('unconfigured');
+    expect(spaFallback.anyConfigured).toBe(false);
+    expect(spaFallback.verdict).toBe('unknown');
   });
 });

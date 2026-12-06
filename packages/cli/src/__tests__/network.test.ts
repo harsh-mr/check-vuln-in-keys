@@ -2,7 +2,11 @@ import { describe, expect, it } from 'vitest';
 import type { LocalAndRepoAudit } from '@quantafeed/core';
 import { DEFAULT_NETWORK_SUBMIT_SERVER_URL, parseCliArgs } from '../args.js';
 import { runCli, startLocalUiServer } from '../index.js';
-import { deriveCliNetworkVerdict, resolveCliNettestEndpoints } from '../network-cmd.js';
+import {
+  DEFAULT_CLI_NETTEST_HOST,
+  deriveCliNetworkVerdict,
+  resolveCliNettestEndpoints,
+} from '../network-cmd.js';
 
 function createCaptureIo(fetchImpl?: typeof fetch) {
   const stdout: string[] = [];
@@ -19,12 +23,28 @@ function createCaptureIo(fetchImpl?: typeof fetch) {
 }
 
 describe('CLI `quantafeed network` command & local-ui-server consistency', () => {
-  it('parses network flags cleanly and keeps --submit OFF by default', () => {
+  it('parses network flags cleanly, defaults to quantafeed.com when unconfigured, and keeps --submit OFF by default', () => {
     const def = parseCliArgs(['network']);
     expect(def.command).toBe('network');
     expect(def.submit).toBe(false);
     expect(def.serverExplicit).toBe(false);
     expect(def.errors).toEqual([]);
+
+    // Zero-config default when neither flags nor QUANTAFEED_NETTEST_* env vars are set
+    const zeroConfig = resolveCliNettestEndpoints({}, {});
+    expect(zeroConfig).toEqual({
+      pq_only: DEFAULT_CLI_NETTEST_HOST,
+      control: DEFAULT_CLI_NETTEST_HOST,
+      big_chain: undefined,
+      h3: undefined,
+      big_dns: undefined,
+    });
+
+    // Passing any explicit endpoint preserves only explicit endpoints (no surprise defaults)
+    const explicitOnly = resolveCliNettestEndpoints({ big_chain: 'https://big.example.com' }, {});
+    expect(explicitOnly.big_chain).toBe('https://big.example.com');
+    expect(explicitOnly.pq_only).toBeUndefined();
+    expect(explicitOnly.control).toBeUndefined();
 
     const full = parseCliArgs([
       'network',

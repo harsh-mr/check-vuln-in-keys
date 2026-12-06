@@ -12,6 +12,36 @@ function nettestMockDevPlugin(): Plugin {
       server.middlewares.use((req, res, next) => {
         const rawUrl = req.url ?? '';
         const [pathname = '', query = ''] = rawUrl.split('?');
+
+        if (/^\/nettest\/mock\/cf-trace\/?$/i.test(pathname)) {
+          const params = new URLSearchParams(query);
+          const kex = params.get('kex') ?? 'X25519MLKEM768';
+          const http = params.get('http') ?? 'http/3';
+          const tls = params.get('tls') ?? 'TLSv1.3';
+          res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+          res.setHeader('Timing-Allow-Origin', '*');
+          res.setHeader('Access-Control-Allow-Origin', '*');
+          res.setHeader('Cache-Control', 'no-store');
+          res.statusCode = 200;
+          res.end(
+            [
+              'fl=dev-mock',
+              'h=quantafeed.com',
+              'ip=203.0.113.1',
+              'ts=1796544327.000',
+              'visit_scheme=https',
+              'uag=dev-mock',
+              'colo=DEV',
+              `http=${http}`,
+              'loc=ZZ',
+              `tls=${tls}`,
+              `kex=${kex}`,
+              '',
+            ].join('\n'),
+          );
+          return;
+        }
+
         const match = /^\/nettest\/mock\/(ok|fail|timeout)(?:\/probe\.json)?\/?$/i.exec(pathname);
         if (!match) {
           next();

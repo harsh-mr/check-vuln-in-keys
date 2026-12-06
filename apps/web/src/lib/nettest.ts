@@ -22,6 +22,14 @@ export type NettestOutcome =
 
 export type NetworkVerdict = 'ready' | 'partly' | 'not_ready' | 'unknown';
 
+export type NettestMode = 'endpoints' | 'cloudflare_trace' | 'unconfigured';
+
+export interface CloudflareTraceInfo {
+  kex: string;
+  http: string | null;
+  tls: string | null;
+}
+
 export type NettestBrowserFamily =
   | 'chrome'
   | 'edge'
@@ -66,19 +74,25 @@ export interface NettestSingleResult {
   handshakeMs: number | null;
   totalMs: number | null;
   nextHopProtocol: string | null;
-  /** For `h3`, true when `nextHopProtocol` confirms HTTP/3 (QUIC). */
+  /** For `h3`, true when `nextHopProtocol` or edge trace confirms HTTP/3 (QUIC). */
   quicConfirmed?: boolean;
+  /** Live negotiated TLS key-exchange group (e.g. `X25519MLKEM768`) when confirmed via Cloudflare edge trace. */
+  negotiatedKex?: string | null;
+  /** Live negotiated TLS version (e.g. `TLSv1.3`) when confirmed via Cloudflare edge trace. */
+  negotiatedTls?: string | null;
   httpStatus?: number | null;
   detail: string;
 }
 
 export interface NettestRunResult {
   ranAt: string;
+  mode: NettestMode;
   browser: BrowserMlkemSupport;
   verdict: NetworkVerdict;
   verdictHeadline: string;
   verdictSummary: string;
   anyConfigured: boolean;
+  cloudflareTrace?: CloudflareTraceInfo | null;
   tests: NettestSingleResult[];
   privacyOptOut: boolean;
 }
@@ -407,6 +421,69 @@ export function classifyProbeAttempt(params: {
   return params.elapsedMs < FAST_FAILURE_THRESHOLD_MS ? 'failed_fast' : 'timed_out';
 }
 
+export const DEFAULT_CLOUDFLARE_TRACE_URL = '/cdn-cgi/trace';
+
+/**
+ * Parses a Cloudflare `/cdn-cgi/trace` plain-text response strictly for non-PII
+ * transport fields (`kex`, `http`, `tls`).
+ *
+ * Hard zero-PII rule: `ip`, `uag`, `ts`, `loc`, `colo`, `fl`, `h`, etc. are
+ * NEVER extracted, stored, or returned. Also rejects HTML SPA fallbacks.
+ */
+export function parseCloudflareTrace(body: string): CloudflareTraceInfo | null {
+  if (!body || body.length > 8192) return null;
+  const trimmedStart = body.trimStart();
+  if (trimmedStart.startsWith('<') || trimmedStart.startsWith('{')) return null;
+
+  let kex: string | null = null;
+  let http: string | null = null;
+  let tls: string | null = null;
+
+  for (const rawLine of body.split(/\r?\n/)) {
+    const eq = rawLine.indexOf('=');
+    if (eq <= 0) continue;
+    const key = rawLine.slice(0, eq).trim().toLowerCase();
+    const val = rawLine.slice(eq + 1).trim();
+    if (!val) continue;
+
+    if (key === 'kex') {
+      if (/^[A-Za-z0-9_.-]{2,64}$/.test(val)) kex = val;
+    } else if (key === 'http') {
+      if (/^(?:http\/\d(?:\.\d)?|h[23][A-Za-z0-9_-]*)$/i.test(val)) http = val.toLowerCase();
+    } else if (key === 'tls') {
+      if (/^TLSv1(?:\.[0-3])?$/i.test(val)) tls = val;
+    }
+  }
+
+  // Require both a valid key-exchange token and either TLS or HTTP protocol line
+  // so arbitrary plain-text pages or error responses are never misread as traces.
+  if (!kex || (!tls && !http)) return null;
+  return { kex, http, tls };
+}
+
+/**
+ * Returns true when a Cloudflare `kex=` value confirms standardized FIPS 203 ML-KEM
+ * (e.g. `X25519MLKEM768`, `SecP256r1MLKEM768`). Returns false for classical groups
+ * (`X25519`, `P-256`) and pre-standard Kyber drafts (`X25519Kyber768Draft00`).
+ */
+export function isStandardizedMlkemKex(kex: string | null | undefined): boolean {
+  if (!kex) return false;
+  return /mlkem/i.test(kex);
+}
+
+/**
+ * Normalizes Cloudflare trace `http=` strings (`http/3`, `http/2`, `http/1.1`)
+ * into standard ALPN `nextHopProtocol` tokens (`h3`, `h2`, `http/1.1`).
+ */
+export function normalizeTraceHttpProtocol(http: string | null | undefined): string | null {
+  if (!http) return null;
+  const lower = http.trim().toLowerCase();
+  if (lower === 'http/3' || lower.startsWith('h3')) return 'h3';
+  if (lower === 'http/2' || lower === 'h2') return 'h2';
+  if (lower === 'http/1.1' || lower === 'http/1.0') return lower;
+  return lower.length > 0 ? lower : null;
+}
+
 /**
  * Derives the overall network readiness verdict (`ready`, `partly`, `not_ready`, `unknown`)
  * primarily by comparing `pq_only` against `control`, plus secondary checks (`big_chain`, `h3`, `big_dns`).
@@ -425,11 +502,11 @@ export function computeNetworkVerdict(
       verdict: 'unknown',
       headline: 'Test servers not configured',
       summary:
-        'Configure VITE_NETTEST_* probe endpoints to test live post-quantum TLS, cert flights, HTTP/3, and DNSSEC from this browser.',
+        'Serve behind Cloudflare (auto-uses /cdn-cgi/trace) or set VITE_NETTEST_* endpoints to test live post-quantum TLS and HTTP/3 from this browser.',
     };
   }
 
-  if (pq?.outcome === 'unsupported' || browser.supportsMlkem === false) {
+  if (pq?.outcome === 'unsupported' || (pq?.outcome !== 'ok' && browser.supportsMlkem === false)) {
     return {
       verdict: 'unknown',
       headline: 'Browser needs an update first',
@@ -449,6 +526,13 @@ export function computeNetworkVerdict(
   }
 
   if (pq.outcome === 'failed_fast' || pq.outcome === 'timed_out') {
+    if (pq.negotiatedKex && control?.outcome === 'ok') {
+      return {
+        verdict: 'not_ready',
+        headline: 'Your network handles post-quantum: Not ready',
+        summary: `HTTPS connected over classical ${pq.negotiatedKex} instead of X25519MLKEM768 — a corporate proxy, antivirus HTTPS scanner, or firewall likely downgraded post-quantum key exchange.`,
+      };
+    }
     if (control?.outcome === 'ok') {
       const reason =
         pq.outcome === 'timed_out'
@@ -493,10 +577,19 @@ export function computeNetworkVerdict(
   }
 
   if (secondaryIssues.length > 0) {
+    const pqLabel = pq.negotiatedKex ? `Confirmed live ${pq.negotiatedKex} TLS` : 'Hybrid X25519MLKEM768 TLS works';
     return {
       verdict: 'partly',
       headline: 'Your network handles post-quantum: Partly',
-      summary: `Hybrid X25519MLKEM768 TLS works, but secondary checks hit snags: ${secondaryIssues.join('; ')}.`,
+      summary: `${pqLabel}, but secondary checks hit snags: ${secondaryIssues.join('; ')}.`,
+    };
+  }
+
+  if (pq.negotiatedKex) {
+    return {
+      verdict: 'ready',
+      headline: 'Your network handles post-quantum: Ready',
+      summary: `Confirmed live ${pq.negotiatedKex}${pq.negotiatedTls ? ` (${pq.negotiatedTls})` : ''} key exchange${h3?.quicConfirmed ? ' and HTTP/3 (QUIC)' : ''} on your connection.`,
     };
   }
 
@@ -527,6 +620,11 @@ export function isPrivacyOptOutEnabled(
 
 export interface RunNetworkTestsOptions {
   endpoints?: NettestEndpointsConfig;
+  /**
+   * Same-origin Cloudflare trace URL to auto-probe when no `VITE_NETTEST_*` endpoints
+   * are configured (defaults to `'/cdn-cgi/trace'`). Pass `null` to disable auto-trace.
+   */
+  cloudflareTraceUrl?: string | null;
   timeoutMs?: number;
   userAgent?: string;
   isBrave?: boolean;
@@ -577,15 +675,157 @@ function describeSingleOutcome(
   return `Timed out / dropped after ${totalMs !== null ? `${Math.round(totalMs)} ms` : 'timeout'}.`;
 }
 
+async function probeCloudflareEdgeTrace(params: {
+  traceBaseUrl: string;
+  timeoutMs: number;
+  fetchFn: typeof fetch;
+  nowFn: () => number;
+  lookupTiming: (url: string) => NettestResourceTimingSample | null;
+  browser: BrowserMlkemSupport;
+}): Promise<{ trace: CloudflareTraceInfo; tests: NettestSingleResult[] } | null> {
+  const { traceBaseUrl, timeoutMs, fetchFn, nowFn, lookupTiming, browser } = params;
+  const sep = traceBaseUrl.includes('?') ? '&' : '?';
+  const url = `${traceBaseUrl}${sep}t=${Date.now() + Math.floor(Math.random() * 1000)}`;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const t0 = nowFn();
+
+  let trace: CloudflareTraceInfo | null = null;
+  let httpStatus: number | null = null;
+  try {
+    const res = await fetchFn(url, {
+      method: 'GET',
+      cache: 'no-store',
+      credentials: 'omit',
+      signal: controller.signal,
+    });
+    httpStatus = res.status;
+    if (!res.ok) return null;
+    const contentType = res.headers?.get?.('content-type')?.toLowerCase() ?? '';
+    if (contentType.includes('text/html') || contentType.includes('application/json')) {
+      return null;
+    }
+    const text = await res.text();
+    trace = parseCloudflareTrace(text);
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+
+  if (!trace) return null;
+
+  const elapsedMs = Math.max(0, Math.round((nowFn() - t0) * 10) / 10);
+  const timing = extractResourceTiming(lookupTiming(url));
+  const totalMs = timing.totalMs ?? elapsedMs;
+  const proto = normalizeTraceHttpProtocol(trace.http) ?? timing.nextHopProtocol;
+  const quicConfirmed = Boolean(proto && proto.startsWith('h3'));
+  const pqConfirmed = isStandardizedMlkemKex(trace.kex);
+
+  const pqOutcome: NettestOutcome = pqConfirmed
+    ? 'ok'
+    : browser.supportsMlkem === false
+      ? 'unsupported'
+      : 'failed_fast';
+
+  const pqDetail = pqConfirmed
+    ? `Confirmed live ${trace.kex} key exchange via Cloudflare edge (${trace.tls ?? 'TLS 1.3'}${proto ? `, ${proto}` : ''}, ${Math.round(totalMs)} ms).`
+    : pqOutcome === 'unsupported'
+      ? `${browser.note} Live connection negotiated classical ${trace.kex}.`
+      : `Negotiated ${trace.kex} instead of X25519MLKEM768 (${trace.tls ?? 'TLS'}) — a corporate proxy, antivirus HTTPS scanner, or firewall likely downgraded post-quantum key exchange.`;
+
+  const h3Detail = quicConfirmed
+    ? `Confirmed HTTP/3 (QUIC over UDP/443) via Cloudflare edge in ${Math.round(totalMs)} ms.`
+    : proto
+      ? `Connected over ${proto} instead of HTTP/3 — UDP/443 QUIC may be blocked or still warming up (re-run after Alt-Svc caches).`
+      : `Connected in ${Math.round(totalMs)} ms (protocol not reported).`;
+
+  const tests: NettestSingleResult[] = [
+    {
+      id: 'pq_only',
+      label: NETTEST_METADATA.pq_only.label,
+      simpleLabel: NETTEST_METADATA.pq_only.simpleLabel,
+      endpointUrl: traceBaseUrl,
+      outcome: pqOutcome,
+      handshakeMs: timing.handshakeMs,
+      totalMs,
+      nextHopProtocol: proto,
+      negotiatedKex: trace.kex,
+      negotiatedTls: trace.tls,
+      httpStatus,
+      detail: pqDetail,
+    },
+    {
+      id: 'control',
+      label: NETTEST_METADATA.control.label,
+      simpleLabel: NETTEST_METADATA.control.simpleLabel,
+      endpointUrl: traceBaseUrl,
+      outcome: 'ok',
+      handshakeMs: timing.handshakeMs,
+      totalMs,
+      nextHopProtocol: proto,
+      negotiatedKex: trace.kex,
+      negotiatedTls: trace.tls,
+      httpStatus,
+      detail: `HTTPS baseline reached via Cloudflare edge (${trace.tls ?? 'TLS'}, ${trace.kex}, ${Math.round(totalMs)} ms).`,
+    },
+    {
+      id: 'big_chain',
+      label: NETTEST_METADATA.big_chain.label,
+      simpleLabel: NETTEST_METADATA.big_chain.simpleLabel,
+      endpointUrl: null,
+      outcome: 'not_configured',
+      handshakeMs: null,
+      totalMs: null,
+      nextHopProtocol: null,
+      httpStatus: null,
+      detail: 'Optional custom VPS probe (not required for live Cloudflare edge PQ & HTTP/3 check).',
+    },
+    {
+      id: 'h3',
+      label: NETTEST_METADATA.h3.label,
+      simpleLabel: NETTEST_METADATA.h3.simpleLabel,
+      endpointUrl: traceBaseUrl,
+      outcome: 'ok',
+      handshakeMs: timing.handshakeMs,
+      totalMs,
+      nextHopProtocol: proto,
+      quicConfirmed,
+      negotiatedKex: trace.kex,
+      negotiatedTls: trace.tls,
+      httpStatus,
+      detail: h3Detail,
+    },
+    {
+      id: 'big_dns',
+      label: NETTEST_METADATA.big_dns.label,
+      simpleLabel: NETTEST_METADATA.big_dns.simpleLabel,
+      endpointUrl: null,
+      outcome: 'not_configured',
+      handshakeMs: null,
+      totalMs: null,
+      nextHopProtocol: null,
+      httpStatus: null,
+      detail: 'Optional custom DNSSEC zone probe (not required for live Cloudflare edge PQ & HTTP/3 check).',
+    },
+  ];
+
+  return { trace, tests };
+}
+
 /**
  * Runs all configured client-side network tests and returns a classified `NettestRunResult`.
+ *
+ * When no `VITE_NETTEST_*` endpoints are configured, automatically checks same-origin
+ * `/cdn-cgi/trace` (zero-VPS Cloudflare edge mode) for real negotiated `kex=` and `http=`.
  */
 export async function runNetworkTests(
   options: RunNetworkTestsOptions = {},
 ): Promise<NettestRunResult> {
   const endpoints = options.endpoints ?? readConfiguredNettestEndpoints();
   const timeoutMs = options.timeoutMs ?? DEFAULT_NETTEST_TIMEOUT_MS;
-  const fetchFn = options.fetchImpl ?? fetch;
+  const fetchFn: typeof fetch =
+    options.fetchImpl ?? ((input, init) => globalThis.fetch(input, init));
   const nowFn =
     options.nowFn ??
     (() => (typeof performance !== 'undefined' ? performance.now() : Date.now()));
@@ -604,6 +844,35 @@ export async function runNetworkTests(
       : false);
   const browser = detectBrowserMlkemSupport(ua, { isBrave });
   const privacyOptOut = isPrivacyOptOutEnabled();
+
+  const hasExplicitEndpoints = NETTEST_ORDER.some((id) => Boolean(endpoints[id]?.trim()));
+
+  // Zero-VPS automatic Cloudflare edge detection when no custom VITE_NETTEST_* endpoints are set
+  if (!hasExplicitEndpoints && options.cloudflareTraceUrl !== null) {
+    const cfResult = await probeCloudflareEdgeTrace({
+      traceBaseUrl: options.cloudflareTraceUrl ?? DEFAULT_CLOUDFLARE_TRACE_URL,
+      timeoutMs,
+      fetchFn,
+      nowFn,
+      lookupTiming,
+      browser,
+    });
+    if (cfResult) {
+      const verdictInfo = computeNetworkVerdict(cfResult.tests, browser);
+      return {
+        ranAt: new Date().toISOString(),
+        mode: 'cloudflare_trace',
+        browser,
+        verdict: verdictInfo.verdict,
+        verdictHeadline: verdictInfo.headline,
+        verdictSummary: verdictInfo.summary,
+        anyConfigured: true,
+        cloudflareTrace: cfResult.trace,
+        tests: cfResult.tests,
+        privacyOptOut,
+      };
+    }
+  }
 
   const runOne = async (id: NettestId): Promise<NettestSingleResult> => {
     const meta = NETTEST_METADATA[id];
@@ -710,11 +979,13 @@ export async function runNetworkTests(
 
   return {
     ranAt: new Date().toISOString(),
+    mode: anyConfigured ? 'endpoints' : 'unconfigured',
     browser,
     verdict: verdictInfo.verdict,
     verdictHeadline: verdictInfo.headline,
     verdictSummary: verdictInfo.summary,
     anyConfigured,
+    cloudflareTrace: null,
     tests,
     privacyOptOut,
   };
@@ -774,13 +1045,20 @@ export function formatNetworkShareText(
   const lines = [
     `QuantaFeed Post-Quantum Network Test: ${verdictLabel}`,
     `Browser: ${net.browser.family} ${net.browser.major || '?'} (${net.browser.platform})`,
+  ];
+  if (net.cloudflareTrace?.kex) {
+    lines.push(
+      `Live TLS: ${net.cloudflareTrace.kex}${net.cloudflareTrace.tls ? ` (${net.cloudflareTrace.tls})` : ''}${net.cloudflareTrace.http ? ` · ${net.cloudflareTrace.http}` : ''}`,
+    );
+  }
+  lines.push(
     ...net.tests
       .filter((t) => t.outcome !== 'not_configured')
       .map(
         (t) =>
           `- ${t.label}: ${t.outcome}${t.totalMs !== null ? ` (${Math.round(t.totalMs)} ms` : ''}${t.nextHopProtocol ? `, ${t.nextHopProtocol}` : ''}${t.totalMs !== null ? ')' : ''}`,
       ),
-  ];
+  );
   if (deviceSummary) {
     lines.push(deviceSummary);
   }

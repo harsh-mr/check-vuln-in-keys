@@ -1,5 +1,15 @@
 # QuantaFeed Real-User Network Test Infrastructure (`infra/nettest`)
 
+> **Zero-VPS default ($0):** You do **not** need this stack for basic live testing.
+> When QuantaFeed is served behind Cloudflare (as `quantafeed.com` is), `/network`
+> automatically reads same-origin `/cdn-cgi/trace` (extracting only `kex`, `http`, `tls`
+> and discarding `ip`, `uag`, `ts` in memory) to verify live `X25519MLKEM768` and
+> HTTP/3 (QUIC) at **$0**, and `quantafeed network` defaults to `https://quantafeed.com`.
+>
+> Deploy this optional Nginx stack only if you also want dedicated probes for an
+> oversized **~16 KB certificate flight** (`big-chain`), an isolated PQ-only host, or a
+> **>1,232 B signed DNSSEC** zone (`big-dns`).
+
 Configs and setup guide for the 5 optional client-side post-quantum network probe endpoints.
 **Configs only — nothing is deployed automatically.** You can host all 5 endpoints on a single
 small Linux VPS (e.g. Oracle Cloud Always Free tier or a \$4–\$5/mo Hetzner/DigitalOcean VM)
