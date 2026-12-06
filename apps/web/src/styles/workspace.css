@@ -3578,6 +3578,10 @@ body {
   gap: 16px;
 }
 
+.seo-landing-stack .qf-card-panel {
+  padding: 20px 22px;
+}
+
 .seo-eyebrow {
   display: inline-flex;
   align-items: center;
@@ -3589,7 +3593,7 @@ body {
 }
 
 .seo-interactive-card {
-  padding: 18px 20px;
+  padding: 20px 22px;
 }
 
 .seo-card-header-row {
@@ -3602,12 +3606,21 @@ body {
 
 .seo-inline-form {
   display: flex;
+  align-items: stretch;
   gap: 10px;
   flex-wrap: wrap;
 }
 
+.seo-inline-form .btn {
+  height: auto;
+  min-height: 42px;
+  padding: 0 18px;
+  border-radius: 8px;
+}
+
 .seo-text-input {
   flex: 1 1 260px;
+  min-height: 42px;
   background: var(--bg-ground);
   color: var(--ink-primary);
   border: 1px solid var(--border-strong);
@@ -3776,7 +3789,12 @@ body {
   margin: 0;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 14px;
+}
+
+.seo-faq-item + .seo-faq-item {
+  padding-top: 14px;
+  border-top: 1px solid var(--border-hairline);
 }
 
 .seo-faq-item dt {
@@ -3786,7 +3804,7 @@ body {
 }
 
 .seo-faq-item dd {
-  margin: 4px 0 0;
+  margin: 5px 0 0;
   font-size: 13px;
   color: var(--ink-secondary);
   line-height: 1.55;
@@ -5164,9 +5182,19 @@ body {
   .omni-wrap.is-compact .omni-field,
   .qf-input,
   .qf-textarea,
+  .seo-text-input,
+  .seo-textarea,
   .compare-domain-input,
   .text-input {
     font-size: 16px;
+  }
+
+  .seo-landing-stack .qf-card-panel {
+    padding: 16px;
+  }
+
+  .seo-inline-form .btn {
+    width: 100%;
   }
 
   .nettest-page {

@@ -927,8 +927,8 @@ export function App() {
 
       <div className="qf-workspace">
         <main className="qf-main-stage">
-          {/* Compact universal scan bar on non-Home / non-Compare views so you can always scan another domain */}
-          {view !== 'home' && view !== 'compare' && (
+          {/* Compact universal scan bar on non-Home / non-Compare / non-Tool views so you can always scan another domain */}
+          {view !== 'home' && view !== 'compare' && view !== 'tool' && (
             <div
               className={`qf-top-search no-print${
                 view === 'network' || view === 'verify' ? ' qf-top-search-hide-mobile' : ''
