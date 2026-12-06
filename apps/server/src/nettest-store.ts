@@ -16,7 +16,8 @@ import path from 'node:path';
 
 export const NETTEST_MAX_BODY_BYTES = 4096;
 export const NETTEST_K_ANONYMITY = 20;
-const MAX_BUCKETS = 50_000;
+const DEFAULT_MAX_BUCKETS = 50_000;
+const DEFAULT_MAX_KEYS_PER_DAY = 2_000;
 
 export const ALLOWED_BROWSER_FAMILIES = new Set([
   'chrome',
@@ -38,6 +39,30 @@ export type NettestBrowserFamily =
   | 'brave'
   | 'cli'
   | 'other';
+
+/**
+ * Plausible major-version windows per browser family to prevent key-space
+ * flooding (`0` is allowed as "unknown major", and is the only permitted value
+ * for `cli` and `other`).
+ */
+export const BROWSER_MAJOR_BOUNDS: Record<NettestBrowserFamily, { min: number; max: number }> = {
+  chrome: { min: 90, max: 220 },
+  edge: { min: 90, max: 220 },
+  brave: { min: 90, max: 220 },
+  firefox: { min: 90, max: 220 },
+  opera: { min: 70, max: 200 },
+  safari: { min: 14, max: 40 },
+  cli: { min: 0, max: 0 },
+  other: { min: 0, max: 0 },
+};
+
+export function isPlausibleBrowserMajor(family: NettestBrowserFamily, major: number): boolean {
+  if (!Number.isInteger(major) || major < 0) return false;
+  if (major === 0) return true;
+  const bounds = BROWSER_MAJOR_BOUNDS[family];
+  if (bounds.max === 0) return false;
+  return major >= bounds.min && major <= bounds.max;
+}
 
 export const ALLOWED_NETTEST_IDS = new Set([
   'pq_only',
@@ -96,10 +121,20 @@ export interface NettestSummaryBucket {
   count: number;
 }
 
+export interface NettestWeeklyRollupBucket {
+  week: string;
+  test: NettestId;
+  outcome: NettestOutcome;
+  count: number;
+}
+
 export interface NettestSummaryResponse {
   kThreshold: number;
   generatedDay: string;
+  note: string;
   buckets: NettestSummaryBucket[];
+  /** Coarser weekly rollup keyed only by `(ISO week, test, outcome)`, also enforcing k >= 20. */
+  weeklyRollup: NettestWeeklyRollupBucket[];
 }
 
 export interface NettestStoreOptions {
@@ -107,6 +142,10 @@ export interface NettestStoreOptions {
   snapshotPath?: string | null;
   /** Snapshot flush interval in ms (default 60_000). */
   snapshotIntervalMs?: number;
+  /** Maximum total stored keys before evicting the entire oldest UTC day (default 50_000). */
+  maxBuckets?: number;
+  /** Maximum distinct new keys accepted in a single UTC day (default 2_000). */
+  maxKeysPerDay?: number;
   /** Optional clock override for deterministic tests. */
   now?: () => Date;
 }
@@ -131,6 +170,21 @@ export function normalizeCountryHeader(raw: string | undefined): string {
   // Cloudflare uses XX (unknown) and T1 (Tor) — map non-ISO codes to 'zz'
   if (trimmed === 'xx' || trimmed === 't1') return 'zz';
   return trimmed;
+}
+
+export function dayToIsoWeek(day: string): string {
+  const parts = day.split('-').map((p) => Number.parseInt(p, 10));
+  const y = parts[0] ?? 1970;
+  const m = parts[1] ?? 1;
+  const d = parts[2] ?? 1;
+  const date = new Date(Date.UTC(y, m - 1, d));
+  // ISO 8601 week date: shift to nearest Thursday
+  const dayNum = date.getUTCDay() || 7;
+  date.setUTCDate(date.getUTCDate() + 4 - dayNum);
+  const isoYear = date.getUTCFullYear();
+  const yearStart = new Date(Date.UTC(isoYear, 0, 1));
+  const weekNo = Math.ceil(((date.getTime() - yearStart.getTime()) / 86_400_000 + 1) / 7);
+  return `${isoYear}-W${String(weekNo).padStart(2, '0')}`;
 }
 
 export function toLatencyBucket(
@@ -173,15 +227,18 @@ export function validateNettestSubmission(
   if (typeof familyRaw !== 'string' || !ALLOWED_BROWSER_FAMILIES.has(familyRaw as NettestBrowserFamily)) {
     return { ok: false, error: 'Invalid browserFamily.' };
   }
+  const family = familyRaw as NettestBrowserFamily;
 
   const majorRaw = obj.browserMajor;
-  if (
-    typeof majorRaw !== 'number' ||
-    !Number.isInteger(majorRaw) ||
-    majorRaw < 0 ||
-    majorRaw > 999
-  ) {
-    return { ok: false, error: 'browserMajor must be an integer between 0 and 999.' };
+  if (typeof majorRaw !== 'number' || !isPlausibleBrowserMajor(family, majorRaw)) {
+    const bounds = BROWSER_MAJOR_BOUNDS[family];
+    return {
+      ok: false,
+      error:
+        bounds.max === 0
+          ? `browserMajor must be 0 for '${family}'.`
+          : `browserMajor for '${family}' must be 0 or an integer between ${bounds.min} and ${bounds.max}.`,
+    };
   }
 
   if (!Array.isArray(obj.results) || obj.results.length === 0 || obj.results.length > 10) {
@@ -233,7 +290,7 @@ export function validateNettestSubmission(
   return {
     ok: true,
     value: {
-      browserFamily: familyRaw as NettestBrowserFamily,
+      browserFamily: family,
       browserMajor: majorRaw,
       results,
     },
@@ -252,7 +309,7 @@ function decodeBucketKey(encoded: string): StoredBucketKey | null {
   if (!country || !/^[a-z]{2}$/.test(country)) return null;
   if (!family || !ALLOWED_BROWSER_FAMILIES.has(family as NettestBrowserFamily)) return null;
   const browserMajor = Number.parseInt(majorStr ?? '', 10);
-  if (!Number.isInteger(browserMajor) || browserMajor < 0 || browserMajor > 999) return null;
+  if (!isPlausibleBrowserMajor(family as NettestBrowserFamily, browserMajor)) return null;
   if (!test || !ALLOWED_NETTEST_IDS.has(test as NettestId)) return null;
   if (!outcome || !ALLOWED_NETTEST_OUTCOMES.has(outcome as NettestOutcome)) return null;
   if (!latencyBucket) return null;
@@ -269,7 +326,10 @@ function decodeBucketKey(encoded: string): StoredBucketKey | null {
 
 export class NettestAggregatorStore {
   private readonly counts = new Map<string, number>();
+  private readonly dayKeyCounts = new Map<string, number>();
   private readonly snapshotPath: string | null;
+  private readonly maxBuckets: number;
+  private readonly maxKeysPerDay: number;
   private readonly now: () => Date;
   private dirty = false;
   private flushTimer: ReturnType<typeof setInterval> | null = null;
@@ -278,6 +338,8 @@ export class NettestAggregatorStore {
     const envPath = process.env.NETTEST_STORE_PATH?.trim() || null;
     this.snapshotPath =
       options.snapshotPath !== undefined ? options.snapshotPath : envPath;
+    this.maxBuckets = Math.max(1, Math.floor(options.maxBuckets ?? DEFAULT_MAX_BUCKETS));
+    this.maxKeysPerDay = Math.max(1, Math.floor(options.maxKeysPerDay ?? DEFAULT_MAX_KEYS_PER_DAY));
     this.now = options.now ?? (() => new Date());
 
     if (this.snapshotPath) {
@@ -290,6 +352,32 @@ export class NettestAggregatorStore {
       }, interval);
       this.flushTimer.unref?.();
     }
+  }
+
+  /**
+   * Evicts every key belonging to the chronologically oldest UTC day strictly older
+   * than `currentDay`. Returns true if at least one key was freed.
+   */
+  private evictOldestDayBefore(currentDay: string): boolean {
+    let oldestDay: string | null = null;
+    for (const d of this.dayKeyCounts.keys()) {
+      if (d < currentDay && (oldestDay === null || d < oldestDay)) {
+        oldestDay = d;
+      }
+    }
+    if (!oldestDay) return false;
+
+    const prefix = `${oldestDay}|`;
+    let removed = 0;
+    for (const key of Array.from(this.counts.keys())) {
+      if (key.startsWith(prefix)) {
+        this.counts.delete(key);
+        removed += 1;
+      }
+    }
+    this.dayKeyCounts.delete(oldestDay);
+    if (removed > 0) this.dirty = true;
+    return removed > 0;
   }
 
   record(submission: NettestSubmission, cfCountryHeader?: string): number {
@@ -310,12 +398,27 @@ export class NettestAggregatorStore {
       });
 
       const prev = this.counts.get(key);
-      if (prev === undefined && this.counts.size >= MAX_BUCKETS) {
-        // Evict oldest key to keep memory strictly bounded
-        const oldest = this.counts.keys().next().value;
-        if (oldest !== undefined) this.counts.delete(oldest);
+      if (prev === undefined) {
+        // Per-day cap stops key-flooding from exhausting storage or evicting real keys.
+        const todayKeys = this.dayKeyCounts.get(day) ?? 0;
+        if (todayKeys >= this.maxKeysPerDay) {
+          continue;
+        }
+        // Only evict whole older UTC days — never evict individual keys from the active day.
+        while (this.counts.size >= this.maxBuckets) {
+          if (!this.evictOldestDayBefore(day)) {
+            break;
+          }
+        }
+        if (this.counts.size >= this.maxBuckets) {
+          continue;
+        }
+        this.counts.set(key, 1);
+        this.dayKeyCounts.set(day, todayKeys + 1);
+      } else {
+        this.counts.set(key, prev + 1);
       }
-      this.counts.set(key, (prev ?? 0) + 1);
+
       recorded += 1;
       this.dirty = true;
     }
@@ -326,12 +429,29 @@ export class NettestAggregatorStore {
   getSummary(minCount = NETTEST_K_ANONYMITY): NettestSummaryResponse {
     const threshold = Math.max(1, Math.floor(minCount));
     const buckets: NettestSummaryBucket[] = [];
+    const weeklyTotals = new Map<string, NettestWeeklyRollupBucket>();
 
     for (const [encoded, count] of this.counts.entries()) {
-      if (count < threshold) continue;
       const decoded = decodeBucketKey(encoded);
       if (!decoded) continue;
-      buckets.push({ ...decoded, count });
+
+      if (count >= threshold) {
+        buckets.push({ ...decoded, count });
+      }
+
+      const week = dayToIsoWeek(decoded.day);
+      const rollupKey = `${week}|${decoded.test}|${decoded.outcome}`;
+      const existing = weeklyTotals.get(rollupKey);
+      if (existing) {
+        existing.count += count;
+      } else {
+        weeklyTotals.set(rollupKey, {
+          week,
+          test: decoded.test,
+          outcome: decoded.outcome,
+          count,
+        });
+      }
     }
 
     buckets.sort((a, b) => {
@@ -342,10 +462,20 @@ export class NettestAggregatorStore {
       );
     });
 
+    const weeklyRollup = Array.from(weeklyTotals.values())
+      .filter((r) => r.count >= threshold)
+      .sort((a, b) => {
+        if (a.week !== b.week) return b.week.localeCompare(a.week);
+        if (a.count !== b.count) return b.count - a.count;
+        return `${a.test}:${a.outcome}`.localeCompare(`${b.test}:${b.outcome}`);
+      });
+
     return {
       kThreshold: threshold,
       generatedDay: this.now().toISOString().slice(0, 10),
+      note: 'Public counts are self-reported, unauthenticated, and indicative only. All fine-grained buckets and weekly rollups enforce k-anonymity.',
       buckets,
+      weeklyRollup,
     };
   }
 
@@ -395,9 +525,11 @@ export class NettestAggregatorStore {
       }
       for (const [k, v] of Object.entries(parsed.counts)) {
         if (typeof v !== 'number' || !Number.isInteger(v) || v <= 0) continue;
-        if (!decodeBucketKey(k)) continue;
-        if (this.counts.size >= MAX_BUCKETS) break;
+        const decoded = decodeBucketKey(k);
+        if (!decoded) continue;
+        if (this.counts.size >= this.maxBuckets) break;
         this.counts.set(k, v);
+        this.dayKeyCounts.set(decoded.day, (this.dayKeyCounts.get(decoded.day) ?? 0) + 1);
       }
     } catch {
       // Ignore corrupt/missing snapshot file and start clean.

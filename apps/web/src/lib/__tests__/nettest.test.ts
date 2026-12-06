@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { classifyDeviceClass, median } from '../device-bench';
+import {
+  classifyDeviceClass,
+  formatBenchMs,
+  measureBatchedMedianAsync,
+  median,
+} from '../device-bench';
 import {
   classifyProbeAttempt,
   computeNetworkVerdict,
@@ -74,12 +79,13 @@ describe('Browser ML-KEM-768 verified version thresholds', () => {
       ),
     ).toMatchObject({ family: 'firefox', major: 145, platform: 'android', supportsMlkem: true });
 
-    // Safari Desktop & iOS 26+ (including Chrome on iOS via WebKit/Network.framework)
+    // Desktop Safari 26+ returns supportsMlkem: null because macOS UA freezes at 10_15_7
+    // and Safari 26 also runs on pre-Tahoe macOS; iOS 26+ ships OS + Safari together.
     expect(
       detectBrowserMlkemSupport(
         'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15',
       ),
-    ).toMatchObject({ family: 'safari', major: 26, supportsMlkem: true });
+    ).toMatchObject({ family: 'safari', major: 26, platform: 'desktop', supportsMlkem: null });
     expect(
       detectBrowserMlkemSupport(
         'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.3 Safari/605.1.15',
@@ -377,6 +383,8 @@ describe('Zero-VPS Cloudflare /cdn-cgi/trace auto-detection (strictly zero-PII)'
     expect(readyCf.anyConfigured).toBe(true);
     expect(readyCf.verdict).toBe('ready');
     expect(readyCf.tests.find((t) => t.id === 'pq_only')?.outcome).toBe('ok');
+    expect(readyCf.tests.find((t) => t.id === 'pq_only')?.label).toBe('Key exchange used');
+    expect(readyCf.tests.find((t) => t.id === 'control')?.label).toBe('HTTPS reachable');
     expect(readyCf.tests.find((t) => t.id === 'pq_only')?.negotiatedKex).toBe('X25519MLKEM768');
     expect(readyCf.tests.find((t) => t.id === 'h3')?.quicConfirmed).toBe(true);
     expect(readyCf.tests.find((t) => t.id === 'big_chain')?.outcome).toBe('not_configured');
@@ -384,9 +392,22 @@ describe('Zero-VPS Cloudflare /cdn-cgi/trace auto-detection (strictly zero-PII)'
     expect(shareText).toContain('X25519MLKEM768');
     expect(shareText).not.toContain('203.0.113.42');
 
-    // 2. Live X25519MLKEM768 + HTTP/2 -> Partly (PQ TLS ready, H3 not confirmed yet)
+    // Submitting confirmed H3 includes h3: ok
+    let submittedConfirmed: { results: Array<{ test: string; outcome: string }> } | null = null;
+    await submitAnonymousNettest(readyCf, {
+      fetchImpl: (async (_u: string | URL | Request, init?: RequestInit) => {
+        submittedConfirmed = JSON.parse(String(init?.body)) as {
+          results: Array<{ test: string; outcome: string }>;
+        };
+        return new Response('{"ok":true}', { status: 202 });
+      }) as typeof fetch,
+    });
+    expect(submittedConfirmed!.results.some((r) => r.test === 'h3' && r.outcome === 'ok')).toBe(true);
+
+    // 2. Live X25519MLKEM768 + HTTP/2 (normal first visit before Alt-Svc caches):
+    //    stays Ready (no false Partly), marks h3.quicPending, and NEVER submits h3: ok!
     const h2Trace = sampleTrace.replace('http=http/3', 'http=http/2');
-    const partlyCf = await runNetworkTests({
+    const h2FirstVisitCf = await runNetworkTests({
       userAgent: modernUa,
       endpoints: {},
       fetchImpl: (async () =>
@@ -396,11 +417,24 @@ describe('Zero-VPS Cloudflare /cdn-cgi/trace auto-detection (strictly zero-PII)'
         })) as typeof fetch,
       lookupResourceTiming: () => null,
     });
-    expect(partlyCf.mode).toBe('cloudflare_trace');
-    expect(partlyCf.verdict).toBe('partly');
-    expect(partlyCf.tests.find((t) => t.id === 'h3')?.quicConfirmed).toBe(false);
+    expect(h2FirstVisitCf.mode).toBe('cloudflare_trace');
+    expect(h2FirstVisitCf.verdict).toBe('ready');
+    expect(h2FirstVisitCf.tests.find((t) => t.id === 'h3')?.quicConfirmed).toBe(false);
+    expect(h2FirstVisitCf.tests.find((t) => t.id === 'h3')?.quicPending).toBe(true);
 
-    // 3. Modern browser downgraded to classical X25519 (proxy/firewall) -> Not ready
+    let submittedH2: { results: Array<{ test: string; outcome: string }> } | null = null;
+    await submitAnonymousNettest(h2FirstVisitCf, {
+      fetchImpl: (async (_u: string | URL | Request, init?: RequestInit) => {
+        submittedH2 = JSON.parse(String(init?.body)) as {
+          results: Array<{ test: string; outcome: string }>;
+        };
+        return new Response('{"ok":true}', { status: 202 });
+      }) as typeof fetch,
+    });
+    expect(submittedH2!.results.some((r) => r.test === 'h3')).toBe(false);
+    expect(submittedH2!.results.some((r) => r.test === 'pq_only' && r.outcome === 'ok')).toBe(true);
+
+    // 3. Modern Chrome downgraded to classical X25519 (proxy/firewall) -> Not ready
     const downgradedTrace = sampleTrace.replace('kex=X25519MLKEM768', 'kex=X25519');
     const notReadyCf = await runNetworkTests({
       userAgent: modernUa,
@@ -417,7 +451,39 @@ describe('Zero-VPS Cloudflare /cdn-cgi/trace auto-detection (strictly zero-PII)'
     expect(notReadyCf.tests.find((t) => t.id === 'pq_only')?.outcome).toBe('failed_fast');
     expect(notReadyCf.verdictSummary).toContain('X25519');
 
-    // 4. Old Safari 18 negotiating classical X25519 -> unsupported / Browser needs update
+    // 4. Desktop Safari 26 on pre-Tahoe macOS negotiating classical X25519:
+    //    must NOT falsely claim a corporate proxy downgraded TLS
+    const safari26DesktopUa =
+      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15';
+    const safariSequoiaCf = await runNetworkTests({
+      userAgent: safari26DesktopUa,
+      endpoints: {},
+      fetchImpl: (async () =>
+        new Response(downgradedTrace, {
+          status: 200,
+          headers: { 'content-type': 'text/plain' },
+        })) as typeof fetch,
+      lookupResourceTiming: () => null,
+    });
+    expect(safariSequoiaCf.verdict).toBe('unknown');
+    expect(safariSequoiaCf.tests.find((t) => t.id === 'pq_only')?.outcome).toBe('unsupported');
+    expect(safariSequoiaCf.verdictSummary).toContain('macOS Tahoe 26+');
+    expect(safariSequoiaCf.verdictSummary).not.toContain('corporate proxy');
+
+    // Desktop Safari 26 on macOS Tahoe 26 negotiating X25519MLKEM768 -> Ready!
+    const safariTahoeCf = await runNetworkTests({
+      userAgent: safari26DesktopUa,
+      endpoints: {},
+      fetchImpl: (async () =>
+        new Response(sampleTrace, {
+          status: 200,
+          headers: { 'content-type': 'text/plain' },
+        })) as typeof fetch,
+      lookupResourceTiming: () => null,
+    });
+    expect(safariTahoeCf.verdict).toBe('ready');
+
+    // 5. Old Safari 18 negotiating classical X25519 -> unsupported / Browser needs update
     const oldBrowserCf = await runNetworkTests({
       userAgent: oldUa,
       endpoints: {},
@@ -432,7 +498,7 @@ describe('Zero-VPS Cloudflare /cdn-cgi/trace auto-detection (strictly zero-PII)'
     expect(oldBrowserCf.verdict).toBe('unknown');
     expect(oldBrowserCf.tests.find((t) => t.id === 'pq_only')?.outcome).toBe('unsupported');
 
-    // 5. HTML SPA fallback (localhost / non-Cloudflare) -> cleanly unconfigured
+    // 6. HTML SPA fallback (localhost / non-Cloudflare) -> cleanly unconfigured
     const spaFallback = await runNetworkTests({
       userAgent: modernUa,
       endpoints: {},
@@ -446,5 +512,55 @@ describe('Zero-VPS Cloudflare /cdn-cgi/trace auto-detection (strictly zero-PII)'
     expect(spaFallback.mode).toBe('unconfigured');
     expect(spaFallback.anyConfigured).toBe(false);
     expect(spaFallback.verdict).toBe('unknown');
+  });
+});
+
+describe('Device benchmark batched timer accuracy & resolution floor', () => {
+  it('resolves sub-0.1ms ops accurately on a coarsened 0.1ms browser clock and yields between batches', async () => {
+    // Simulate a 0.1 ms quantized browser performance.now() clock where each op truly costs 0.04 ms
+    let realClockMs = 0;
+    let yields = 0;
+    const coarseNow = () => Math.floor(realClockMs * 10) / 10;
+    const res = await measureBatchedMedianAsync(
+      () => {
+        realClockMs += 0.04;
+      },
+      3,
+      2000,
+      undefined,
+      {
+        nowFn: coarseNow,
+        yieldFn: async () => {
+          yields += 1;
+        },
+      },
+    );
+    expect(res.belowResolution).toBe(false);
+    expect(res.batchSize).toBeGreaterThanOrEqual(256);
+    expect(res.medianMs).not.toBeNull();
+    // Should recover ~0.04 ms (NOT a bogus 0.01 ms floor artifact)
+    expect(res.medianMs!).toBeGreaterThanOrEqual(0.035);
+    expect(res.medianMs!).toBeLessThanOrEqual(0.045);
+    expect(yields).toBeGreaterThanOrEqual(3);
+  });
+
+  it('reports belowResolution (< 0.1 ms) instead of a fake number when even a max batch cannot resolve', async () => {
+    let realClockMs = 0;
+    const coarseNow = () => Math.floor(realClockMs * 10) / 10;
+    const res = await measureBatchedMedianAsync(
+      () => {
+        realClockMs += 0.0001; // 512 ops = 0.0512 ms -> quantized to 0.0 ms
+      },
+      3,
+      2000,
+      undefined,
+      {
+        nowFn: coarseNow,
+        yieldFn: async () => {},
+      },
+    );
+    expect(res.belowResolution).toBe(true);
+    expect(res.medianMs).toBeNull();
+    expect(formatBenchMs(res.medianMs, res.belowResolution)).toBe('< 0.1 ms');
   });
 });

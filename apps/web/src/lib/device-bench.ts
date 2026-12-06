@@ -25,9 +25,12 @@ export interface BenchmarkMetric {
   operation: string;
   pqAlgorithm: string;
   pqMedianMs: number | null;
+  pqBelowResolution?: boolean;
   classicalAlgorithm: string;
   classicalMedianMs: number | null;
+  classicalBelowResolution?: boolean;
   samples: number;
+  batchSize?: number;
   ratio: number | null;
 }
 
@@ -43,6 +46,9 @@ export interface DeviceBenchResult {
 }
 
 export const DEFAULT_BENCH_BUDGET_MS = 2000;
+export const MIN_BATCH_ELAPSED_MS = 12;
+export const MAX_BATCH_SIZE = 512;
+export const MIN_RESOLVABLE_BATCH_MS = 0.5;
 
 export function classifyDeviceClass(
   nav: { hardwareConcurrency?: number; deviceMemory?: number } | undefined =
@@ -64,7 +70,7 @@ export function classifyDeviceClass(
   let tier: DeviceClassTier = 'mid';
   if ((cores !== null && cores <= 4) || (memoryGb !== null && memoryGb <= 4)) {
     tier = 'low';
-  } else if ((cores !== null && cores >= 8) && (memoryGb === null || memoryGb >= 8)) {
+  } else if (cores !== null && cores >= 8 && (memoryGb === null || memoryGb >= 8)) {
     tier = 'high';
   }
 
@@ -88,38 +94,141 @@ export function median(values: readonly number[]): number | null {
   const mid = Math.floor(sorted.length / 2);
   const raw =
     sorted.length % 2 === 1 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2;
-  return Math.round(raw * 100) / 100;
+  return Math.round(raw * 1000) / 1000;
 }
 
-function nowMs(): number {
+export function formatBenchMs(ms: number | null, belowResolution?: boolean): string {
+  if (belowResolution) return '< 0.1 ms';
+  if (ms === null) return '—';
+  if (ms < 0.01) return '< 0.01 ms';
+  if (ms < 1) return `${ms.toFixed(3)} ms`;
+  return `${ms.toFixed(2)} ms`;
+}
+
+function defaultNowMs(): number {
   return typeof performance !== 'undefined' ? performance.now() : Date.now();
 }
 
-async function measureMedianAsync(
+function defaultYieldToMain(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+export interface BatchedMeasurementResult {
+  medianMs: number | null;
+  belowResolution: boolean;
+  samples: number;
+  batchSize: number;
+  timedOut: boolean;
+}
+
+/**
+ * Measures per-operation median duration accurately even under coarsened
+ * browser timers (0.1 ms without COOP/COEP) by calibrating an iteration batch
+ * to span >= 12 ms, dividing by batch size, and yielding to the event loop
+ * between batches so the main thread stays responsive.
+ */
+export async function measureBatchedMedianAsync(
   fn: () => Promise<void> | void,
-  maxSamples: number,
+  maxBatches: number,
   deadlineMs: number,
   signal?: AbortSignal,
-): Promise<{ medianMs: number | null; samples: number; timedOut: boolean }> {
-  if (signal?.aborted || nowMs() >= deadlineMs) {
-    return { medianMs: null, samples: 0, timedOut: true };
-  }
-  // 1 quick warmup iteration if budget permits
-  await fn();
-  if (signal?.aborted || nowMs() >= deadlineMs) {
-    return { medianMs: null, samples: 0, timedOut: true };
+  deps?: { nowFn?: () => number; yieldFn?: () => Promise<void> },
+): Promise<BatchedMeasurementResult> {
+  const nowFn = deps?.nowFn ?? defaultNowMs;
+  const yieldFn = deps?.yieldFn ?? defaultYieldToMain;
+
+  if (signal?.aborted || nowFn() >= deadlineMs) {
+    return { medianMs: null, belowResolution: false, samples: 0, batchSize: 1, timedOut: true };
   }
 
-  const samples: number[] = [];
-  for (let i = 0; i < maxSamples; i++) {
-    if (signal?.aborted || nowMs() >= deadlineMs) {
-      return { medianMs: median(samples), samples: samples.length, timedOut: true };
-    }
-    const t0 = nowMs();
-    await fn();
-    samples.push(Math.max(0.01, nowMs() - t0));
+  // 1 warmup iteration + yield to keep the UI responsive
+  await fn();
+  await yieldFn();
+  if (signal?.aborted || nowFn() >= deadlineMs) {
+    return { medianMs: null, belowResolution: false, samples: 0, batchSize: 1, timedOut: true };
   }
-  return { medianMs: median(samples), samples: samples.length, timedOut: false };
+
+  const runBatch = async (n: number): Promise<number> => {
+    const t0 = nowFn();
+    for (let j = 0; j < n; j++) {
+      await fn();
+    }
+    return Math.max(0, nowFn() - t0);
+  };
+
+  // Adaptive batch calibration: grow batchSize until one batch spans >= MIN_BATCH_ELAPSED_MS
+  let batchSize = 1;
+  let calibratedSampleMs: number | null = null;
+  let belowResolution = false;
+
+  while (true) {
+    if (signal?.aborted || nowFn() >= deadlineMs) {
+      return { medianMs: null, belowResolution: false, samples: 0, batchSize, timedOut: true };
+    }
+    const elapsed = await runBatch(batchSize);
+    if (elapsed >= MIN_BATCH_ELAPSED_MS) {
+      calibratedSampleMs = elapsed / batchSize;
+      break;
+    }
+    if (batchSize >= MAX_BATCH_SIZE) {
+      if (elapsed < MIN_RESOLVABLE_BATCH_MS) {
+        belowResolution = true;
+      } else {
+        calibratedSampleMs = elapsed / batchSize;
+      }
+      break;
+    }
+    const factor = elapsed > 0.2 ? Math.min(8, Math.max(2, Math.ceil(MIN_BATCH_ELAPSED_MS / elapsed))) : 4;
+    const nextSize = Math.min(MAX_BATCH_SIZE, batchSize * factor);
+    batchSize = nextSize > batchSize ? nextSize : MAX_BATCH_SIZE;
+    await yieldFn();
+  }
+
+  if (belowResolution) {
+    return {
+      medianMs: null,
+      belowResolution: true,
+      samples: 1,
+      batchSize,
+      timedOut: false,
+    };
+  }
+
+  const perOpSamples: number[] = calibratedSampleMs !== null ? [calibratedSampleMs] : [];
+  for (let i = perOpSamples.length; i < maxBatches; i++) {
+    await yieldFn();
+    if (signal?.aborted || nowFn() >= deadlineMs) {
+      return {
+        medianMs: median(perOpSamples),
+        belowResolution: false,
+        samples: perOpSamples.length,
+        batchSize,
+        timedOut: true,
+      };
+    }
+    const elapsed = await runBatch(batchSize);
+    if (elapsed >= MIN_RESOLVABLE_BATCH_MS) {
+      perOpSamples.push(elapsed / batchSize);
+    }
+  }
+
+  if (perOpSamples.length === 0) {
+    return {
+      medianMs: null,
+      belowResolution: true,
+      samples: 0,
+      batchSize,
+      timedOut: false,
+    };
+  }
+
+  return {
+    medianMs: median(perOpSamples),
+    belowResolution: false,
+    samples: perOpSamples.length,
+    batchSize,
+    timedOut: false,
+  };
 }
 
 async function detectClassicalKem(subtle: SubtleCrypto | undefined): Promise<{
@@ -176,7 +285,7 @@ async function detectClassicalKem(subtle: SubtleCrypto | undefined): Promise<{
 export interface RunDeviceBenchmarkOptions {
   /** Total time budget in ms (capped at 2000 ms). */
   budgetMs?: number;
-  /** Number of timed samples per operation (default 5). */
+  /** Number of timed batches per operation (default 3). */
   samples?: number;
   signal?: AbortSignal;
 }
@@ -188,9 +297,12 @@ export interface RunDeviceBenchmarkOptions {
 export async function runDeviceBenchmark(
   options: RunDeviceBenchmarkOptions = {},
 ): Promise<DeviceBenchResult> {
-  const budgetMs = Math.min(DEFAULT_BENCH_BUDGET_MS, Math.max(250, options.budgetMs ?? DEFAULT_BENCH_BUDGET_MS));
-  const maxSamples = Math.max(1, Math.min(11, options.samples ?? 5));
-  const start = nowMs();
+  const budgetMs = Math.min(
+    DEFAULT_BENCH_BUDGET_MS,
+    Math.max(250, options.budgetMs ?? DEFAULT_BENCH_BUDGET_MS),
+  );
+  const maxBatches = Math.max(1, Math.min(7, options.samples ?? 3));
+  const start = defaultNowMs();
   const deadline = start + budgetMs;
   const device = classifyDeviceClass();
   const subtle = typeof crypto !== 'undefined' ? crypto.subtle : undefined;
@@ -203,10 +315,28 @@ export async function runDeviceBenchmark(
 
   let abortedEarly = false;
   const metrics: BenchmarkMetric[] = [];
-  const makeRatio = (pq: number | null, cl: number | null): number | null => {
-    if (pq === null || cl === null || cl <= 0) return null;
-    return Math.round((pq / cl) * 10) / 10;
+  const makeRatio = (
+    pq: BatchedMeasurementResult,
+    cl: BatchedMeasurementResult,
+  ): number | null => {
+    if (
+      pq.belowResolution ||
+      cl.belowResolution ||
+      pq.medianMs === null ||
+      cl.medianMs === null ||
+      cl.medianMs <= 0
+    ) {
+      return null;
+    }
+    return Math.round((pq.medianMs / cl.medianMs) * 10) / 10;
   };
+  const emptyRes = (timedOut: boolean): BatchedMeasurementResult => ({
+    medianMs: null,
+    belowResolution: false,
+    samples: 0,
+    batchSize: 1,
+    timedOut,
+  });
 
   // --- 1. Key Exchange: ML-KEM-768 vs X25519 (fallback ECDH P-256) ---
   const classicalKem = await detectClassicalKem(subtle);
@@ -215,22 +345,32 @@ export async function runDeviceBenchmark(
 
   let classicalKpA: CryptoKeyPair | null = null;
   let classicalKpB: CryptoKeyPair | null = null;
-  if (classicalKem.label !== 'unavailable' && nowMs() < deadline) {
+  if (classicalKem.label !== 'unavailable' && defaultNowMs() < deadline) {
     classicalKpA = await classicalKem.genKey();
     classicalKpB = await classicalKem.genKey();
   }
 
-  const kemKeygenPq = await measureMedianAsync(() => {
-    ml_kem768.keygen();
-  }, maxSamples, deadline, options.signal);
+  const kemKeygenPq = await measureBatchedMedianAsync(
+    () => {
+      ml_kem768.keygen();
+    },
+    maxBatches,
+    deadline,
+    options.signal,
+  );
   if (kemKeygenPq.timedOut) abortedEarly = true;
 
   const kemKeygenCl =
     !abortedEarly && classicalKem.label !== 'unavailable'
-      ? await measureMedianAsync(async () => {
-          await classicalKem.genKey();
-        }, maxSamples, deadline, options.signal)
-      : { medianMs: null, samples: 0, timedOut: abortedEarly };
+      ? await measureBatchedMedianAsync(
+          async () => {
+            await classicalKem.genKey();
+          },
+          maxBatches,
+          deadline,
+          options.signal,
+        )
+      : emptyRes(abortedEarly);
   if (kemKeygenCl.timedOut) abortedEarly = true;
 
   metrics.push({
@@ -239,25 +379,38 @@ export async function runDeviceBenchmark(
     operation: 'Key generation',
     pqAlgorithm: 'ML-KEM-768',
     pqMedianMs: kemKeygenPq.medianMs,
+    pqBelowResolution: kemKeygenPq.belowResolution,
     classicalAlgorithm: classicalKem.label,
     classicalMedianMs: kemKeygenCl.medianMs,
-    samples: Math.min(kemKeygenPq.samples, kemKeygenCl.samples || kemKeygenPq.samples),
-    ratio: makeRatio(kemKeygenPq.medianMs, kemKeygenCl.medianMs),
+    classicalBelowResolution: kemKeygenCl.belowResolution,
+    samples: kemKeygenPq.samples,
+    batchSize: kemKeygenPq.batchSize,
+    ratio: makeRatio(kemKeygenPq, kemKeygenCl),
   });
 
   const kemEncapsPq = !abortedEarly
-    ? await measureMedianAsync(() => {
-        ml_kem768.encapsulate(kemKeys.publicKey);
-      }, maxSamples, deadline, options.signal)
-    : { medianMs: null, samples: 0, timedOut: true };
+    ? await measureBatchedMedianAsync(
+        () => {
+          ml_kem768.encapsulate(kemKeys.publicKey);
+        },
+        maxBatches,
+        deadline,
+        options.signal,
+      )
+    : emptyRes(true);
   if (kemEncapsPq.timedOut) abortedEarly = true;
 
   const kemDeriveCl =
     !abortedEarly && classicalKem.label !== 'unavailable' && classicalKpA && classicalKpB
-      ? await measureMedianAsync(async () => {
-          await classicalKem.derive(classicalKpA!.privateKey, classicalKpB!.publicKey);
-        }, maxSamples, deadline, options.signal)
-      : { medianMs: null, samples: 0, timedOut: abortedEarly };
+      ? await measureBatchedMedianAsync(
+          async () => {
+            await classicalKem.derive(classicalKpA!.privateKey, classicalKpB!.publicKey);
+          },
+          maxBatches,
+          deadline,
+          options.signal,
+        )
+      : emptyRes(abortedEarly);
   if (kemDeriveCl.timedOut) abortedEarly = true;
 
   metrics.push({
@@ -266,17 +419,25 @@ export async function runDeviceBenchmark(
     operation: 'Encapsulate / Derive',
     pqAlgorithm: 'ML-KEM-768',
     pqMedianMs: kemEncapsPq.medianMs,
+    pqBelowResolution: kemEncapsPq.belowResolution,
     classicalAlgorithm: classicalKem.label,
     classicalMedianMs: kemDeriveCl.medianMs,
+    classicalBelowResolution: kemDeriveCl.belowResolution,
     samples: kemEncapsPq.samples,
-    ratio: makeRatio(kemEncapsPq.medianMs, kemDeriveCl.medianMs),
+    batchSize: kemEncapsPq.batchSize,
+    ratio: makeRatio(kemEncapsPq, kemDeriveCl),
   });
 
   const kemDecapsPq = !abortedEarly
-    ? await measureMedianAsync(() => {
-        ml_kem768.decapsulate(kemEnc.cipherText, kemKeys.secretKey);
-      }, maxSamples, deadline, options.signal)
-    : { medianMs: null, samples: 0, timedOut: true };
+    ? await measureBatchedMedianAsync(
+        () => {
+          ml_kem768.decapsulate(kemEnc.cipherText, kemKeys.secretKey);
+        },
+        maxBatches,
+        deadline,
+        options.signal,
+      )
+    : emptyRes(true);
   if (kemDecapsPq.timedOut) abortedEarly = true;
 
   metrics.push({
@@ -285,17 +446,20 @@ export async function runDeviceBenchmark(
     operation: 'Decapsulate / Derive',
     pqAlgorithm: 'ML-KEM-768',
     pqMedianMs: kemDecapsPq.medianMs,
+    pqBelowResolution: kemDecapsPq.belowResolution,
     classicalAlgorithm: classicalKem.label,
     classicalMedianMs: kemDeriveCl.medianMs,
+    classicalBelowResolution: kemDeriveCl.belowResolution,
     samples: kemDecapsPq.samples,
-    ratio: makeRatio(kemDecapsPq.medianMs, kemDeriveCl.medianMs),
+    batchSize: kemDecapsPq.batchSize,
+    ratio: makeRatio(kemDecapsPq, kemDeriveCl),
   });
 
   // --- 2. Digital Signatures: ML-DSA-65 vs ECDSA P-256 ---
   let sigClassicalBaseline: 'ECDSA P-256' | 'unavailable' = 'unavailable';
   const msg = new TextEncoder().encode('quantafeed-pqc-device-benchmark-2026');
 
-  if (!abortedEarly && nowMs() < deadline) {
+  if (!abortedEarly && defaultNowMs() < deadline) {
     const dsaKeys = ml_dsa65.keygen();
     const dsaSig = ml_dsa65.sign(msg, dsaKeys.secretKey);
 
@@ -314,17 +478,27 @@ export async function runDeviceBenchmark(
       }
     }
 
-    const dsaSignPq = await measureMedianAsync(() => {
-      ml_dsa65.sign(msg, dsaKeys.secretKey);
-    }, Math.min(3, maxSamples), deadline, options.signal);
+    const dsaSignPq = await measureBatchedMedianAsync(
+      () => {
+        ml_dsa65.sign(msg, dsaKeys.secretKey);
+      },
+      maxBatches,
+      deadline,
+      options.signal,
+    );
     if (dsaSignPq.timedOut) abortedEarly = true;
 
     const ecdsaSignCl =
       !abortedEarly && subtle && ecdsaKp
-        ? await measureMedianAsync(async () => {
-            await subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, ecdsaKp!.privateKey, msg);
-          }, maxSamples, deadline, options.signal)
-        : { medianMs: null, samples: 0, timedOut: abortedEarly };
+        ? await measureBatchedMedianAsync(
+            async () => {
+              await subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, ecdsaKp!.privateKey, msg);
+            },
+            maxBatches,
+            deadline,
+            options.signal,
+          )
+        : emptyRes(abortedEarly);
     if (ecdsaSignCl.timedOut) abortedEarly = true;
 
     metrics.push({
@@ -333,30 +507,43 @@ export async function runDeviceBenchmark(
       operation: 'Sign message',
       pqAlgorithm: 'ML-DSA-65',
       pqMedianMs: dsaSignPq.medianMs,
+      pqBelowResolution: dsaSignPq.belowResolution,
       classicalAlgorithm: sigClassicalBaseline,
       classicalMedianMs: ecdsaSignCl.medianMs,
+      classicalBelowResolution: ecdsaSignCl.belowResolution,
       samples: dsaSignPq.samples,
-      ratio: makeRatio(dsaSignPq.medianMs, ecdsaSignCl.medianMs),
+      batchSize: dsaSignPq.batchSize,
+      ratio: makeRatio(dsaSignPq, ecdsaSignCl),
     });
 
     const dsaVerifyPq = !abortedEarly
-      ? await measureMedianAsync(() => {
-          ml_dsa65.verify(dsaSig, msg, dsaKeys.publicKey);
-        }, Math.min(3, maxSamples), deadline, options.signal)
-      : { medianMs: null, samples: 0, timedOut: true };
+      ? await measureBatchedMedianAsync(
+          () => {
+            ml_dsa65.verify(dsaSig, msg, dsaKeys.publicKey);
+          },
+          maxBatches,
+          deadline,
+          options.signal,
+        )
+      : emptyRes(true);
     if (dsaVerifyPq.timedOut) abortedEarly = true;
 
     const ecdsaVerifyCl =
       !abortedEarly && subtle && ecdsaKp && ecdsaSig
-        ? await measureMedianAsync(async () => {
-            await subtle.verify(
-              { name: 'ECDSA', hash: 'SHA-256' },
-              ecdsaKp!.publicKey,
-              ecdsaSig!,
-              msg,
-            );
-          }, maxSamples, deadline, options.signal)
-        : { medianMs: null, samples: 0, timedOut: abortedEarly };
+        ? await measureBatchedMedianAsync(
+            async () => {
+              await subtle.verify(
+                { name: 'ECDSA', hash: 'SHA-256' },
+                ecdsaKp!.publicKey,
+                ecdsaSig!,
+                msg,
+              );
+            },
+            maxBatches,
+            deadline,
+            options.signal,
+          )
+        : emptyRes(abortedEarly);
     if (ecdsaVerifyCl.timedOut) abortedEarly = true;
 
     metrics.push({
@@ -365,17 +552,20 @@ export async function runDeviceBenchmark(
       operation: 'Verify signature',
       pqAlgorithm: 'ML-DSA-65',
       pqMedianMs: dsaVerifyPq.medianMs,
+      pqBelowResolution: dsaVerifyPq.belowResolution,
       classicalAlgorithm: sigClassicalBaseline,
       classicalMedianMs: ecdsaVerifyCl.medianMs,
+      classicalBelowResolution: ecdsaVerifyCl.belowResolution,
       samples: dsaVerifyPq.samples,
-      ratio: makeRatio(dsaVerifyPq.medianMs, ecdsaVerifyCl.medianMs),
+      batchSize: dsaVerifyPq.batchSize,
+      ratio: makeRatio(dsaVerifyPq, ecdsaVerifyCl),
     });
   }
 
   return {
     ranAt: new Date().toISOString(),
     device,
-    totalElapsedMs: Math.round((nowMs() - start) * 10) / 10,
+    totalElapsedMs: Math.round((defaultNowMs() - start) * 10) / 10,
     budgetMs,
     abortedEarly,
     kemClassicalBaseline: classicalKem.label,

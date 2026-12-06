@@ -124,9 +124,37 @@ function isLoopbackHostHeader(host: string | undefined): boolean {
   return name === '127.0.0.1' || name === 'localhost' || name === '[::1]';
 }
 
-function isSameOrigin(origin: string, requestUrl: string): boolean {
+function resolveForwardedProto(
+  header: string | undefined,
+  trustedProxyHops: number,
+): 'http' | 'https' | null {
+  if (trustedProxyHops <= 0 || !header) return null;
+  const parts = header
+    .split(',')
+    .map((p) => p.trim().toLowerCase())
+    .filter(Boolean);
+  if (parts.length === 0) return null;
+  const idx = Math.max(0, parts.length - trustedProxyHops);
+  const proto = parts[idx];
+  return proto === 'https' || proto === 'http' ? proto : null;
+}
+
+function isSameOrigin(
+  origin: string,
+  requestUrl: string,
+  options: { trustedProxyHops: number; forwardedProto?: string } = { trustedProxyHops: 0 },
+): boolean {
   try {
-    return new URL(origin).origin === new URL(requestUrl).origin;
+    const originUrl = new URL(origin);
+    const reqUrl = new URL(requestUrl);
+    const effectiveProto = resolveForwardedProto(
+      options.forwardedProto,
+      options.trustedProxyHops,
+    );
+    const expectedOrigin = effectiveProto
+      ? `${effectiveProto}://${reqUrl.host}`
+      : reqUrl.origin;
+    return originUrl.origin === expectedOrigin;
   } catch {
     return false;
   }
@@ -155,6 +183,8 @@ export function createApp(options: CreateAppOptions = {}): Hono {
     options.enableNettestMocks ?? process.env.NODE_ENV !== 'production';
   const staticWebDir = resolveStaticWebDir(options.staticWebDir);
   const disableRateLimit = Boolean(options.disableRateLimit);
+  // Client IPs, forwarded proto, and CF-IPCountry are trusted ONLY when TRUST_PROXY_HOPS > 0.
+  const trustedProxyHops = options.trustedProxyHops ?? trustedProxyHopsFromEnv();
 
   // Public scan endpoints stay open to any origin (extension, embeds). Endpoints that
   // hold private data — the local machine preload, the CLI sync bridge, and POST /api/nettest —
@@ -173,7 +203,13 @@ export function createApp(options: CreateAppOptions = {}): Hono {
         return c.json({ error: 'Forbidden host header.' }, 403);
       }
       const origin = c.req.header('origin');
-      if (origin !== undefined && !isSameOrigin(origin, c.req.url)) {
+      if (
+        origin !== undefined &&
+        !isSameOrigin(origin, c.req.url, {
+          trustedProxyHops,
+          forwardedProto: c.req.header('x-forwarded-proto'),
+        })
+      ) {
         c.header('Vary', 'Origin');
         return c.json({ error: 'Cross-origin request refused.' }, 403);
       }
@@ -189,8 +225,6 @@ export function createApp(options: CreateAppOptions = {}): Hono {
   });
 
   // Rate limiters: 25 tokens/min on live scans, 120 tokens/min on quick extension probes.
-  // Client IPs come from the socket unless TRUST_PROXY_HOPS says how many proxies to trust.
-  const trustedProxyHops = options.trustedProxyHops ?? trustedProxyHopsFromEnv();
   const scanLimiter = createRateLimitMiddleware(
     {
       maxTokens: 25,
@@ -771,7 +805,10 @@ export function createApp(options: CreateAppOptions = {}): Hono {
       return c.json({ error: validated.error }, 400);
     }
 
-    const recorded = nettestStore.record(validated.value, c.req.header('cf-ipcountry'));
+    // Only trust CF-IPCountry when sitting behind a trusted reverse proxy;
+    // direct callers must not be able to spoof arbitrary country codes.
+    const cfCountry = trustedProxyHops > 0 ? c.req.header('cf-ipcountry') : undefined;
+    const recorded = nettestStore.record(validated.value, cfCountry);
     return c.json({ ok: true, recorded }, 202);
   });
 

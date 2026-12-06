@@ -76,6 +76,8 @@ export interface NettestSingleResult {
   nextHopProtocol: string | null;
   /** For `h3`, true when `nextHopProtocol` or edge trace confirms HTTP/3 (QUIC). */
   quicConfirmed?: boolean;
+  /** For `h3` in Cloudflare mode, true when the connection used HTTP/2 (normal on first visit before Alt-Svc caches). */
+  quicPending?: boolean;
   /** Live negotiated TLS key-exchange group (e.g. `X25519MLKEM768`) when confirmed via Cloudflare edge trace. */
   negotiatedKex?: string | null;
   /** Live negotiated TLS version (e.g. `TLSv1.3`) when confirmed via Cloudflare edge trace. */
@@ -307,19 +309,21 @@ export function detectBrowserMlkemSupport(
   }
 
   // Desktop Safari (contains Safari/ and Version/ without Chrome/Chromium)
+  // Note: Apple ships X25519MLKEM768 in macOS Tahoe 26's Network.framework, not in Safari itself,
+  // and desktop Safari 26 also runs on older macOS versions while freezing the UA at `Mac OS X 10_15_7`.
   const safariVersionMatch = /\bVersion\/(\d+)/i.exec(ua);
   if (/\bSafari\//i.test(ua) && safariVersionMatch) {
     const major = Number.parseInt(safariVersionMatch[1]!, 10);
     const min = BROWSER_MLKEM_THRESHOLDS.safari.desktop;
-    const ok = major >= min;
+    const meetsVersion = major >= min;
     return {
       family: 'safari',
       major,
       platform,
-      supportsMlkem: ok,
+      supportsMlkem: meetsVersion ? null : false,
       minSupportedMajor: min,
-      note: ok
-        ? `Safari ${major} (macOS Tahoe 26+) enables X25519MLKEM768 by default.`
+      note: meetsVersion
+        ? `Safari ${major} requires macOS Tahoe 26+ for X25519MLKEM768 (older macOS versions use classical TLS even with Safari ${major}).`
         : `Safari ${major} predates Safari ${min} (macOS Tahoe 26), which enabled X25519MLKEM768 by default.`,
     };
   }
@@ -507,6 +511,13 @@ export function computeNetworkVerdict(
   }
 
   if (pq?.outcome === 'unsupported' || (pq?.outcome !== 'ok' && browser.supportsMlkem === false)) {
+    if (browser.supportsMlkem === null && pq?.negotiatedKex) {
+      return {
+        verdict: 'unknown',
+        headline: 'Post-quantum TLS not used on this connection',
+        summary: pq.detail,
+      };
+    }
     return {
       verdict: 'unknown',
       headline: 'Browser needs an update first',
@@ -568,7 +579,13 @@ export function computeNetworkVerdict(
   const h3 = byId.get('h3');
   if (h3 && (h3.outcome === 'failed_fast' || h3.outcome === 'timed_out')) {
     secondaryIssues.push('HTTP/3 endpoint failed');
-  } else if (h3 && h3.outcome === 'ok' && h3.nextHopProtocol && !h3.quicConfirmed) {
+  } else if (
+    h3 &&
+    h3.outcome === 'ok' &&
+    h3.nextHopProtocol &&
+    !h3.quicConfirmed &&
+    !h3.quicPending
+  ) {
     secondaryIssues.push(`HTTP/3 fell back to ${h3.nextHopProtocol} (UDP/443 QUIC may be blocked)`);
   }
   const bigDns = byId.get('big_dns');
@@ -586,10 +603,15 @@ export function computeNetworkVerdict(
   }
 
   if (pq.negotiatedKex) {
+    const h3Clause = h3?.quicConfirmed
+      ? ' and HTTP/3 (QUIC)'
+      : h3?.quicPending
+        ? ' (HTTP/3 not used on this connection yet — re-run to check)'
+        : '';
     return {
       verdict: 'ready',
       headline: 'Your network handles post-quantum: Ready',
-      summary: `Confirmed live ${pq.negotiatedKex}${pq.negotiatedTls ? ` (${pq.negotiatedTls})` : ''} key exchange${h3?.quicConfirmed ? ' and HTTP/3 (QUIC)' : ''} on your connection.`,
+      summary: `Confirmed live ${pq.negotiatedKex}${pq.negotiatedTls ? ` (${pq.negotiatedTls})` : ''} key exchange${h3Clause} on your connection.`,
     };
   }
 
@@ -720,31 +742,36 @@ async function probeCloudflareEdgeTrace(params: {
   const totalMs = timing.totalMs ?? elapsedMs;
   const proto = normalizeTraceHttpProtocol(trace.http) ?? timing.nextHopProtocol;
   const quicConfirmed = Boolean(proto && proto.startsWith('h3'));
+  const quicPending = !quicConfirmed;
   const pqConfirmed = isStandardizedMlkemKex(trace.kex);
 
   const pqOutcome: NettestOutcome = pqConfirmed
     ? 'ok'
-    : browser.supportsMlkem === false
-      ? 'unsupported'
-      : 'failed_fast';
+    : browser.supportsMlkem === true
+      ? 'failed_fast'
+      : 'unsupported';
 
   const pqDetail = pqConfirmed
     ? `Confirmed live ${trace.kex} key exchange via Cloudflare edge (${trace.tls ?? 'TLS 1.3'}${proto ? `, ${proto}` : ''}, ${Math.round(totalMs)} ms).`
-    : pqOutcome === 'unsupported'
+    : browser.supportsMlkem === false
       ? `${browser.note} Live connection negotiated classical ${trace.kex}.`
-      : `Negotiated ${trace.kex} instead of X25519MLKEM768 (${trace.tls ?? 'TLS'}) — a corporate proxy, antivirus HTTPS scanner, or firewall likely downgraded post-quantum key exchange.`;
+      : browser.supportsMlkem === null
+        ? browser.family === 'safari' && browser.platform === 'desktop'
+          ? `Needs macOS Tahoe 26+ for X25519MLKEM768; your connection used classical ${trace.kex} (${trace.tls ?? 'TLS'}).`
+          : `Connection used classical ${trace.kex} (${trace.tls ?? 'TLS'}) — your browser may not enable X25519MLKEM768 by default, or a proxy downgraded TLS.`
+        : `Negotiated ${trace.kex} instead of X25519MLKEM768 (${trace.tls ?? 'TLS'}) — a corporate proxy, antivirus HTTPS scanner, or firewall likely downgraded post-quantum key exchange.`;
 
   const h3Detail = quicConfirmed
     ? `Confirmed HTTP/3 (QUIC over UDP/443) via Cloudflare edge in ${Math.round(totalMs)} ms.`
     : proto
-      ? `Connected over ${proto} instead of HTTP/3 — UDP/443 QUIC may be blocked or still warming up (re-run after Alt-Svc caches).`
-      : `Connected in ${Math.round(totalMs)} ms (protocol not reported).`;
+      ? `HTTP/3 not used on this connection yet (fetched over ${proto}) — normal on a first visit before Alt-Svc caches; click Re-run test to check.`
+      : `HTTP/3 not confirmed in ${Math.round(totalMs)} ms (re-run to check).`;
 
   const tests: NettestSingleResult[] = [
     {
       id: 'pq_only',
-      label: NETTEST_METADATA.pq_only.label,
-      simpleLabel: NETTEST_METADATA.pq_only.simpleLabel,
+      label: 'Key exchange used',
+      simpleLabel: 'Quantum-safe key exchange',
       endpointUrl: traceBaseUrl,
       outcome: pqOutcome,
       handshakeMs: timing.handshakeMs,
@@ -757,8 +784,8 @@ async function probeCloudflareEdgeTrace(params: {
     },
     {
       id: 'control',
-      label: NETTEST_METADATA.control.label,
-      simpleLabel: NETTEST_METADATA.control.simpleLabel,
+      label: 'HTTPS reachable',
+      simpleLabel: 'HTTPS reachable',
       endpointUrl: traceBaseUrl,
       outcome: 'ok',
       handshakeMs: timing.handshakeMs,
@@ -767,7 +794,7 @@ async function probeCloudflareEdgeTrace(params: {
       negotiatedKex: trace.kex,
       negotiatedTls: trace.tls,
       httpStatus,
-      detail: `HTTPS baseline reached via Cloudflare edge (${trace.tls ?? 'TLS'}, ${trace.kex}, ${Math.round(totalMs)} ms).`,
+      detail: `HTTPS connection reached Cloudflare edge (${trace.tls ?? 'TLS'}${proto ? `, ${proto}` : ''}, ${Math.round(totalMs)} ms).`,
     },
     {
       id: 'big_chain',
@@ -791,6 +818,7 @@ async function probeCloudflareEdgeTrace(params: {
       totalMs,
       nextHopProtocol: proto,
       quicConfirmed,
+      quicPending,
       negotiatedKex: trace.kex,
       negotiatedTls: trace.tls,
       httpStatus,
@@ -1001,7 +1029,12 @@ export async function submitAnonymousNettest(
 ): Promise<boolean> {
   if (result.privacyOptOut || isPrivacyOptOutEnabled()) return false;
   const reportable = result.tests
-    .filter((t) => t.outcome !== 'not_configured')
+    .filter((t) => {
+      if (t.outcome === 'not_configured') return false;
+      // Never submit HTTP/3 as `ok` unless QUIC (h3) was actually confirmed on the connection
+      if (t.id === 'h3' && t.outcome === 'ok' && !t.quicConfirmed) return false;
+      return true;
+    })
     .map((t) => ({
       test: t.id,
       outcome: t.outcome,
@@ -1009,7 +1042,8 @@ export async function submitAnonymousNettest(
     }));
   if (reportable.length === 0) return false;
 
-  const fetchFn = options?.fetchImpl ?? fetch;
+  const fetchFn: typeof fetch =
+    options?.fetchImpl ?? ((input, init) => globalThis.fetch(input, init));
   try {
     const res = await fetchFn(options?.endpoint ?? '/api/nettest', {
       method: 'POST',

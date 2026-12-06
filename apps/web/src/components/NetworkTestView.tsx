@@ -14,6 +14,7 @@ import {
 import { useAudience } from '../lib/audience';
 import {
   classifyDeviceClass,
+  formatBenchMs,
   runDeviceBenchmark,
   type DeviceBenchResult,
 } from '../lib/device-bench';
@@ -28,7 +29,6 @@ import {
   runNetworkTests,
   submitAnonymousNettest,
   type NettestEndpointsConfig,
-  type NettestOutcome,
   type NettestRunResult,
   type NettestSingleResult,
 } from '../lib/nettest';
@@ -41,6 +41,7 @@ interface NetworkTestViewProps {
 
 function outcomeToTone(t: NettestSingleResult): AreaTone {
   if (t.outcome === 'ok') {
+    if (t.id === 'h3' && t.quicPending) return 'unknown';
     if (t.id === 'h3' && t.nextHopProtocol && !t.quicConfirmed) return 'warn';
     return 'good';
   }
@@ -49,8 +50,11 @@ function outcomeToTone(t: NettestSingleResult): AreaTone {
   return 'unknown';
 }
 
-function outcomeLabel(outcome: NettestOutcome, isSimple: boolean): string {
-  switch (outcome) {
+function outcomeLabel(t: NettestSingleResult, isSimple: boolean): string {
+  if (t.id === 'h3' && t.outcome === 'ok' && t.quicPending) {
+    return isSimple ? 'Not used yet' : `${t.nextHopProtocol ?? 'h2'} (Alt-Svc pending)`;
+  }
+  switch (t.outcome) {
     case 'ok':
       return isSimple ? 'Passed' : 'ok';
     case 'failed_fast':
@@ -58,7 +62,7 @@ function outcomeLabel(outcome: NettestOutcome, isSimple: boolean): string {
     case 'timed_out':
       return isSimple ? 'Timed out (dropped)' : 'timed_out';
     case 'unsupported':
-      return isSimple ? 'Browser too old' : 'unsupported';
+      return isSimple ? 'Not supported yet' : 'unsupported';
     case 'not_configured':
       return isSimple ? 'Not set up' : 'not_configured';
   }
@@ -213,16 +217,28 @@ export function NetworkTestView({ onNavigatePath }: NetworkTestViewProps) {
     }
   }, []);
 
-  useEffect(() => {
-    void executeNetworkTest(activeEndpoints, Boolean(devMockPreset), activeCloudflareTraceUrl);
-  }, [activeEndpoints, activeCloudflareTraceUrl, devMockPreset, executeNetworkTest]);
+  const initialBenchStartedRef = useRef(false);
 
   useEffect(() => {
-    void executeDeviceBench();
+    let cancelled = false;
+    void executeNetworkTest(activeEndpoints, Boolean(devMockPreset), activeCloudflareTraceUrl).then(
+      () => {
+        if (!cancelled && !initialBenchStartedRef.current) {
+          initialBenchStartedRef.current = true;
+          void executeDeviceBench();
+        }
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [activeEndpoints, activeCloudflareTraceUrl, devMockPreset, executeNetworkTest, executeDeviceBench]);
+
+  useEffect(() => {
     return () => {
       benchAbortRef.current?.abort();
     };
-  }, [executeDeviceBench]);
+  }, []);
 
   const hasLiveResults = Boolean(netResult?.anyConfigured);
   const isCloudflareMode = netResult?.mode === 'cloudflare_trace';
@@ -243,7 +259,7 @@ export function NetworkTestView({ onNavigatePath }: NetworkTestViewProps) {
     return visibleTests.map((t) => ({
       key: t.id,
       short: isSimple ? t.simpleLabel : t.label,
-      title: `${t.label}: ${outcomeLabel(t.outcome, isSimple)} — ${t.detail}`,
+      title: `${t.label}: ${outcomeLabel(t, isSimple)} — ${t.detail}`,
       tone: outcomeToTone(t),
     }));
   }, [netResult, netLoading, isSimple]);
@@ -253,7 +269,7 @@ export function NetworkTestView({ onNavigatePath }: NetworkTestViewProps) {
     const kemMetric = benchResult?.metrics.find((m) => m.id === 'kem-encaps');
     const sigMetric = benchResult?.metrics.find((m) => m.id === 'sig-verify');
     const benchSummary = benchResult
-      ? `Device (${benchResult.device.label}): ML-KEM-768 encaps ${kemMetric?.pqMedianMs ?? '?'} ms vs ${benchResult.kemClassicalBaseline} ${kemMetric?.classicalMedianMs ?? '?'} ms · ML-DSA-65 verify ${sigMetric?.pqMedianMs ?? '?'} ms vs ${benchResult.sigClassicalBaseline} ${sigMetric?.classicalMedianMs ?? '?'} ms`
+      ? `Device (${benchResult.device.label}): ML-KEM-768 encaps ${formatBenchMs(kemMetric?.pqMedianMs ?? null, kemMetric?.pqBelowResolution)} vs ${benchResult.kemClassicalBaseline} ${formatBenchMs(kemMetric?.classicalMedianMs ?? null, kemMetric?.classicalBelowResolution)} · ML-DSA-65 verify ${formatBenchMs(sigMetric?.pqMedianMs ?? null, sigMetric?.pqBelowResolution)} vs ${benchResult.sigClassicalBaseline} ${formatBenchMs(sigMetric?.classicalMedianMs ?? null, sigMetric?.classicalBelowResolution)}`
       : undefined;
     const ok = await copyToClipboard(formatNetworkShareText(netResult, benchSummary));
     if (ok) {
@@ -460,7 +476,7 @@ export function NetworkTestView({ onNavigatePath }: NetworkTestViewProps) {
                       </td>
                       <td>
                         <span className={`qf-status-pill is-${tone}`}>
-                          {outcomeLabel(t.outcome, false)}
+                          {outcomeLabel(t, false)}
                         </span>
                       </td>
                       <td className="mono tabular" style={{ whiteSpace: 'nowrap' }}>
@@ -507,7 +523,7 @@ export function NetworkTestView({ onNavigatePath }: NetworkTestViewProps) {
             <p className="qf-compat-sub" style={{ marginTop: 2 }}>
               {isSimple
                 ? 'Measured locally in your browser (under 2 seconds). Lower milliseconds means faster handshakes and logins.'
-                : 'Lazy-loaded @noble/post-quantum (pure JS) medians vs native WebCrypto baselines (budget <= 2,000 ms).'}
+                : 'Lazy-loaded @noble/post-quantum (pure JS) batched medians vs native WebCrypto baselines (budget <= 2,000 ms).'}
             </p>
           </div>
           <div className="qf-table-card-meta no-print">
@@ -559,12 +575,14 @@ export function NetworkTestView({ onNavigatePath }: NetworkTestViewProps) {
 
               <div className="nettest-bars-list">
                 {benchResult.metrics.map((m) => {
-                  const pqPct =
-                    m.pqMedianMs !== null
+                  const pqPct = m.pqBelowResolution
+                    ? 2
+                    : m.pqMedianMs !== null
                       ? Math.max(4, Math.min(100, Math.round((m.pqMedianMs / maxBenchMs) * 100)))
                       : 0;
-                  const clPct =
-                    m.classicalMedianMs !== null
+                  const clPct = m.classicalBelowResolution
+                    ? 2
+                    : m.classicalMedianMs !== null
                       ? Math.max(
                           3,
                           Math.min(100, Math.round((m.classicalMedianMs / maxBenchMs) * 100)),
@@ -589,7 +607,7 @@ export function NetworkTestView({ onNavigatePath }: NetworkTestViewProps) {
                             />
                           </div>
                           <span className="nettest-bar-val mono tabular">
-                            {m.pqMedianMs !== null ? `${m.pqMedianMs.toFixed(2)} ms` : '—'}
+                            {formatBenchMs(m.pqMedianMs, m.pqBelowResolution)}
                           </span>
                         </div>
                         <div className="nettest-bar-line">
@@ -600,9 +618,7 @@ export function NetworkTestView({ onNavigatePath }: NetworkTestViewProps) {
                             />
                           </div>
                           <span className="nettest-bar-val mono tabular is-muted">
-                            {m.classicalMedianMs !== null
-                              ? `${m.classicalMedianMs.toFixed(2)} ms`
-                              : '—'}
+                            {formatBenchMs(m.classicalMedianMs, m.classicalBelowResolution)}
                           </span>
                         </div>
                       </div>
@@ -610,7 +626,11 @@ export function NetworkTestView({ onNavigatePath }: NetworkTestViewProps) {
                       {!isSimple && (
                         <div className="nettest-bar-meta mono tabular">
                           {m.ratio !== null ? `${m.ratio}×` : '—'}
-                          <span className="cell-sub">n={m.samples}</span>
+                          <span className="cell-sub">
+                            {m.batchSize && m.batchSize > 1
+                              ? `${m.samples}×${m.batchSize}`
+                              : `n=${m.samples}`}
+                          </span>
                         </div>
                       )}
                     </div>
