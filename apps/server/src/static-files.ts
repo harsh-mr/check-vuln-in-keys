@@ -228,7 +228,7 @@ function renderGlobalNavFooterHtml(): string {
     .join(' · ');
   return `<nav aria-label="QuantaFeed tools and guides" style="margin-top:24px;padding-top:16px;border-top:1px solid #2A2A30;font-size:14px;">
   <p><strong>Free Security &amp; PQC Tools:</strong> ${toolLinks}</p>
-  <p><a href="/" style="color:#E4E4EA;">Full Scanner</a> · <a href="/verify" style="color:#E4E4EA;">Pre-Cutover Verifiers</a> · <a href="/leaderboard" style="color:#E4E4EA;">Leaderboard</a> · <a href="/reports/state-of-the-cdn-illusion-2026" style="color:#E4E4EA;">CDN Illusion 2026 Report</a> · <a href="/compare/pqc-scanners-2026" style="color:#E4E4EA;">Compare PQC Scanners</a> · <a href="/guides/nsa-pp-26-4956-december-2026" style="color:#E4E4EA;">NSA PP-26-4956 Guide</a> · <a href="/guides/pqc-size-limits-what-breaks" style="color:#E4E4EA;">PQC Size Limits Guide</a> · <a href="/llms.txt" style="color:#E4E4EA;">llms.txt</a></p>
+  <p><a href="/" style="color:#E4E4EA;">Full Scanner</a> · <a href="/network" style="color:#E4E4EA;">Test Your Network</a> · <a href="/verify" style="color:#E4E4EA;">Pre-Cutover Verifiers</a> · <a href="/leaderboard" style="color:#E4E4EA;">Leaderboard</a> · <a href="/reports/state-of-the-cdn-illusion-2026" style="color:#E4E4EA;">CDN Illusion 2026 Report</a> · <a href="/compare/pqc-scanners-2026" style="color:#E4E4EA;">Compare PQC Scanners</a> · <a href="/guides/nsa-pp-26-4956-december-2026" style="color:#E4E4EA;">NSA PP-26-4956 Guide</a> · <a href="/guides/pqc-size-limits-what-breaks" style="color:#E4E4EA;">PQC Size Limits Guide</a> · <a href="/llms.txt" style="color:#E4E4EA;">llms.txt</a></p>
 </nav>`;
 }
 

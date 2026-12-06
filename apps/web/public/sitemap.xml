@@ -1,15 +1,15 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <!-- Core Application & Research Hubs -->
-  <url><loc>https://www.quantafeed.com/</loc><lastmod>2026-12-04</lastmod><changefreq>daily</changefreq><priority>1.0</priority></url>
-  <url><loc>https://www.quantafeed.com/verify</loc><lastmod>2026-12-05</lastmod><changefreq>weekly</changefreq><priority>0.95</priority></url>
-  <url><loc>https://www.quantafeed.com/network</loc><lastmod>2026-12-05</lastmod><changefreq>weekly</changefreq><priority>0.95</priority></url>
-  <url><loc>https://www.quantafeed.com/reports/state-of-the-cdn-illusion-2026</loc><lastmod>2026-12-04</lastmod><changefreq>weekly</changefreq><priority>0.95</priority></url>
-  <url><loc>https://www.quantafeed.com/compare/pqc-scanners-2026</loc><lastmod>2026-12-04</lastmod><changefreq>weekly</changefreq><priority>0.9</priority></url>
-  <url><loc>https://www.quantafeed.com/leaderboard</loc><lastmod>2026-12-04</lastmod><changefreq>weekly</changefreq><priority>0.9</priority></url>
-  <url><loc>https://www.quantafeed.com/guides/nsa-pp-26-4956-december-2026</loc><lastmod>2026-12-04</lastmod><changefreq>weekly</changefreq><priority>0.9</priority></url>
-  <url><loc>https://www.quantafeed.com/guides/pqc-size-limits-what-breaks</loc><lastmod>2026-12-05</lastmod><changefreq>weekly</changefreq><priority>0.9</priority></url>
-  <url><loc>https://www.quantafeed.com/guides/the-cdn-illusion</loc><lastmod>2026-12-04</lastmod><changefreq>weekly</changefreq><priority>0.85</priority></url>
+  <url><loc>https://www.quantafeed.com/</loc><lastmod>2026-12-06</lastmod><changefreq>daily</changefreq><priority>1.0</priority></url>
+  <url><loc>https://www.quantafeed.com/network</loc><lastmod>2026-12-06</lastmod><changefreq>weekly</changefreq><priority>0.95</priority></url>
+  <url><loc>https://www.quantafeed.com/verify</loc><lastmod>2026-12-06</lastmod><changefreq>weekly</changefreq><priority>0.95</priority></url>
+  <url><loc>https://www.quantafeed.com/reports/state-of-the-cdn-illusion-2026</loc><lastmod>2026-12-06</lastmod><changefreq>weekly</changefreq><priority>0.95</priority></url>
+  <url><loc>https://www.quantafeed.com/compare/pqc-scanners-2026</loc><lastmod>2026-12-06</lastmod><changefreq>weekly</changefreq><priority>0.9</priority></url>
+  <url><loc>https://www.quantafeed.com/leaderboard</loc><lastmod>2026-12-06</lastmod><changefreq>weekly</changefreq><priority>0.9</priority></url>
+  <url><loc>https://www.quantafeed.com/guides/nsa-pp-26-4956-december-2026</loc><lastmod>2026-12-06</lastmod><changefreq>weekly</changefreq><priority>0.9</priority></url>
+  <url><loc>https://www.quantafeed.com/guides/pqc-size-limits-what-breaks</loc><lastmod>2026-12-06</lastmod><changefreq>weekly</changefreq><priority>0.9</priority></url>
+  <url><loc>https://www.quantafeed.com/guides/the-cdn-illusion</loc><lastmod>2026-12-06</lastmod><changefreq>weekly</changefreq><priority>0.85</priority></url>
 
   <!-- 11 Unbundled High-Volume Security & PQC Micro-Tools -->
   <url><loc>https://www.quantafeed.com/tools/ssl-tls-checker</loc><lastmod>2026-12-04</lastmod><changefreq>weekly</changefreq><priority>0.9</priority></url>

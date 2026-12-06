@@ -215,20 +215,21 @@ describe('SEO and AI agent discoverability', () => {
           <meta property="og:url" content="https://www.quantafeed.com/" />
           <meta property="og:title" content="Default" />
           <meta property="og:description" content="Default desc" />
-          <meta property="og:image" content="https://www.quantafeed.com/og-card.png" />
+          <meta property="og:image" content="https://www.quantafeed.com/og-card-v2.png" />
           <meta name="twitter:title" content="Default" />
           <meta name="twitter:description" content="Default desc" />
-          <meta name="twitter:image" content="https://www.quantafeed.com/og-card.png" />
+          <meta name="twitter:image" content="https://www.quantafeed.com/og-card-v2.png" />
         </head><body><div id="root"></div></body></html>`,
       );
       fs.writeFileSync(path.join(tmpDir, 'robots.txt'), 'User-agent: *\nAllow: /\n');
 
       const app = createApp({ disableRateLimit: true, staticWebDir: tmpDir });
 
-      // Home route gets visible crawlable HTML inside #root
+      // Home route gets visible crawlable HTML inside #root and keeps the versioned social preview card
       const homeHtml = await (await app.request('/')).text();
       expect(homeHtml).toContain('<h1>Your homepage looks quantum-safe.');
       expect(homeHtml).toContain('https://www.quantafeed.com/');
+      expect(homeHtml).toContain('https://www.quantafeed.com/og-card-v2.png');
 
       // Guide route (legacy query param consolidates canonical to clean path)
       const guideHtml = await (await app.request('/?view=guide')).text();

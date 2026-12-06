@@ -157,7 +157,7 @@ export function App() {
     let description =
       'Free open-source SSL/TLS 1.3, Post-Quantum (X25519MLKEM768), CT subdomain, SSH, OIDC/JWKS, DNSSEC, MTA-STS, DKIM, and CycloneDX 1.6 CBOM scanner with copy-paste fixes and CLI.';
     let canonical = `${baseOrigin}/`;
-    let ogImage = `${baseOrigin}/og-card.png`;
+    let ogImage = `${baseOrigin}/og-card-v2.png`;
 
     if (view === 'domain' && liveScan?.domain) {
       const enc = encodeURIComponent(liveScan.domain);
