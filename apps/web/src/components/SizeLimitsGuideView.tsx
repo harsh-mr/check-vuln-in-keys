@@ -169,13 +169,20 @@ export function SizeLimitsGuideView({
         <div className="qf-compat-card">
           <h2 className="qf-compat-title" style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
             <Globe size={15} strokeWidth={1.8} />
-            <span>2. TLS First-Burst (14.6 KB IW10) &amp; ML-KEM Middleboxes</span>
+            <span>2. TLS First-Burst (14.6 KB IW10), HTTP/3 QUIC 3× Limit &amp; Middleboxes</span>
           </h2>
           <p className="qf-compat-sub">
             Hybrid X25519MLKEM768 grows the TLS 1.3 ClientHello from ~250 B to ~1,580 B (2 TCP segments). A small slice of
             legacy firewalls inspect only packet #1 and drop the connection. On the server side, the first TCP initial congestion
             window (IW10 ≈ 14,600 B) must hold ServerHello + ML-KEM ciphertext (~1,120 B) + the full certificate chain.
             Keeping classical fallback groups enabled prevents client lockouts while protecting modern browsers immediately.
+          </p>
+          <p className="qf-compat-sub" style={{ marginTop: 8 }}>
+            <strong>HTTP/3 (QUIC) is even tighter:</strong> under RFC 9000 §8.1 anti-amplification rules, a QUIC server
+            cannot send more than 3× the bytes it received before validating the client&apos;s address — about 3,600 B for a
+            standard 1,200 B Initial packet. Once a certificate chain plus X25519MLKEM768 ciphertext pushes the server&apos;s
+            first flight past ~3,600 B, QUIC pauses and waits for client validation, forcing an{' '}
+            <strong>extra round trip on HTTP/3</strong> unless the chain is trimmed or the client pads its Initial flight.
           </p>
           <div className="watch-out-strip">
             <AlertTriangle size={14} strokeWidth={1.9} aria-hidden="true" />

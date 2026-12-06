@@ -119,6 +119,14 @@ export interface TlsSizeBudget {
   projectedMldsa65FirstFlightBytes: number;
   fitsIw10Now: boolean;
   fitsIw10WithMlkem: boolean;
+  /** HTTP/3 (QUIC RFC 9000 §8.1) 3× anti-amplification budget for a 1,200 B Initial (~3,600 B). */
+  quicAntiAmpBudgetBytes?: number;
+  /** Whether current classical first flight fits within the ~3,600 B QUIC anti-amplification cap. */
+  fitsQuicAntiAmpNow?: boolean;
+  /** Whether first flight with X25519MLKEM768 fits within the ~3,600 B QUIC anti-amplification cap. */
+  fitsQuicAntiAmpWithMlkem?: boolean;
+  /** True when the ML-KEM first flight exceeds the 3,600 B QUIC cap, forcing an extra round trip on HTTP/3. */
+  quicExtraRoundTrip?: boolean;
   /** Number of certificates in chain whose validTo exceeds Jan 19, 2038 (Y2038). */
   y2038CertCount?: number;
   summary: string;
@@ -895,7 +903,9 @@ export interface BaselineEndpointSnapshot {
   verdict: PqcVerdict;
   group?: string;
   chainWireBytes?: number;
+  withMlkemFirstFlightBytes?: number;
   fitsIw10WithMlkem?: boolean;
+  fitsQuicAntiAmpWithMlkem?: boolean;
   middleboxDrop?: boolean;
 }
 

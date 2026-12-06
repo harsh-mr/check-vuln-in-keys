@@ -620,6 +620,7 @@ export function DomainReportView({
                 ? (benchmark) => onCompareWith(live.domain, benchmark)
                 : undefined
             }
+            onOpenNetwork={onNavigatePath ? () => onNavigatePath('/network') : undefined}
           />
           {!live.streaming && Boolean(apex) && <BadgeEmbedCard domain={live.domain} />}
         </>

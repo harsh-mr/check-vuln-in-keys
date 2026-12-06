@@ -46,6 +46,51 @@ function fmtEndpointState(ep: BaselineEndpointSnapshot): string {
   return ep.group ? `${label} (${ep.group})` : label;
 }
 
+export const QUIC_INITIAL_PACKET_BYTES = 1200;
+export const QUIC_ANTI_AMPLIFICATION_FACTOR = 3;
+/** RFC 9000 §8.1: before address validation, a QUIC server may send at most 3× the bytes received (~3,600 B for a 1,200 B Initial). */
+export const QUIC_ANTI_AMPLIFICATION_BYTES =
+  QUIC_INITIAL_PACKET_BYTES * QUIC_ANTI_AMPLIFICATION_FACTOR;
+
+export interface QuicAntiAmplificationCheck {
+  clientInitialBytes: number;
+  budgetBytes: number;
+  firstFlightBytes: number;
+  fits: boolean;
+  extraRoundTrip: boolean;
+  excessBytes: number;
+  flag?: 'extra round trip on HTTP/3';
+  detail: string;
+}
+
+/**
+ * Evaluates a TLS 1.3 server first flight against the QUIC / HTTP/3 anti-amplification
+ * budget (RFC 9000 §8.1: 3× received bytes prior to client address validation, ~3,600 B
+ * for a minimum 1,200 B QUIC Initial).
+ */
+export function evaluateQuicAntiAmplification(
+  firstFlightBytes: number,
+  clientInitialBytes = QUIC_INITIAL_PACKET_BYTES,
+): QuicAntiAmplificationCheck {
+  const safeInitial = Math.max(1200, Math.round(clientInitialBytes));
+  const budgetBytes = safeInitial * QUIC_ANTI_AMPLIFICATION_FACTOR;
+  const safeFlight = Math.max(0, Math.round(firstFlightBytes));
+  const fits = safeFlight <= budgetBytes;
+  const excessBytes = Math.max(0, safeFlight - budgetBytes);
+  return {
+    clientInitialBytes: safeInitial,
+    budgetBytes,
+    firstFlightBytes: safeFlight,
+    fits,
+    extraRoundTrip: !fits,
+    excessBytes,
+    ...(fits ? {} : { flag: 'extra round trip on HTTP/3' as const }),
+    detail: fits
+      ? `~${safeFlight.toLocaleString('en-US')} B first flight fits within the ${budgetBytes.toLocaleString('en-US')} B HTTP/3 QUIC 3× anti-amplification limit (RFC 9000 §8.1).`
+      : `~${safeFlight.toLocaleString('en-US')} B first flight exceeds the ${budgetBytes.toLocaleString('en-US')} B HTTP/3 QUIC 3× anti-amplification limit (RFC 9000 §8.1) by ${excessBytes.toLocaleString('en-US')} B — extra round trip on HTTP/3.`,
+  };
+}
+
 /**
  * Extracts a compact, public-only baseline snapshot from a completed `ExposureReport`.
  */
@@ -54,34 +99,46 @@ export function extractBaselineSnapshot(
   score: number,
   grade: string,
 ): BaselineSnapshot {
+  const apexBudget = report.apex.cert?.sizeBudget;
   const apex: BaselineEndpointSnapshot = {
     host: report.apex.host,
     verdict: report.apex.verdict,
     ...(report.apex.wire?.negotiatedGroup?.name
       ? { group: report.apex.wire.negotiatedGroup.name }
       : {}),
-    ...(report.apex.cert?.sizeBudget
+    ...(apexBudget
       ? {
-          chainWireBytes: report.apex.cert.sizeBudget.chainWireBytes,
-          fitsIw10WithMlkem: report.apex.cert.sizeBudget.fitsIw10WithMlkem,
+          chainWireBytes: apexBudget.chainWireBytes,
+          withMlkemFirstFlightBytes: apexBudget.withMlkemFirstFlightBytes,
+          fitsIw10WithMlkem: apexBudget.fitsIw10WithMlkem,
+          fitsQuicAntiAmpWithMlkem:
+            apexBudget.fitsQuicAntiAmpWithMlkem ??
+            apexBudget.withMlkemFirstFlightBytes <= QUIC_ANTI_AMPLIFICATION_BYTES,
         }
       : {}),
     ...(report.apex.wire?.middleboxDropDetected ? { middleboxDrop: true } : {}),
   };
 
   // Cap subdomains at 40 to keep shareable baseline tokens compact (< 3 KB)
-  const subdomains: BaselineEndpointSnapshot[] = report.subdomains.slice(0, 40).map((s) => ({
-    host: s.host,
-    verdict: s.verdict,
-    ...(s.wire?.negotiatedGroup?.name ? { group: s.wire.negotiatedGroup.name } : {}),
-    ...(s.cert?.sizeBudget
-      ? {
-          chainWireBytes: s.cert.sizeBudget.chainWireBytes,
-          fitsIw10WithMlkem: s.cert.sizeBudget.fitsIw10WithMlkem,
-        }
-      : {}),
-    ...(s.wire?.middleboxDropDetected ? { middleboxDrop: true } : {}),
-  }));
+  const subdomains: BaselineEndpointSnapshot[] = report.subdomains.slice(0, 40).map((s) => {
+    const sb = s.cert?.sizeBudget;
+    return {
+      host: s.host,
+      verdict: s.verdict,
+      ...(s.wire?.negotiatedGroup?.name ? { group: s.wire.negotiatedGroup.name } : {}),
+      ...(sb
+        ? {
+            chainWireBytes: sb.chainWireBytes,
+            withMlkemFirstFlightBytes: sb.withMlkemFirstFlightBytes,
+            fitsIw10WithMlkem: sb.fitsIw10WithMlkem,
+            fitsQuicAntiAmpWithMlkem:
+              sb.fitsQuicAntiAmpWithMlkem ??
+              sb.withMlkemFirstFlightBytes <= QUIC_ANTI_AMPLIFICATION_BYTES,
+          }
+        : {}),
+      ...(s.wire?.middleboxDropDetected ? { middleboxDrop: true } : {}),
+    };
+  });
 
   const dkim: BaselineDkimSnapshot[] = report.emailDns.dkim.slice(0, 12).map((d) => ({
     selector: d.selector,
@@ -339,6 +396,16 @@ export function computeProofDiff(
       detail: fits
         ? `${after.apex.chainWireBytes.toLocaleString('en-US')} B wire chain${deltaText} fits cleanly inside 14,600 B first-burst budget with ML-KEM.`
         : `${after.apex.chainWireBytes.toLocaleString('en-US')} B wire chain${deltaText} exceeds 14,600 B IW10 with ML-KEM (adds an extra RTT).`,
+    });
+
+    const flightForQuic =
+      after.apex.withMlkemFirstFlightBytes ?? after.apex.chainWireBytes + 1440;
+    const quicCheck = evaluateQuicAntiAmplification(flightForQuic);
+    safetyChecks.push({
+      id: 'quic-anti-amp',
+      label: 'HTTP/3 QUIC 3× anti-amplification budget (RFC 9000 §8.1)',
+      status: quicCheck.fits ? 'pass' : 'warn',
+      detail: quicCheck.detail,
     });
   }
 

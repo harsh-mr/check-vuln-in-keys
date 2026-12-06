@@ -16,6 +16,7 @@ import {
   ShieldCheck,
   Sun,
   Upload,
+  Wifi,
   Wrench,
   X,
 } from 'lucide-react';
@@ -30,6 +31,7 @@ export type NavView =
   | 'local'
   | 'compare'
   | 'verify'
+  | 'network'
   | 'leaderboard'
   | 'guide'
   | 'size_guide'
@@ -59,7 +61,7 @@ interface SidebarProps {
   onGoHome: () => void;
   onSelectScanTab: (tab: ScanTab) => void;
   onSelectView: (
-    view: 'verify' | 'leaderboard' | 'compare' | 'guide' | 'tool' | 'cdn_report' | 'scanner_compare',
+    view: 'verify' | 'network' | 'leaderboard' | 'compare' | 'guide' | 'tool' | 'cdn_report' | 'scanner_compare',
   ) => void;
   onOpenExtensionModal: () => void;
   onTriggerImportJson: () => void;
@@ -184,6 +186,15 @@ export function Sidebar({
           >
             <ShieldCheck size={15} strokeWidth={1.7} className="qf-nav-icon" aria-hidden="true" />
             <span className="qf-nav-text">Pre-cutover verify</span>
+          </button>
+          <button
+            type="button"
+            className={`qf-nav-item${activeView === 'network' ? ' active' : ''}`}
+            aria-current={activeView === 'network' ? 'page' : undefined}
+            onClick={() => closeAnd(() => onSelectView('network'))}
+          >
+            <Wifi size={15} strokeWidth={1.7} className="qf-nav-icon" aria-hidden="true" />
+            <span className="qf-nav-text">Test your network</span>
           </button>
           <button
             type="button"

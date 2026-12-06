@@ -11,6 +11,7 @@ import {
   type ScanModel,
 } from '../lib/scan-model';
 import { AreaSummaryCard, type SummaryTone } from './AreaSummaryCard';
+import { OverviewNetworkCard } from './OverviewNetworkCard';
 import { ScorePanel } from './ScorePanel';
 import type { ScanTab } from './Sidebar';
 
@@ -31,6 +32,7 @@ interface ReportOverviewProps {
   partial?: boolean;
   onSelectTab: (tab: ScanTab) => void;
   onCompareWith?: (benchmarkDomain: string) => void;
+  onOpenNetwork?: () => void;
 }
 
 interface PositionedNode {
@@ -210,6 +212,7 @@ export function ReportOverview({
   partial = false,
   onSelectTab,
   onCompareWith,
+  onOpenNetwork,
 }: ReportOverviewProps) {
   const { isSimple } = useAudience();
   const [hoveredId, setHoveredId] = useState<string | null>(null);
@@ -983,6 +986,9 @@ export function ReportOverview({
           </div>
         </details>
       )}
+
+      {/* 5. LAZY CLIENT-SIDE "YOUR NETWORK" CARD (Runs on scroll into view) */}
+      <OverviewNetworkCard onOpenNetwork={onOpenNetwork} />
     </div>
   );
 }

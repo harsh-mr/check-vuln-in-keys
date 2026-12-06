@@ -663,6 +663,20 @@ export async function startLocalUiServer(
         return;
       }
 
+      // Local CLI UI runs strictly offline/local — anonymous aggregator is disabled (404).
+      if (pathname === '/api/nettest' || pathname.startsWith('/api/nettest/')) {
+        sendJson(
+          res,
+          404,
+          {
+            error: 'Anonymous network measurement aggregator is disabled in local CLI UI mode.',
+            path: pathname,
+          },
+          { 'Cache-Control': 'no-store' },
+        );
+        return;
+      }
+
       // Unknown /api/* routes return JSON 404
       if (pathname === '/api' || pathname.startsWith('/api/')) {
         sendJson(res, 404, { error: 'Not found', path: pathname });

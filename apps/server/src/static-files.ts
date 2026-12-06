@@ -5,6 +5,7 @@ import type { Context } from 'hono';
 import {
   FIX_PAGES,
   FIX_PAGES_BY_SLUG,
+  NETWORK_TEST_SEO_SPEC,
   TOOL_PAGES,
   TOOL_PAGES_BY_SLUG,
   type FaqItem,
@@ -626,6 +627,46 @@ function buildRouteSeo(c: Context, normalizedRoot: string): RouteSeoSpec {
     <li><strong>JWKS Zero-Logout Dual-Key Rollover:</strong> Confirms old and new signing kids overlap cleanly with zero leaked private fields.</li>
   </ul>
   ${renderFaqHtml(faqs)}
+  ${renderGlobalNavFooterHtml()}
+</main>`,
+    };
+  }
+
+  // 5d. Client-Side Post-Quantum Network & Device Test (/network)
+  if (reqPath === '/network') {
+    const canonical = `${CANONICAL_ORIGIN}${NETWORK_TEST_SEO_SPEC.path}`;
+    return {
+      title: NETWORK_TEST_SEO_SPEC.title,
+      description: NETWORK_TEST_SEO_SPEC.description,
+      canonical,
+      jsonLd: {
+        '@context': 'https://schema.org',
+        '@graph': [
+          buildBreadcrumbJsonLd([
+            { name: 'QuantaFeed', url: `${CANONICAL_ORIGIN}/` },
+            { name: 'Test Your Network', url: canonical },
+          ]),
+          {
+            '@type': 'WebApplication',
+            name: 'QuantaFeed Post-Quantum Network & Device Speed Test',
+            url: canonical,
+            applicationCategory: 'SecurityApplication',
+            operatingSystem: 'Any',
+            offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+          },
+          buildFaqJsonLd(NETWORK_TEST_SEO_SPEC.faqs),
+        ],
+      },
+      bodyHtml: `<main style="max-width:960px;margin:0 auto;padding:32px 20px;background:#141416;color:#F4F4F6;font-family:'Hanken Grotesk',system-ui,sans-serif;line-height:1.6;">
+  <header style="margin-bottom:24px;"><a href="/" style="color:#E4E4EA;text-decoration:none;font-weight:700;">QuantaFeed</a> · Client-Side Post-Quantum Network Test</header>
+  <h1>${escapeHtml(NETWORK_TEST_SEO_SPEC.h1)}</h1>
+  <p>${escapeHtml(NETWORK_TEST_SEO_SPEC.description)}</p>
+  <ul>
+    <li><strong>PQ-only TLS vs Classical Control:</strong> Detects firewalls and middleboxes that drop or refuse ~1.5 KB X25519MLKEM768 ClientHello handshakes.</li>
+    <li><strong>Large Cert Flight (~16 KB), HTTP/3 (QUIC) &amp; Large DNSSEC (&gt;1,232 B):</strong> Verifies transport headroom across real client networks.</li>
+    <li><strong>Local Device Speed Benchmark:</strong> Times ML-KEM-768 and ML-DSA-65 locally against native WebCrypto X25519 / ECDH P-256 and ECDSA P-256.</li>
+  </ul>
+  ${renderFaqHtml(NETWORK_TEST_SEO_SPEC.faqs)}
   ${renderGlobalNavFooterHtml()}
 </main>`,
     };

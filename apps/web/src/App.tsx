@@ -37,6 +37,7 @@ import { GithubUserView } from './components/GithubUserView';
 import { HomeView } from './components/HomeView';
 import { LeaderboardView } from './components/LeaderboardView';
 import { LocalRepoPanel } from './components/LocalRepoPanel';
+import { NetworkTestView } from './components/NetworkTestView';
 import { NsaAdvisoryGuide } from './components/NsaAdvisoryGuide';
 import { OmniInput, type OmniIntent } from './components/OmniInput';
 import { PasteResultView } from './components/PasteResultView';
@@ -208,6 +209,11 @@ export function App() {
       description =
         'Verify your post-quantum upgrade BEFORE cutting over production: Staging vs. Prod TLS ML-KEM + classical fallback, DKIM 255-byte public-key splitter & live check, and JWKS zero-logout dual-key rollover.';
       canonical = `${baseOrigin}/verify`;
+    } else if (view === 'network') {
+      title = 'Test Your Network & Device for Post-Quantum Encryption (X25519MLKEM768 & HTTP/3) — QuantaFeed';
+      description =
+        'Test whether your browser, Wi-Fi, VPN, firewall, and device handle post-quantum TLS 1.3 (X25519MLKEM768), ~16 KB cert flights, HTTP/3 (QUIC), >1,232-byte DNSSEC, and local ML-KEM / ML-DSA crypto speed.';
+      canonical = `${baseOrigin}/network`;
     } else if (view === 'github_user' && ghUser.username) {
       title = `@${ghUser.username} GitHub SSH Keys Quantum Audit — QuantaFeed`;
       canonical = `${baseOrigin}/?user=${encodeURIComponent(ghUser.username)}`;
@@ -553,6 +559,12 @@ export function App() {
         window.scrollTo({ top: 0 });
         return true;
       }
+      if (cleanPath === '/network') {
+        stopActiveStream();
+        setView('network');
+        window.scrollTo({ top: 0 });
+        return true;
+      }
       if (cleanPath === '/leaderboard') {
         stopActiveStream();
         setView('leaderboard');
@@ -881,6 +893,9 @@ export function App() {
             });
             setView('verify');
             pushCleanPath('/verify');
+          } else if (target === 'network') {
+            setView('network');
+            pushCleanPath('/network');
           } else if (target === 'guide') {
             setView('guide');
             pushCleanPath('/guides/nsa-pp-26-4956-december-2026');
@@ -1058,6 +1073,8 @@ export function App() {
               onNavigatePath={navigatePath}
             />
           )}
+
+          {view === 'network' && <NetworkTestView onNavigatePath={navigatePath} />}
 
           {view === 'paste' && pasteResult && <PasteResultView result={pasteResult} />}
 
