@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowRight, Check, Code2, Copy, Globe, LayoutGrid, Mail, Terminal } from 'lucide-react';
+import { ArrowRight, Check, Code2, Copy, Globe, LayoutGrid, Mail, Terminal, Wifi } from 'lucide-react';
 import { useAudience } from '../lib/audience';
 import { copyToClipboard } from '../lib/exporters';
 import type { PresetItem } from '../lib/samples';
@@ -162,6 +162,43 @@ export function HomeView({
           />
         </div>
       </section>
+
+      {/* 1b. LIVE CLIENT-SIDE NETWORK & DEVICE SPOTLIGHT */}
+      <a
+        href="/network"
+        className="home-network-banner"
+        onClick={(e) => {
+          if (onNavigatePath) {
+            e.preventDefault();
+            onNavigatePath('/network');
+          }
+        }}
+      >
+        <div className="home-network-left">
+          <span className="home-network-icon-wrap" aria-hidden="true">
+            <Wifi size={17} strokeWidth={1.9} />
+          </span>
+          <div className="home-network-copy">
+            <div className="home-network-title-row">
+              <span className="home-network-title">
+                {isSimple
+                  ? 'Test your own network & device'
+                  : 'Test your browser, network & PQ speed'}
+              </span>
+              <span className="home-network-live-pill">Live check</span>
+            </div>
+            <p className="home-network-desc">
+              {isSimple
+                ? 'Check if your Wi-Fi, VPN, browser, and device already support post-quantum encryption — runs live in 2 seconds.'
+                : 'Inspect live X25519MLKEM768 key exchange, HTTP/3 (QUIC), and local ML-KEM-768 / ML-DSA-65 CPU speed right from this browser.'}
+            </p>
+          </div>
+        </div>
+        <span className="home-network-cta">
+          <span>Test your network</span>
+          <ArrowRight size={14} strokeWidth={2} aria-hidden="true" />
+        </span>
+      </a>
 
       {/* 2. 4-COLUMN HAIRLINE CAPABILITY BAR */}
       <section className="home-cap-grid" aria-label="What one scan checks">

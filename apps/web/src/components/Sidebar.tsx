@@ -180,21 +180,22 @@ export function Sidebar({
           </div>
           <button
             type="button"
+            className={`qf-nav-item is-featured${activeView === 'network' ? ' active' : ''}`}
+            aria-current={activeView === 'network' ? 'page' : undefined}
+            onClick={() => closeAnd(() => onSelectView('network'))}
+          >
+            <Wifi size={15} strokeWidth={1.85} className="qf-nav-icon is-live-icon" aria-hidden="true" />
+            <span className="qf-nav-text">Test your network</span>
+            <span className="qf-nav-live-dot" aria-hidden="true" title="Live browser & network check" />
+          </button>
+          <button
+            type="button"
             className={`qf-nav-item${activeView === 'verify' ? ' active' : ''}`}
             aria-current={activeView === 'verify' ? 'page' : undefined}
             onClick={() => closeAnd(() => onSelectView('verify'))}
           >
             <ShieldCheck size={15} strokeWidth={1.7} className="qf-nav-icon" aria-hidden="true" />
             <span className="qf-nav-text">Pre-cutover verify</span>
-          </button>
-          <button
-            type="button"
-            className={`qf-nav-item${activeView === 'network' ? ' active' : ''}`}
-            aria-current={activeView === 'network' ? 'page' : undefined}
-            onClick={() => closeAnd(() => onSelectView('network'))}
-          >
-            <Wifi size={15} strokeWidth={1.7} className="qf-nav-icon" aria-hidden="true" />
-            <span className="qf-nav-text">Test your network</span>
           </button>
           <button
             type="button"

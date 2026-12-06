@@ -1163,6 +1163,16 @@ export function App() {
           </div>
           <nav className="qf-footer-links mono" aria-label="Developer resources">
             <a
+              href="/network"
+              onClick={(e) => {
+                e.preventDefault();
+                navigatePath('/network');
+              }}
+            >
+              Test your network
+            </a>
+            <span>·</span>
+            <a
               href="/verify"
               onClick={(e) => {
                 e.preventDefault();
